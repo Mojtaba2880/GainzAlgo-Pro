@@ -1,8 +1,8 @@
-# Progress scorecard — 2026-12-19
+# Progress scorecard — 2026-12-19 (full-scope baseline)
 
 ## Purpose and calculation
 
-This scorecard measures verified completion of product requirements, not elapsed effort, commit count, documentation volume, or whether a build happens to be green. The denominator is 100 weighted points.
+This scorecard measures evidence-backed completion of the full product scope recorded in `docs/IMPLEMENTATION_MATRIX.md`, including both the 17 core analytical families and the expanded analysis families. It does not measure elapsed effort, commit count, documentation volume, or build success alone.
 
 For each requirement: `earned points = requirement weight × evidence factor`.
 
@@ -15,57 +15,64 @@ For each requirement: `earned points = requirement weight × evidence factor`.
 | Validated | 0.75 | Acceptance tests and representative domain evidence pass; independent release review remains |
 | Independently reviewed and release-validated | 1.00 | Independent review, full acceptance evidence, and applicable release checks pass |
 
-A row cannot receive a higher factor merely because its code compiles or its documentation was updated. A feature that is not safe to use in production remains below full credit.
+A row cannot receive a higher factor merely because its code compiles or its documentation was updated. Where a broad family contains a small working subset but most required capability is absent, it remains Partial or Not implemented as shown below.
 
-## Weighted baseline
+## Full-scope weighted baseline
 
-Baseline: `main` at commit `7b6dcc6513d84c226294e162580b4286ab52e70a`. Open PR #4 is excluded because it remains a draft and has not been merged into main.
+Baseline: `main` at commit `7b6dcc6513d84c226294e162580b4286ab52e70a`. Open PR #4 and PR #5 are excluded because they are unmerged drafts. The 29 rows below cover the core requirements plus the expanded families explicitly included in the implementation matrix. Shared concepts are grouped to avoid counting the same implementation twice.
 
 | Requirement | Weight | Main-branch evidence state | Factor | Earned |
 |---|---:|---|---:|---:|
 | Native Android / Persian RTL and lifecycle | 2 | Partial; physical-device UX/lifecycle checks remain | 0.25 | 0.50 |
-| Multi-timeframe image intake and local integrity | 3 | Domain/storage implementation exists; broader device validation remains | 0.50 | 1.50 |
-| OCR symbol, timeframe and axis-label intake | 4 | Partial; on-device and confidence validation remain | 0.25 | 1.00 |
+| Multi-timeframe image intake and local integrity | 2 | Domain/storage implementation exists; broader device validation remains | 0.50 | 1.00 |
+| OCR symbol, timeframe and axis-label intake | 3 | Partial; on-device and confidence validation remain | 0.25 | 0.75 |
 | Chart geometry and pixel-to-OHLC extraction | 9 | Not implemented | 0.00 | 0.00 |
-| Live/reference market data and broker parity | 5 | Partial; Biquote is not the user's broker and runtime parity is unvalidated | 0.25 | 1.25 |
-| Chart-to-feed reconciliation | 4 | Framework only; no approved extractor/calibration corpus | 0.15 | 0.60 |
-| SMC / ICT / Dow / market structure | 6 | Partial candidates; definitions and corpus incomplete | 0.25 | 1.50 |
-| Classical Price Action | 3 | Candidate patterns only; context and validation incomplete | 0.25 | 0.75 |
-| Wyckoff | 3 | Candidate events only; phase/range and volume validation incomplete | 0.25 | 0.75 |
-| Supply and Demand | 3 | Candidate zones only; lifecycle validation incomplete | 0.25 | 0.75 |
+| Live/reference market data and broker parity | 4 | Partial; Biquote is not the user's broker and runtime parity is unvalidated | 0.25 | 1.00 |
+| Chart-to-feed reconciliation | 3 | Framework only; no approved extractor/calibration corpus | 0.15 | 0.45 |
+| SMC / ICT / Dow / market structure | 4 | Partial candidates; definitions, protected structure and corpus incomplete | 0.25 | 1.00 |
+| Classical Price Action | 2 | Candidate patterns only; context and validation incomplete | 0.25 | 0.50 |
+| Wyckoff | 2 | Candidate events only; phase/range and volume validation incomplete | 0.25 | 0.50 |
+| Supply and Demand | 2 | Candidate zones only; lifecycle validation incomplete | 0.25 | 0.50 |
 | Support and Resistance | 2 | Pivot clustering exists; multi-touch validation incomplete | 0.25 | 0.50 |
-| Auction Market Theory | 2 | Not implemented; required TPO/volume-at-price source unavailable | 0.00 | 0.00 |
-| Volume analysis | 2 | Limited relative tick-volume context only | 0.25 | 0.50 |
+| Auction Market / Market Profile | 3 | Not implemented; TPO and volume-at-price data unavailable | 0.00 | 0.00 |
+| Volume and order-flow analysis | 3 | Limited relative tick-volume context only; aggressor-side/order-flow evidence absent | 0.25 | 0.75 |
 | Volatility analysis | 2 | Basic range features exist; regime calibration missing | 0.25 | 0.50 |
 | Momentum analysis | 2 | Basic return/efficiency features exist; validation missing | 0.25 | 0.50 |
-| Multi-timeframe synthesis | 4 | Partial structural summary; scenario logic incomplete | 0.25 | 1.00 |
-| Liquidity modelling | 3 | Confirmed-swing sweep only; pool modelling incomplete | 0.25 | 0.75 |
-| Session and calendar context | 2 | Session windows exist; strategy/holiday calendar validation missing | 0.25 | 0.50 |
-| Risk / Reward and execution costs | 5 | Calculator exists but is not connected to a validated strategy | 0.50 | 2.50 |
-| News and fundamental filter | 4 | Partial; runtime source validation and broader context missing | 0.25 | 1.00 |
+| Multi-timeframe synthesis | 3 | Partial structural summary; complete state and scenario logic missing | 0.25 | 0.75 |
+| Liquidity modelling | 2 | Confirmed-swing sweep only; external/internal pool modelling incomplete | 0.25 | 0.50 |
+| Session, temporal and seasonality analysis | 4 | Session windows exist; strategy/holiday calendar and time-bucket validation incomplete on main | 0.25 | 1.00 |
+| Risk / Reward and execution costs | 5 | Calculator exists but is not connected to a validated strategy or broker-complete cost model | 0.50 | 2.50 |
+| News, macroeconomic and intermarket analysis | 4 | Partial USD news-window framework; primary macro/intermarket histories and runtime validation missing | 0.25 | 1.00 |
+| Positioning and derivatives | 2 | Not implemented; COT, futures OI, ETF-flow and options sources not integrated | 0.00 | 0.00 |
+| Sentiment analysis | 2 | Not implemented with a documented, validated provider and sampling method | 0.00 | 0.00 |
+| Classical chart geometry, harmonic, Elliott and cycle analysis | 5 | Not implemented to operational definitions with causal pivots and invalidation | 0.00 | 0.00 |
 | Strategy, historical backtest and robustness | 8 | Research engine and synthetic regressions pass, but overall expectancy is negative and research is not production-approved | 0.50 | 4.00 |
-| Probability and statistical calibration | 5 | Brier/reliability framework only; no power study or calibrated independent model | 0.15 | 0.75 |
-| Fail-closed decision gate | 6 | Core gate and negative-evidence tests exist; production evidence/output is not connected | 0.50 | 3.00 |
-| Final M5 Buy / Sell / No Trade decision | 4 | Not implemented as a production decision | 0.00 | 0.00 |
-| Regression, release, emulator and physical-device verification | 7 | Main-branch CI evidence exists; physical Galaxy M33 validation and independent release review remain | 0.50 | 3.50 |
-| **Total** | **100** | | | **27.60** |
+| Quantitative analysis, probability and statistical calibration | 5 | Brier/reliability framework only; no completed power study or independently calibrated model | 0.15 | 0.75 |
+| Portfolio and scenario risk | 3 | No validated account-level exposure, correlated-position or portfolio stress engine | 0.00 | 0.00 |
+| Fail-closed decision gate | 5 | Core gate and negative-evidence tests exist; validated production evidence/output is not connected | 0.50 | 2.50 |
+| Final M5 Buy / Sell / No Trade decision | 3 | Not implemented as a production decision | 0.00 | 0.00 |
+| Regression, release, emulator and physical-device verification | 4 | Main-branch CI evidence exists; physical Galaxy M33 validation and independent release review remain | 0.50 | 2.00 |
+| **Total** | **100** | | | **23.45** |
 
 ## Current measured completion
 
-**27.60 / 100 weighted points = 27.6%.**
+**23.45 / 100 weighted points = 23.45%.**
 
-This is a conservative evidence score for the main-branch baseline, not a probability of success, a measure of trading profitability, or a time estimate. It does not count unmerged PR #4. The score can decrease if a previously accepted capability is found defective or its evidence is invalidated.
+This replaces the earlier 27.60% score from the narrower 25-row draft scorecard. The earlier score omitted several expanded analysis families from its denominator, so it overstated completion against the full scope. The revised 29-row denominator includes those requirements and is the appropriate full-project baseline. It is not a probability of success, a measure of trading profitability, or a time estimate.
+
+PR #4 contains additional unmerged safeguards for visible-candle cardinality and screenshot/feed reconciliation. Those changes are deliberately excluded from this `main` baseline until merged after full validation. Their existence does not establish that a pixel-to-OHLC detector is implemented.
 
 ## Material blockers
 
 1. A labelled real-chart corpus and a validated image-to-OHLC extractor do not exist.
 2. The reference feed is not broker-parity data; historical and live execution costs are incomplete.
-3. Several analytical families are only candidates or partial features; Auction Market Theory is unavailable without suitable data.
+3. Several core and expanded analytical families are only candidates, partial or not implemented; Auction Market / Market Profile lacks required TPO or volume-at-price data.
 4. Historical Fibonacci research is not approved for live use: overall expectancy is -0.0531R and profit factor is 0.9224; 2026 YTD OOS is negative (-0.6310R, PF 0.2838 on 8 trades).
 5. No documented power study, adequate untouched calibration sample, or independent probability model exists.
-6. The final decision gate is not connected to validated production evidence and output.
-7. Physical-device testing, independent release review, and final release validation remain incomplete.
+6. Portfolio-level exposure and scenario-risk validation are not implemented.
+7. The final decision gate is not connected to fully validated production evidence and output.
+8. Physical-device testing, independent release review, and final release validation remain incomplete.
 
 ## Recalculation policy
 
-Recalculate only after inspecting the exact target-branch commit, changed code, test results, relevant datasets, and review evidence. Record the new commit SHA and update both evidence state and earned points. Do not award points for a successful build alone. The APK remains withheld until every requirement is complete, independently reviewed, and release-validated.
+Recalculate only after inspecting the exact target-branch commit, changed code, test results, relevant datasets, and review evidence. Record the new commit SHA and update both evidence state and earned points. Do not award points for a successful build alone. If a capability is found defective or its evidence invalidated, its score must decrease. The APK remains withheld until every requirement is complete, independently reviewed, and release-validated.
