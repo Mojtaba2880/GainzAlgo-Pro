@@ -56,6 +56,23 @@ class FibonacciResearchTests(unittest.TestCase):
         ]
         self.assertEqual([], generate_setups(bars, 0.001))
 
+    def test_obstacle_filter_ignores_pre_impulse_and_already_broken_pivots(self):
+        from fibonacci_xauusd_research import Pivot, _active_obstacle_levels
+
+        bars = [
+            Bar(1_800_000_000_000 + i * 300_000, 100, 105, 95, close)
+            for i, close in enumerate([100, 100, 100, 106, 100, 100, 94, 100])
+        ]
+        pivots = [
+            Pivot(0, 1, 104.0),  # predates the impulse end
+            Pivot(2, 3, 103.0),  # later close at index 3 breaks this high
+            Pivot(4, 5, 102.0),  # remains active at signal index 7
+        ]
+        self.assertEqual(
+            (102.0,),
+            _active_obstacle_levels("BULLISH", 4, 7, bars, pivots),
+        )
+
     def test_mid_price_requires_exactly_aligned_bid_ask(self):
         bid = self.bull[:2]
         ask = [Bar(x.timestamp, x.open+0.02, x.high+0.02, x.low+0.02, x.close+0.02) for x in bid]
