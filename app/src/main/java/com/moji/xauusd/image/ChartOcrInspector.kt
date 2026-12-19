@@ -1,7 +1,8 @@
 package com.moji.xauusd.image
 
 import android.content.Context
-import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -30,24 +31,40 @@ data class ChartTextAssessment(
  * This is metadata screening, not candle/OHLC extraction or image-to-price calibration.
  */
 object ChartOcrInspector {
+    private const val MAX_OCR_DIMENSION = 2048
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val image = runCatching { InputImage.fromFilePath(context, Uri.fromFile(file)) }
-            .getOrElse {
-                recognizer.close()
-                callback(Result.failure(it))
-                return
+        val bitmap = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "فایل تصویر قابل رمزگشایی نیست." }
+            var sample = 1
+            while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_OCR_DIMENSION) {
+                sample *= 2
             }
+            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }) ?: error("خواندن bitmap تصویر ناموفق بود.")
+        }.getOrElse {
+            recognizer.close()
+            callback(Result.failure(it))
+            return
+        }
+        val image = InputImage.fromBitmap(bitmap, 0)
         recognizer.process(image)
             .addOnSuccessListener { result ->
                 val lines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                     val box = line.boundingBox ?: return@mapNotNull null
                     OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
                 }.filter { it.text.isNotEmpty() }
-                callback(Result.success(assess(lines, image.width, image.height)))
+                callback(Result.success(assess(lines, bitmap.width, bitmap.height)))
             }
             .addOnFailureListener { callback(Result.failure(it)) }
-            .addOnCompleteListener { recognizer.close() }
+            .addOnCompleteListener {
+                bitmap.recycle()
+                recognizer.close()
+            }
     }
 
     internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): ChartTextAssessment {
