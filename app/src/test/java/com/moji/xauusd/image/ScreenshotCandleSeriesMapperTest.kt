@@ -39,6 +39,14 @@ class ScreenshotCandleSeriesMapperTest {
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("not exactly the declared timeframe"))
     }
 
+    @Test fun rejectsNonIncreasingCandlePixelCenters() {
+        val result = ScreenshotCandleSeriesMapper.map(
+            listOf(candidate(200,200), candidate(100,100)),
+            timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(result.isFailure)
+    }
+
     @Test fun rejectsCandlesOutsideTimeAnchorCoverage() {
         val result = ScreenshotCandleSeriesMapper.map(
             listOf(candidate(50,50)), timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
