@@ -298,11 +298,17 @@ def generate_setups(bars: list[Bar], tick_size: float,
                     if confirmed:
                         # Only live opposing structure formed from the impulse end onward
                         # can obstruct the executable path; already broken levels are stale.
-                        obstacles = _active_obstacle_levels(
-                            direction,
-                            index,
-                            bars,
-                            list(active_highs.values()) if direction == "BULLISH" else list(active_lows.values()),
+                        # These maps already contain every confirmed opposing pivot
+                        # that remains unbroken as of this signal close. Re-scanning the
+                        # historical bars for each setup would undo the incremental-heap
+                        # optimization and make long research runs needlessly expensive.
+                        obstacles = tuple(
+                            pivot.price
+                            for pivot in (
+                                active_highs.values()
+                                if direction == "BULLISH"
+                                else active_lows.values()
+                            )
                         )
                         setups.append(Setup(
                             index, direction, start.source_index, end.source_index,
@@ -546,7 +552,7 @@ def main() -> None:
             "partial_exit_note": "TP1 is recorded as a 1R milestone only; no partial fraction was specified in the user's rules, so the simulator does not invent one.",
             "time_exit": "none; positions remain open until SL/TP or right-censored at the end of available data",
             "impulse_quality_filter": "not applied; the qualitative weak/ranging-impulse rule needs an objective validated definition",
-            "obstacle_filter": "unbroken confirmed opposing swing pivots formed from the impulse end onward; absence of evidence invalidates setup",
+            "obstacle_filter": "all confirmed opposing swing pivots, including pre-impulse levels, that remain unbroken at signal time; a later close through a pivot expires it; absence of evidence invalidates setup",
         },
         "all_periods": metrics(trades),
         "periods": {
