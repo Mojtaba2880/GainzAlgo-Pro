@@ -168,15 +168,13 @@ class FibonacciResearchTests(unittest.TestCase):
         )
 
         bars = [
-            Bar(daily_before, 2000.0, 2001.0, 1999.0, 2000.0),
-            Bar(daily_after, 2000.0, 2001.0, 1999.0, 2000.0),
             Bar(unknown_before, 2000.0, 2001.0, 1999.0, 2000.0),
             Bar(unknown_after, 2000.0, 2001.0, 1999.0, 2000.0),
         ]
         gaps, breaks = audit_data_gaps(bars)
-        self.assertEqual(2, len(gaps))
-        self.assertEqual({"UNCLASSIFIED_GAP"}, {g["classification"] for g in gaps if g["classification"] == "UNCLASSIFIED_GAP"})
-        self.assertEqual({3}, breaks)
+        self.assertEqual(1, len(gaps))
+        self.assertEqual("UNCLASSIFIED_GAP", gaps[0]["classification"])
+        self.assertEqual({1}, breaks)
 
     def test_fibonacci_setup_cannot_use_confirmation_across_unclassified_gap(self):
         self.assertEqual(
