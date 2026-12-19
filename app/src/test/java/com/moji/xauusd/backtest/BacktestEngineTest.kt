@@ -122,6 +122,46 @@ class BacktestEngineTest {
         assertEquals(TradeOutcome.INVALID, result.tradesDetail.single().outcome)
     }
 
+    @Test fun openTradeAtDataEndIsRightCensoredAndExcludedFromClosedMetrics() {
+        val noExitBars = bars(100.0, 101.0, 102.0, 103.0)
+        val result = BacktestEngine.run(
+            noExitBars,
+            listOf(TradeProposal(0, Direction.BULLISH, 90.0, 120.0)),
+            ExecutionCosts(0.0, 0.0, 0.0, mapOf(0 to 0.0))
+        )
+        assertEquals(0, result.trades)
+        assertEquals(0, result.wins)
+        assertEquals(1, result.rightCensoredTrades)
+        assertEquals(TradeOutcome.OPEN_AT_DATA_END, result.tradesDetail.single().outcome)
+        assertTrue(result.tradesDetail.single().exitPrice.isNaN())
+        assertTrue(result.tradesDetail.single().netR.isNaN())
+    }
+
+    @Test fun explicitlyConfiguredHoldingHorizonProducesTimeoutEvenAtDataEnd() {
+        val result = BacktestEngine.run(
+            bars(100.0, 101.0, 101.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 90.0, 120.0)),
+            ExecutionCosts(0.0, 0.0, 0.0, mapOf(0 to 0.0)),
+            maxHoldingBars = 2
+        )
+        assertEquals(1, result.trades)
+        assertEquals(0, result.rightCensoredTrades)
+        assertEquals(TradeOutcome.TIMEOUT, result.tradesDetail.single().outcome)
+        assertEquals(0.0, result.tradesDetail.single().netR, 0.0)
+    }
+
+    @Test fun explicitHoldingHorizonCanExpireBeforeDataEnds() {
+        val result = BacktestEngine.run(
+            bars(100.0, 101.0, 102.0, 103.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 90.0, 120.0)),
+            ExecutionCosts(0.0, 0.0, 0.0, mapOf(0 to 0.0)),
+            maxHoldingBars = 1
+        )
+        assertEquals(1, result.trades)
+        assertEquals(0, result.rightCensoredTrades)
+        assertEquals(TradeOutcome.TIMEOUT, result.tradesDetail.single().outcome)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesUnspecifiedOrInvalidCosts() {
         BacktestEngine.run(bars(100.0, 100.0, 100.0), emptyList(), ExecutionCosts(-1.0, 0.0, 0.0, emptyMap()))
