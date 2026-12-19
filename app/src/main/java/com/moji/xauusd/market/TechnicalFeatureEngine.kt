@@ -80,14 +80,20 @@ object TechnicalFeatureEngine {
         )
     }
 
+    /** Wilder-smoothed Average True Range, using only completed bars. */
     fun atr(candles: List<Candle>, period: Int): Double? {
         if (period < 1 || candles.size <= period) return null
-        val ranges = (candles.size - period until candles.size).map { i ->
+        val trueRanges = (1 until candles.size).map { i ->
             val current = candles[i]
             val previousClose = candles[i - 1].close
             maxOf(current.high - current.low, abs(current.high - previousClose), abs(current.low - previousClose))
         }
-        return ranges.average()
+        if (trueRanges.size < period) return null
+        var value = trueRanges.take(period).average()
+        trueRanges.drop(period).forEach { range ->
+            value = (value * (period - 1) + range) / period
+        }
+        return value
     }
 
     fun volatilityRatio(candles: List<Candle>, lookback: Int): Double? {
