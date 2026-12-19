@@ -291,12 +291,20 @@ class DecisionValidationEngineTest {
         assertFalse(rejectedUnderstatedDeviation.mayIssueSignal)
         assertTrue(rejectedUnderstatedDeviation.reasons.any { it.contains("تطبیق تصویر M5") })
 
-        val beyondPriceTolerance = truthfulWithinTolerance.copy(
-            feedMatches = truthfulWithinTolerance.feedMatches + (Timeframe.M5 to
-                truthfulWithinTolerance.feedMatches.getValue(Timeframe.M5).copy(
-                    priceDifference = 0.11,
-                    allowedPriceDifference = 0.10
-                ))
+        val materiallyDifferentReferenceM5 = originalReferenceM5.copy(
+            close = originalReferenceM5.close + 0.11
+        )
+        val feedBeyondPriceTolerance = feed.copy(
+            candlesByTimeframe = feed.candlesByTimeframe + ("M5" to originalM5Feed.map {
+                if (it.epochMillis == removedVisibleTimestamp) materiallyDifferentReferenceM5 else it
+            })
+        )
+        val beyondPriceTolerance = evidence.copy(
+            feed = feedBeyondPriceTolerance,
+            feedMatches = evidence.feedMatches + (Timeframe.M5 to validM5Match.copy(
+                priceDifference = 0.11,
+                allowedPriceDifference = 0.10
+            ))
         )
         val rejectedBeyondTolerance = DecisionValidationEngine.evaluate(beyondPriceTolerance, now)
         assertFalse(rejectedBeyondTolerance.mayIssueSignal)
