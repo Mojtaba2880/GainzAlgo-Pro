@@ -56,12 +56,12 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(bearishColor and 0x00ffffff, second.dominantRgb)
     }
 
-    @Test fun separatesCandlesWhoseOccupiedColumnsTouchButPixelsDoNotConnect() {
+    @Test fun separatesAdjacentCandlesWithTouchingColumnsButDisconnectedPixels() {
         val width = 32
         val height = 32
         val pixels = canvas(width, height)
         paint(pixels, width, 10, 12, 8, 12, bullishColor)
-        paint(pixels, width, 10, 12, 19, 24, bearishColor)
+        paint(pixels, width, 13, 15, 19, 24, bearishColor)
 
         val result = CandlePixelGeometryDetector.detect(
             pixels, width, height, 2, 2, 28, 28
@@ -70,8 +70,8 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(2, result.candidates.size)
         assertEquals(10, result.candidates[0].left)
         assertEquals(12, result.candidates[0].right)
-        assertEquals(10, result.candidates[1].left)
-        assertEquals(12, result.candidates[1].right)
+        assertEquals(13, result.candidates[1].left)
+        assertEquals(15, result.candidates[1].right)
     }
 
     @Test fun rejectsGrayGridLinesAndLowContrastNoise() {
