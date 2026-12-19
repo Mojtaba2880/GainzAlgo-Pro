@@ -47,7 +47,8 @@ class ChartOcrInspectorTest {
         val result = ChartOcrInspector.assess(lines, 1600, 900)
 
         assertTrue(result.rejectionReasons.joinToString(), result.accepted)
-        assertEquals(listOf("Market closed"), result.ignoredUiStatusLines)
+        assertTrue(result.ignoredUiStatusLines.isEmpty())
+        assertFalse(result.rawText.contains("Market closed", ignoreCase = true))
         assertEquals(2, result.priceAxisAnchors.size)
     }
 
