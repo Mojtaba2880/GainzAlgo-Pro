@@ -6,6 +6,9 @@
 ## اجزای پیاده‌سازی‌شده یا نیمه‌کاره
 - Native Android، رابط فارسی RTL، دریافت تصاویر با Photo Picker، ذخیرهٔ داخلی، SHA-256 و ترتیب D1 اختیاری → H4 → H1 → M15 → M5؛ نوشتهٔ «بازار بسته است» روی تصویر نادیده گرفته می‌شود.
 - OCR روی دستگاه برای خواندن عنوان نماد، تایم‌فریم و برچسب‌های واقع در حاشیهٔ محورهای قیمت/زمان؛ این OCR هنوز OHLC استخراج نمی‌کند.
+- در شاخهٔ feature/chart-axis-anchor-coordinates، مختصات پیکسلی برچسب‌های محور و نام مقیاس چپ/راست حفظ می‌شود و یک برازش affine قیمت-به-پیکسل با رد خطای زیاد اضافه شده است؛ این فقط candidate کالیبراسیون محور است و استخراج کندل/OHLC نیست. CI نهایی این شاخه هنوز در حال اجراست.
+- در همان شاخه، TemporalAnalysisEngine برای ممیزی cadence/gap، نشست‌های Tokyo/London/New York با IANA timezone و DST، هم‌پوشانی نشست‌ها، کامل‌بودن opening range، توزیع دامنه/بازده بر حسب ساعت و روز هفته و حداقل نمونه در روزهای مستقل اضافه شده است؛ خروجی صرفاً توصیفی و هنوز منتظر CI نهایی است.
+- دامنهٔ تکمیلی تحلیل‌ها در ماتریس پیاده‌سازی گسترش یافته است: نمودار کلاسیک، هارمونیک/Fibonacci time، Elliott، order flow، Market Profile، intermarket، macro/fundamental، positioning/derivatives، sentiment، آمار کمی، microstructure/execution و ریسک سبد. هر مورد تا فراهم‌شدن داده و آزمون مستقل، صریحاً unavailable باقی می‌ماند.
 - فید مرجع read-only برای XAUUSD از Biquote، شامل quote و کندل‌های بستهٔ چندتایم‌فریمی؛ دادهٔ مرجع با فید بروکر کاربر یکی فرض نمی‌شود.
 - ویژگی‌های اولیهٔ ساختار: swing تأییدشده، BOS/CHOCH، liquidity sweep، FVG، displacement و order-block candidate.
 - ویژگی‌های زمینه‌ای: ATR-like range، volatility ratio، momentum، efficiency ratio، الگوهای ابتدایی Price Action، Wyckoff candidates، pivot-based S/R و session windows.
