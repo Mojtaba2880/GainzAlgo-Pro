@@ -26,7 +26,7 @@ object ChartFeedMatcher {
         calibration: FeedMatchCalibration
     ): ChartFeedMatch {
         require(calibration.studyId.isNotBlank())
-        require(calibration.maximumMeanAbsolutePriceDifference.isFinite() && calibration.maximumMeanAbsolutePriceDifference >= 0.0)
+        require(calibration.maximumPriceDifference.isFinite() && calibration.maximumPriceDifference >= 0.0)
         require(calibration.maximumTimestampDifferenceMillis >= 0L)
         require(calibration.minimumOverlappingCandles >= 2)
         val usedReferenceTimes = mutableSetOf<Long>()
@@ -49,11 +49,11 @@ object ChartFeedMatcher {
         val maxTimeDifference = overlaps.maxOfOrNull { it.third } ?: Long.MAX_VALUE
         val enough = overlaps.size >= calibration.minimumOverlappingCandles
         val matched = calibration.calibrationApproved && enough &&
-            meanDifference <= calibration.maximumMeanAbsolutePriceDifference &&
+            worstOhlcDifference <= calibration.maximumPriceDifference &&
             maxTimeDifference <= calibration.maximumTimestampDifferenceMillis
         return ChartFeedMatch(
             timeframe, imageSha256, provider, matched, worstOhlcDifference,
-            calibration.maximumMeanAbsolutePriceDifference, maxTimeDifference,
+            calibration.maximumPriceDifference, maxTimeDifference,
             calibration.maximumTimestampDifferenceMillis,
             verified = calibration.calibrationApproved && enough && imageSha256.isNotBlank() && provider.isNotBlank()
         )
