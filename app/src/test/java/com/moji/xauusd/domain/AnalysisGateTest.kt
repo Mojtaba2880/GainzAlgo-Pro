@@ -45,6 +45,12 @@ class AnalysisGateTest {
         assertTrue(result.reasons.any { it.contains("M15") })
     }
 
+    @Test fun poorDailyChartIsIgnoredAndCannotBlockAnalysis() {
+        val records = allRequired() + (Timeframe.D1 to record(Timeframe.D1, horizontal = false, resolution = false))
+        val result = AnalysisGate.evaluate(records, true, true, true)
+        assertTrue(result.reasons.joinToString(), result.mayAnalyze)
+    }
+
     @Test fun allIndependentChecksMustPass() {
         val result = AnalysisGate.evaluate(
             allRequired(),
