@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 if (record.timeframe != Timeframe.D1) {
                     ocrResults.keys.filter { it.order >= record.timeframe.order && it != Timeframe.D1 }.toList().forEach(ocrResults::remove)
                 }
-                Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (record.timeframe == Timeframe.D1) "تصویر D1 ذخیره شد؛ این تایم‌فریم در تحلیل استفاده نمی‌شود." else "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
                 render()
                 inspectRecord(record)
             }
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val title = TextView(this).apply {
-            text = timeframe.label + if (timeframe.required) " · ضروری" else " · اختیاری"
+            text = if (timeframe == Timeframe.D1) timeframe.label else timeframe.label + " · ضروری"
             textSize = 15f
             setTextColor(Color.rgb(30, 45, 65))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
