@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.io.FileInputStream
 
 class ChartSessionStore(context: Context) {
     private val appContext = context.applicationContext
@@ -115,6 +116,24 @@ class ChartSessionStore(context: Context) {
             temp.delete()
         }
     }
+
+    /** Verify both the expected private path and the content hash before OCR/analysis. */
+    fun verifyIntegrity(record: ChartImageRecord): Boolean = runCatching {
+        val expected = File(root, "${record.timeframe.name.lowercase()}.image").canonicalFile
+        val actual = File(appContext.filesDir, record.relativePath).canonicalFile
+        if (actual != expected || !actual.isFile || actual.length() <= 0L) return@runCatching false
+        if (!record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) return@runCatching false
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(actual).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }.equals(record.sha256, ignoreCase = true)
+    }.getOrDefault(false)
 
     fun imageFile(record: ChartImageRecord): File = File(appContext.filesDir, record.relativePath)
 
