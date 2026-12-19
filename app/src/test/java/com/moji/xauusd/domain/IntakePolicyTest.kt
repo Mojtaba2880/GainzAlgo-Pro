@@ -1,5 +1,6 @@
 package com.moji.xauusd.domain
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,6 +34,16 @@ class IntakePolicyTest {
         assertTrue(IntakePolicy.canAdd(Timeframe.D1, emptyMap()))
         val h4 = mapOf(Timeframe.H4 to record(Timeframe.H4))
         assertFalse(IntakePolicy.canAdd(Timeframe.D1, h4))
+    }
+
+    @Test fun savingDailyChartPreservesEveryAnalysisTimeframe() {
+        val required = setOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+        assertEquals(required + Timeframe.D1, IntakePolicy.retainedTimeframesAfterSave(Timeframe.D1, required))
+    }
+
+    @Test fun replacingHigherTimeframeStillInvalidatesOnlyDownstreamCharts() { 
+        val existing = setOf(Timeframe.D1, Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+        assertEquals(setOf(Timeframe.D1, Timeframe.H4), IntakePolicy.retainedTimeframesAfterSave(Timeframe.H4, existing))
     }
 
     @Test fun nextRequiredUsesTheConfiguredSequence() {
