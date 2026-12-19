@@ -119,9 +119,9 @@ object BacktestEngine {
             val signedGross = if (proposal.direction == Direction.BULLISH) exitPrice - entry else entry - exitPrice
             val netR = (signedGross - cost) / risk
             val normalizedOutcome = when {
-                outcome == TradeOutcome.TIMEOUT && netR > 0.0 -> TradeOutcome.WIN
-                outcome == TradeOutcome.TIMEOUT && netR <= 0.0 -> TradeOutcome.LOSS
-                else -> outcome
+                netR > 0.0 -> TradeOutcome.WIN
+                netR < 0.0 -> TradeOutcome.LOSS
+                else -> TradeOutcome.TIMEOUT
             }
             details += BacktestTrade(proposal.signalIndex, entryIndex, exitIndex, proposal.direction, entry, exitPrice, normalizedOutcome, netR)
             availableFrom = exitIndex + 1
@@ -130,17 +130,18 @@ object BacktestEngine {
     }
 
     private fun metrics(trades: List<BacktestTrade>): BacktestMetrics {
-        if (trades.isEmpty()) return BacktestMetrics(0, 0, 0, null, null, null, null, 0, emptyList())
-        val wins = trades.count { it.netR > 0.0 }
-        val losses = trades.count { it.netR < 0.0 }
-        val grossProfit = trades.filter { it.netR > 0.0 }.sumOf { it.netR }
-        val grossLoss = -trades.filter { it.netR < 0.0 }.sumOf { it.netR }
+        val validTrades = trades.filter { it.outcome != TradeOutcome.INVALID }
+        if (validTrades.isEmpty()) return BacktestMetrics(0, 0, 0, null, null, null, null, 0, trades)
+        val wins = validTrades.count { it.netR > 0.0 }
+        val losses = validTrades.count { it.netR < 0.0 }
+        val grossProfit = validTrades.filter { it.netR > 0.0 }.sumOf { it.netR }
+        val grossLoss = -validTrades.filter { it.netR < 0.0 }.sumOf { it.netR }
         var equity = 0.0
         var peak = 0.0
         var maxDrawdown = 0.0
         var currentLossStreak = 0
         var maxLossStreak = 0
-        trades.forEach {
+        validTrades.forEach {
             equity += it.netR
             peak = maxOf(peak, equity)
             maxDrawdown = maxOf(maxDrawdown, peak - equity)
@@ -148,8 +149,8 @@ object BacktestEngine {
             maxLossStreak = maxOf(maxLossStreak, currentLossStreak)
         }
         return BacktestMetrics(
-            trades.size, wins, losses, wins.toDouble() / trades.size,
-            trades.sumOf { it.netR } / trades.size,
+            validTrades.size, wins, losses, wins.toDouble() / validTrades.size,
+            validTrades.sumOf { it.netR } / validTrades.size,
             if (grossLoss > 0.0) grossProfit / grossLoss else null,
             maxDrawdown, maxLossStreak, trades
         )
