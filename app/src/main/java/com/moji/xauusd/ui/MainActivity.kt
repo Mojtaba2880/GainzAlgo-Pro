@@ -252,17 +252,43 @@ class MainActivity : ComponentActivity() {
         if (record == null) {
             card.addView(text("هنوز تصویری ثبت نشده است.", 12, Color.GRAY, top = 4))
         } else {
-            val meta = "${record.widthPx}×${record.heightPx} · ${if (record.horizontalLayout) "افقی" else "غیراستاندارد"} · ${if (record.resolutionAdequate) "وضوح پایه مناسب" else "وضوح         content.addView(sectionTitle("تحلیل فقط از روی تصاویر", top = 20))
-        content.addView(text(
-            "ورودی تحلیل فقط تصاویر نمودار D1 (اختیاری)، H4، H1، M15 و M5 است. برنامه برای خواندن نمودار و ساخت سناریو به اتصال بروکر، قیمت زنده یا فید بازار نیاز ندارد. هر عدد و سطح باید از خود تصویر استخراج شود.",
-            14, Color.DKGRAY, top = 6
-        ))
-        content.addView(text(
-            "درصدهای خروجی به‌صورت قدرت شواهد سناریوی صعودی، نزولی و عدم معامله نمایش داده می‌شوند. تا پیش از اعتبارسنجی آماری مستقل، این امتیازها نباید احتمال تضمینی برد یا رسیدن قیمت به هدف تلقی شوند.",
-            14, Color.DKGRAY, top = 6
-        ))
+            val meta = "${record.widthPx}×${record.heightPx} · ${if (record.horizontalLayout) "افقی" else "غیراستاندارد"} · ${if (record.resolutionAdequate) "وضوح پایه مناسب" else "وضوح پایین"} · نماد تأییدنشده"
+            card.addView(text(meta, 12, Color.DKGRAY, top = 5))
+            val ocr = ocrResults[timeframe]
+            val ocrMessage = when {
+                ocr == null -> "بررسی نوشته‌های تصویر: در انتظار"
+                ocr.detectedTimeframe != null && ocr.detectedTimeframe != timeframe.name ->
+                    "خطای تایم‌فریم: داخل تصویر ${ocr.detectedTimeframe} خوانده شد، اما این جایگاه برای ${timeframe.name} است."
+                ocr.accepted -> "OCR: نماد ${ocr.detectedSymbol} و تایم‌فریم ${ocr.detectedTimeframe} خوانده شد؛ محورهای قیمت/زمان نیز برچسب دارند. استخراج کندل هنوز تأیید نشده است."
+                else -> "OCR: تصویر برای اعتبارسنجی کافی نیست. " + ocr.rejectionReasons.joinToString(" ")
+            }
+            card.addView(text(ocrMessage, 12, if (ocr?.accepted == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 5))
+            val date = SimpleDateFormat("yyyy/MM/dd  HH:mm:ss", Locale.ROOT).format(Date(record.savedAtEpochMs))
+            card.addView(text("ثبت: $date · SHA-256: ${record.sha256.take(16)}…", 11, Color.GRAY, top = 2))
+            val image = ImageView(this).apply {
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val file = store.imageFile(record)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1000, 360)
+                val bitmap = BitmapFactory.decodeFile(
+                    file.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                )
+                setImageBitmap(bitmap)
+                maxHeight = dp(170)
+            }
+            card.addView(image, LinearLayout.LayoutParams(-1, dp(170)))
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(card)
+            setPadding(0, dp(6), 0, 0)
+        }
+    }
 
- reqWidth: Int, reqHeight: Int): Int {
+    private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
         var sample = 1
         if (height > reqHeight || width > reqWidth) {
             var halfHeight = height / 2
