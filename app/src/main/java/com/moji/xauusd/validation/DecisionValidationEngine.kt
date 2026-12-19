@@ -99,6 +99,7 @@ data class ChartFeedMatch(
     val provider: String,
     val calibrationStudyId: String,
     val matched: Boolean,
+    /** Worst per-candle OHLC price deviation across the exact matched screenshot candles. */
     val priceDifference: Double,
     val allowedPriceDifference: Double,
     val timestampDifferenceMillis: Long,
@@ -106,8 +107,6 @@ data class ChartFeedMatch(
     val verified: Boolean,
     val overlapCount: Int,
     val extractedCount: Int,
-    /** Worst per-candle OHLC price deviation across the exact matched screenshot candles. */
-    val priceDifference: Double,
     val overlapRatio: Double,
     val minimumOverlapRatio: Double,
     /** Exact, chronological timestamps shared by the screenshot-derived candles and reference feed. */
