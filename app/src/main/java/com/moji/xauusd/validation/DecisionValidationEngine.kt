@@ -65,9 +65,10 @@ data class DecisionValidationResult(val mayIssueSignal: Boolean, val reasons: Li
 object DecisionValidationEngine {
     private val required = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
 
-    fun evaluate(evidence: DecisionEvidence): DecisionValidationResult {
+    fun evaluate(evidence: DecisionEvidence, nowMillis: Long = System.currentTimeMillis()): DecisionValidationResult {
         val reasons = mutableListOf<String>()
-        required.forEach { timeframe ->
+        val requiredWithOptionalDaily = if (Timeframe.D1 in evidence.images) listOf(Timeframe.D1) + required else required
+        requiredWithOptionalDaily.forEach { timeframe ->
             val image = evidence.images[timeframe]
             if (image == null) {
                 reasons += "تصویر $timeframe موجود نیست."
@@ -81,9 +82,10 @@ object DecisionValidationEngine {
             val extracted = evidence.extraction[timeframe]
             if (extracted == null || !extracted.verified || extracted.timeframe != timeframe ||
                 extracted.sourceImageSha256 != image.sha256 || extracted.extractionVersion.isBlank() ||
-                !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 10 ||
+                !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 50 ||
                 extracted.candles.any { !it.isValid() } ||
-                !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis }
+                !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
+                extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L }
             ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
             val match = evidence.feedMatches[timeframe]
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
@@ -98,7 +100,9 @@ object DecisionValidationEngine {
         val feed = evidence.feed
         if (feed == null || !feed.verified || feed.quote == null ||
             feed.quote.symbol != "XAUUSD" || feed.quote.stale ||
-            feed.quote.quoteAgeSeconds > 300L || feed.quote.source.isBlank()
+            feed.quote.quoteAgeSeconds > 300L || feed.quote.source.isBlank() ||
+            feed.fetchedAtMillis > nowMillis + 30_000L || nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
+            feed.quote.timestampMillis > nowMillis + 30_000L
         ) reasons += "فید مستقل XAUUSD تازه و معتبر نیست."
 
         if (evidence.news?.status != NewsFilterStatus.CLEAR) reasons += "فیلتر خبر USD وضعیت CLEAR و زمان‌دار ندارد."
@@ -119,5 +123,13 @@ object DecisionValidationEngine {
         if (!evidence.independentReviewPassed) reasons += "بازبینی نهایی مستقل تأیید نشده است."
 
         return DecisionValidationResult(reasons.isEmpty(), reasons)
+    }
+
+    private fun intervalMillis(timeframe: Timeframe): Long = when (timeframe) {
+        Timeframe.D1 -> 86_400_000L
+        Timeframe.H4 -> 14_400_000L
+        Timeframe.H1 -> 3_600_000L
+        Timeframe.M15 -> 900_000L
+        Timeframe.M5 -> 300_000L
     }
 }
