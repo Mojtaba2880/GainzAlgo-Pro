@@ -80,12 +80,13 @@ class FibonacciResearchTests(unittest.TestCase):
             for i, close in enumerate([100, 100, 100, 100, 106, 100, 94, 100])
         ]
         pivots = [
-            Pivot(0, 1, 104.0),  # predates the impulse end
-            Pivot(2, 3, 103.0),  # later close at index 3 breaks this high
+            Pivot(0, 1, 108.0),  # predates the impulse end and remains active
+            Pivot(0, 1, 104.0),  # predates the impulse end but is later broken
+            Pivot(2, 3, 103.0),  # later close at index 4 breaks this high
             Pivot(4, 5, 102.0),  # remains active at signal index 7
         ]
         self.assertEqual(
-            (102.0,),
+            (108.0, 102.0),
             _active_obstacle_levels("BULLISH", 4, 7, bars, pivots),
         )
 
