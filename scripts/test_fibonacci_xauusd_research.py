@@ -94,6 +94,25 @@ class FibonacciResearchTests(unittest.TestCase):
         bars[18] = Bar(bars[18].timestamp, 114, 115, 93.5, 114)
         self.assertEqual([], generate_setups(bars, 0.001))
 
+    def test_open_position_is_right_censored_instead_of_forced_closed(self):
+        from fibonacci_xauusd_research import metrics
+
+        bid = [
+            Bar(1_800_000_000_000 + i*300_000, 100, 110, 95, 100)
+            for i in range(30)
+        ]
+        ask = [
+            Bar(x.timestamp, x.open+0.02, x.high+0.02, x.low+0.02, x.close+0.02)
+            for x in bid
+        ]
+        setup = Setup(0, "BULLISH", 0, 1, 0, 0.5, 90.0, 2.0, (130.0,))
+        trades = backtest(bid, ask, [setup])
+        self.assertEqual("OPEN_AT_DATA_END", trades[0].outcome)
+        summary = metrics(trades)
+        self.assertEqual(0, summary["closed_trades"])
+        self.assertEqual(1, summary["open_at_data_end_right_censored"])
+        self.assertIsNone(summary["expectancy_gross_R_after_spread"])
+
     def test_daily_trade_limit_is_three_per_utc_day(self):
         bid = [
             Bar(1_800_000_000_000 + i*300_000, 100, 103, 99, 102)
