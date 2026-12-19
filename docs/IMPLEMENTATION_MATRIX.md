@@ -8,7 +8,7 @@ This file separates code that exists from features that are actually validated. 
 | D1/H4/H1/M15/M5 intake | Ordered intake, D1 optional, downstream invalidation, SHA-256 | Implemented at domain/storage level; broader device tests remain |
 | Image OCR | ML Kit Latin OCR; explicit XAUUSD/timeframe and edge-positioned price/time labels | Partial; no tested chart-image corpus, broker layouts, or robust confidence calibration |
 | Chart geometry / candle extraction | No OHLC pixel extractor | Not implemented; no candle values may be inferred from screenshots |
-| Independent XAUUSD reference | Read-only Biquote adapter for quote and closed MTF bars; strict JSON, timestamp, bid/ask, stale and UTC-boundary checks | Partial; third-party feed, not user's broker; mixed-source OHLC and live availability require runtime validation |
+| Independent XAUUSD reference | Read-only Biquote adapter for quote and closed MTF bars; strict JSON, timestamp, bid/ask, stale and UTC-boundary checks; newest-first bars normalized to chronological order | Partial; third-party feed, not user's broker; mixed-source OHLC and live availability require runtime validation |
 | Chart/feed reconciliation | Calibrated matcher requiring an approved study, image hash, unique time matches and worst OHLC error | Framework only; no image extractor or approved calibration study/data |
 | SMC / ICT / Dow / structure | Confirmed pivots, close-only BOS/CHOCH, wick sweep/reclaim, FVG, displacement and OB candidates; common event IDs/labels | Partial; full definitions, protected structure, OTE, inducement, premium/discount and broad test corpus missing |
 | Classical Price Action | Engulfing, pin-bar, inside/outside-bar candidates | Partial; broader patterns, context and validation missing |
@@ -22,13 +22,13 @@ This file separates code that exists from features that are actually validated. 
 | Multi-timeframe | Structural direction summary; M5 remains execution frame; no vote counting | Partial; complete cross-timeframe state and scenario logic missing |
 | Liquidity | Sweep of confirmed swing levels | Partial; external/internal pool modelling and equal-high/low pools missing |
 | Session | DST-aware London/New York opening windows and UTC Asia window | Partial; exact user strategy windows and holiday/session calendar validation missing |
-| Risk / Reward | Cost-adjusted SL/TP1/TP2, break-even trigger/stop and partial fraction calculations | Calculator implemented; not connected to a validated strategy |
+| Risk / Reward | Exact entry/SL/TP1/TP2 prices, cost-adjusted break-even trigger/stop, partial fraction, explicit swap amount | Calculator implemented; not connected to a validated strategy |
 | News / fundamentals | USD high-impact calendar window; UNKNOWN blocks rather than CLEAR | Partial; calendar runtime/source validation and broader fundamental context missing |
-| Backtesting | Conservative OHLC simulator; next-bar entry; stop-first ambiguous bars; explicit spread/slippage/commission | Framework only; no strategy, validated historical dataset, execution calibration or walk-forward report |
-| Probability | Brier score and reliability bins; rejects in-sample observations | Framework only; no independent dataset, sample-size power study or calibrated model |
+| Backtesting | Conservative OHLC simulator; next-bar entry; stop-first ambiguous bars; explicit spread/slippage/commission and per-trade swap | Framework only; no strategy, validated historical dataset, execution calibration or walk-forward report |
+| Probability | Brier score and reliability bins; requires OOS rows and approved sample-size/calibration studies; deterministic bootstrap confidence intervals | Framework only; no independent dataset, sample-size power study or calibrated model |
 | Decision gate | Typed fail-closed checks for image, OCR, extraction, feed match, news, stats, risk, both scenarios and independent review | Framework only; extraction and validated evidence not available; must remain closed |
 | Final M5 decision | No production signal generation | Not implemented |
-| APK / device | CI assembles debug APK | Build success does not prove installation, device compatibility or live-feed operation |
+| APK / device | CI unit tests, debug APK assembly and API 36 emulator smoke test | Physical Galaxy M33 test and live-feed runtime validation remain separate release checks |
 
 ## Non-negotiable release blockers
 
