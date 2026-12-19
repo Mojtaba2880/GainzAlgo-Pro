@@ -19,7 +19,7 @@ class RiskRewardCalculatorTest {
 
     @Test fun rejectsWrongSideStopsAndTargets() {
         val plan = RiskRewardCalculator.calculate(
-            RiskRewardInput(Direction.BEARISH, 100.0, 101.0, 98.0, 97.0, 0.1, 0.1, 0.0, 1.0, 0.5)
+            RiskRewardInput(Direction.BEARISH, 100.0, 99.0, 102.0, 103.0, 0.1, 0.1, 0.0, 1.0, 0.5)
         )
         assertFalse(plan.valid)
         assertTrue(plan.errors.isNotEmpty())
