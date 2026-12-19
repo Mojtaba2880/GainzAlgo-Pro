@@ -160,17 +160,6 @@ object ChartOcrInspector {
             nearSideAxis && insidePriceScale
         }
         val timeAxisLines = chartLines.filter { it.top >= imageHeight * 0.82 }
-        // Composite date-time anchors are trusted only when counts agree across the
-        // whole time axis and within every line that contains both token classes.
-        val totalDateTokens = timeAxisLines.sumOf { dateRegex.findAll(it.text).count() }
-        val totalClockTokens = timeAxisLines.sumOf { timeRegex.findAll(it.text).count() }
-        val compositeDateTimePairingReliable = totalDateTokens > 0 &&
-            totalDateTokens == totalClockTokens &&
-            timeAxisLines.filter { line ->
-                dateRegex.containsMatchIn(line.text) && timeRegex.containsMatchIn(line.text)
-            }.all { line ->
-                dateRegex.findAll(line.text).count() == timeRegex.findAll(line.text).count()
-            }
         fun matchCenter(
             line: OcrLine,
             start: Int,
@@ -220,7 +209,7 @@ object ChartOcrInspector {
             val clockMatches = timeRegex.findAll(line.text).toList()
             when {
                 dateMatches.isNotEmpty() && clockMatches.isNotEmpty() &&
-                    compositeDateTimePairingReliable && dateMatches.size == clockMatches.size -> {
+                    dateMatches.size == clockMatches.size -> {
                     val pairCount = minOf(dateMatches.size, clockMatches.size)
                     (0 until pairCount).map { index ->
                         val dateMatch = dateMatches[index]
