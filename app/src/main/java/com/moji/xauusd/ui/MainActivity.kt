@@ -131,20 +131,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun inspectRecord(record: ChartImageRecord) {
-        ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
-            // Ignore asynchronous OCR results for images that were replaced or removed.
-            val current = store.records()[record.timeframe]
-            if (current?.sha256 != record.sha256) return@inspect
-            result.onSuccess { assessment ->
-                ocrResults[record.timeframe] = assessment
-                render()
-            }.onFailure {
-                ocrResults.remove(record.timeframe)
-                render()
+        Thread({
+            val integrityValid = store.verifyIntegrity(record)
+            runOnUiThread {
+                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
+                if (!integrityValid) {
+                    ocrResults[record.timeframe] = ChartTextAssessment(
+                        "", null, null, emptyList(), emptyList(), false,
+                        listOf("یکپارچگی فایل تصویر با SHA-256 ثبت‌شده مطابقت ندارد؛ تصویر دوباره بارگذاری شود.")
+                    )
+                    render()
+                    return@runOnUiThread
+                }
+                ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
+                    // Ignore asynchronous OCR results for images that were replaced or removed.
+                    if (store.records()[record.timeframe]?.sha256 != record.sha256) return@inspect
+                    result.onSuccess { assessment ->
+                        ocrResults[record.timeframe] = assessment
+                        render()
+                    }.onFailure { error ->
+                        ocrResults[record.timeframe] = ChartTextAssessment(
+                            "", null, null, emptyList(), emptyList(), false,
+                            listOf("خواندن تصویر ناموفق بود: ${error.message ?: "خطای نامشخص"}")
+                        )
+                        render()
+                    }
+                }
             }
-        }
+        }, "chart-image-integrity").start()
     }
-
     private fun render() {
         content.removeAllViews()
         val records = store.records()
