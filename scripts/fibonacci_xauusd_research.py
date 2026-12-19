@@ -157,6 +157,38 @@ def _last_swing_before(pivots: list[Pivot], source_indexes: list[int], target: i
     return pivots[position] if position >= 0 else None
 
 
+def _active_obstacle_levels(
+    direction: str,
+    impulse_end_index: int,
+    signal_index: int,
+    bars: list[Bar],
+    confirmed_pivots: list[Pivot],
+) -> tuple[float, ...]:
+    """Return only post-impulse opposing pivots that remain unbroken at signal time.
+
+    A high pivot ceases to be resistance after a later candle closes above it;
+    a low pivot ceases to be support after a later candle closes below it.
+    Wick probes alone do not invalidate the level.
+    """
+    active: list[float] = []
+    for pivot in confirmed_pivots:
+        if pivot.source_index < impulse_end_index or pivot.confirmed_index > signal_index:
+            continue
+        if direction == "BULLISH":
+            broken = any(
+                bars[i].close > pivot.price
+                for i in range(pivot.confirmed_index + 1, signal_index + 1)
+            )
+        else:
+            broken = any(
+                bars[i].close < pivot.price
+                for i in range(pivot.confirmed_index + 1, signal_index + 1)
+            )
+        if not broken:
+            active.append(pivot.price)
+    return tuple(active)
+
+
 def generate_setups(bars: list[Bar], tick_size: float,
                     retracements: Iterable[float] = DEFAULT_RETRACEMENTS) -> list[Setup]:
     if not math.isfinite(tick_size) or tick_size <= 0:
@@ -240,9 +272,14 @@ def generate_setups(bars: list[Bar], tick_size: float,
                     and (candle.close > touch_extreme if direction == "BULLISH" else candle.close < touch_extreme)
                 )
                 if confirmed:
-                    # Every confirmed opposing pivot before the signal can obstruct the 2R path.
-                    obstacles = tuple(
-                        x.price for x in (known_highs if direction == "BULLISH" else known_lows)
+                    # Only live opposing structure formed from the impulse end onward
+                    # can obstruct the executable path; already broken levels are stale.
+                    obstacles = _active_obstacle_levels(
+                        direction,
+                        end.source_index,
+                        index,
+                        bars,
+                        known_highs if direction == "BULLISH" else known_lows,
                     )
                     setups.append(Setup(
                         index, direction, start.source_index, end.source_index,
