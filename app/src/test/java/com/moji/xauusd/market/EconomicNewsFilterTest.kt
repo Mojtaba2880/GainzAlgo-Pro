@@ -39,4 +39,24 @@ class EconomicNewsFilterTest {
         val snapshot = EconomicCalendarSnapshot(emptyList(), now - 10 * 60_000L, true)
         assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
     }
+
+    @Test fun malformedVerifiedEventNeverMeansClear() {
+        val malformed = EconomicEvent("1", now + 60_000L, "US", "high", "CPI", "exact")
+        val snapshot = EconomicCalendarSnapshot(listOf(malformed), now, true)
+        assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
+    }
+
+    @Test fun extremeWindowValuesDoNotOverflowIntoClear() {
+        val event = EconomicEvent("1", now + 60_000L, "USD", "high", "CPI", "exact")
+        val snapshot = EconomicCalendarSnapshot(listOf(event), now, true)
+        assertEquals(
+            NewsFilterStatus.BLOCKED,
+            EconomicNewsFilter.evaluate(snapshot, now, minutesBefore = Long.MAX_VALUE).status
+        )
+    }
+
+    @Test fun invalidClockNeverMeansClear() {
+        val snapshot = EconomicCalendarSnapshot(emptyList(), now, true)
+        assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, 0L).status)
+    }
 }
