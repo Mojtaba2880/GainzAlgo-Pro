@@ -431,15 +431,30 @@ def generate_setups(
     return [items[0] for items in by_signal.values() if len(items) == 1]
 
 
-def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]:
+def backtest(
+    bid: list[Bar],
+    ask: list[Bar],
+    setups: list[Setup],
+    segment_break_before_indices: Iterable[int] = (),
+) -> list[Trade]:
     if len(bid) != len(ask) or any(b.timestamp != a.timestamp for b, a in zip(bid, ask)):
         raise ValueError("Bid/ask bars must be exactly aligned for execution simulation")
+    gap_breaks = set(segment_break_before_indices)
+    if any(not isinstance(index, int) or index <= 0 or index >= len(bid) for index in gap_breaks):
+        raise ValueError("Execution gap indexes must be valid candle indexes after the first bar")
     trades: list[Trade] = []
     available_from = 1
     daily_counts: dict[str, int] = {}
     for setup in sorted(setups, key=lambda x: x.signal_index):
         entry_index = setup.signal_index + 1
         if entry_index < available_from or entry_index >= len(bid):
+            continue
+        if entry_index in gap_breaks:
+            trades.append(Trade(
+                setup.signal_index, entry_index, entry_index, setup.direction,
+                0.0, setup.stop_price, 0.0, math.nan,
+                "INVALID_ENTRY_AT_UNCLASSIFIED_GAP", 0.0
+            ))
             continue
         day = utc_date(bid[entry_index].timestamp)
         if daily_counts.get(day, 0) >= MAX_TRADES_PER_UTC_DAY:
@@ -474,6 +489,13 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
         exit_price = bid[last_index].close if long else ask[last_index].close
         outcome = "OPEN_AT_DATA_END"
         for i in range(entry_index, last_index + 1):
+            if i in gap_breaks:
+                # The outcome may have changed during the unobserved interval.
+                # Censor the open position; never infer a fill from the first bar after the gap.
+                exit_index = i - 1
+                exit_price = math.nan
+                outcome = "OPEN_AT_UNCLASSIFIED_GAP"
+                break
             stop_hit = bid[i].low <= setup.stop_price if long else ask[i].high >= setup.stop_price
             target_hit = bid[i].high >= target if long else ask[i].low <= target
             if stop_hit:
@@ -486,6 +508,17 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
                 exit_price = target
                 outcome = "WIN"
                 break
+        if outcome in {"OPEN_AT_DATA_END", "OPEN_AT_UNCLASSIFIED_GAP"}:
+            trades.append(Trade(
+                setup.signal_index, entry_index, exit_index, setup.direction,
+                entry, setup.stop_price, target, math.nan, outcome, math.nan
+            ))
+            daily_counts[day] = daily_counts.get(day, 0) + 1
+            # The position may still be open after an unobserved gap; the remaining
+            # single-account sequence is not safe to simulate without a known exit.
+            available_from = len(bid)
+            continue
+
         gross = (exit_price - entry) if long else (entry - exit_price)
         gross_r = gross / stop_distance
         trades.append(Trade(setup.signal_index, entry_index, exit_index, setup.direction,
@@ -497,7 +530,8 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
 
 def metrics(trades: list[Trade]) -> dict:
     valid = [x for x in trades if x.outcome in {"WIN", "LOSS"}]
-    censored = [x for x in trades if x.outcome == "OPEN_AT_DATA_END"]
+    censored_at_data_end = [x for x in trades if x.outcome == "OPEN_AT_DATA_END"]
+    censored_at_gap = [x for x in trades if x.outcome == "OPEN_AT_UNCLASSIFIED_GAP"]
     wins = [x for x in valid if x.gross_r_after_spread > 0]
     losses = [x for x in valid if x.gross_r_after_spread < 0]
     gross_profit = sum(x.gross_r_after_spread for x in wins)
@@ -512,8 +546,10 @@ def metrics(trades: list[Trade]) -> dict:
         max_streak = max(max_streak, streak)
     return {
         "closed_trades": len(valid),
-        "open_at_data_end_right_censored": len(censored),
-        "invalid_or_blocked": len(trades) - len(valid) - len(censored),
+        "open_at_data_end_right_censored": len(censored_at_data_end),
+        "open_at_unclassified_gap_right_censored": len(censored_at_gap),
+        "right_censored_total": len(censored_at_data_end) + len(censored_at_gap),
+        "invalid_or_blocked": len(trades) - len(valid) - len(censored_at_data_end) - len(censored_at_gap),
         "wins": len(wins),
         "losses": len(losses),
         "win_rate_descriptive_only": len(wins) / len(valid) if valid else None,
@@ -605,7 +641,8 @@ def run_period(bid: list[Bar], all_trades: list[Trade], start: str, end: str) ->
     # counted as a completed observation in this period.
     completed_in_period = [
         trade for trade in entered_in_period
-        if bid[trade.exit_index].timestamp < end_ms and trade.outcome != "OPEN_AT_DATA_END"
+        if bid[trade.exit_index].timestamp < end_ms and
+        trade.outcome not in {"OPEN_AT_DATA_END", "OPEN_AT_UNCLASSIFIED_GAP"}
     ]
     return {
         "period_utc": {"start_inclusive": start, "end_exclusive": end},
@@ -674,7 +711,10 @@ def main() -> None:
         bid, args.tick_size,
         segment_break_before_indices=segment_break_before_indices
     )
-    trades = backtest(bid, ask, setups)
+    trades = backtest(
+        bid, ask, setups,
+        segment_break_before_indices=segment_break_before_indices
+    )
     spreads = [a.close - b.close for b, a in zip(bid, ask)]
 
     report = {
