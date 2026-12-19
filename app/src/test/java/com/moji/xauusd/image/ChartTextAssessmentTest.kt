@@ -89,4 +89,22 @@ class ChartTextAssessmentTest {
         assertEquals(listOf("Market closed"), result.ignoredUiStatusLines)
     }
 
+    @Test fun acceptsDailyChartWithDateAxisInsteadOfIntradayClockTimes() {
+        val lines = listOf(
+            OcrLine("XAUUSD, D1", 20, 20, 260, 55),
+            OcrLine("بازار بسته است", 90, 78, 220, 105),
+            OcrLine("5865.09", 1440, 25, 1530, 50),
+            OcrLine("5668.04", 1440, 100, 1530, 125),
+            OcrLine("12 Mar 2026", 200, 600, 330, 630),
+            OcrLine("16 Apr 2026", 400, 600, 530, 630),
+            OcrLine("4 Nov 2026", 1200, 600, 1320, 630)
+        )
+        val result = ChartOcrInspector.assess(lines, 1536, 689)
+        assertTrue(result.accepted)
+        assertEquals("D1", result.detectedTimeframe)
+        assertEquals(3, result.dateLabels.size)
+        assertTrue(result.timeLabels.isEmpty())
+        assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
+    }
+
 }
