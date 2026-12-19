@@ -183,15 +183,16 @@ object FibonacciRetracementStrategy {
                     }
                     pending.remove(leg.key)
                     if (confirmed) {
-                        // Keep only opposing pivots formed from the impulse end onward
-                        // that have not been invalidated by a later candle close.
+                        // Keep all confirmed opposing pivots, including older levels that
+                        // may still obstruct the target path. A later close through a level
+                        // invalidates it; age alone does not make structure stale.
                         val opposingPivots = if (leg.direction == Direction.BULLISH) {
                             confirmedHighs
                         } else {
                             confirmedLows
                         }
                         val obstacleLevels = opposingPivots.asSequence()
-                            .filter { it.sourceIndex >= leg.endIndex && it.confirmedAtIndex <= index }
+                            .filter { it.confirmedAtIndex <= index }
                             .filter { pivot ->
                                 (pivot.confirmedAtIndex + 1..index).none { checkIndex ->
                                     if (leg.direction == Direction.BULLISH) {
