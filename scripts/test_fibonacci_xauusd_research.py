@@ -162,6 +162,13 @@ class FibonacciResearchTests(unittest.TestCase):
             "SCHEDULED_WEEKEND_CLOSURE",
             classify_market_gap(weekend_before, weekend_after)
         )
+        # The local 17:00/18:00 trading schedule must survive the US DST change.
+        dst_weekend_before = to_ms(datetime(2026, 3, 6, 16, 55))
+        dst_weekend_after = to_ms(datetime(2026, 3, 8, 18, 0))
+        self.assertEqual(
+            "SCHEDULED_WEEKEND_CLOSURE",
+            classify_market_gap(dst_weekend_before, dst_weekend_after)
+        )
         self.assertEqual(
             "UNCLASSIFIED_GAP",
             classify_market_gap(unknown_before, unknown_after)
@@ -175,6 +182,15 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual(1, len(gaps))
         self.assertEqual("UNCLASSIFIED_GAP", gaps[0]["classification"])
         self.assertEqual({1}, breaks)
+
+    def test_fibonacci_pivot_cannot_be_confirmed_across_unclassified_gap(self):
+        self.assertEqual(
+            [],
+            generate_setups(
+                self.bull, 0.001,
+                segment_break_before_indices={18}
+            )
+        )
 
     def test_fibonacci_setup_cannot_use_confirmation_across_unclassified_gap(self):
         self.assertEqual(
