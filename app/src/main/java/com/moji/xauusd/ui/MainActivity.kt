@@ -2,9 +2,11 @@ package com.moji.xauusd.ui
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -220,7 +222,33 @@ class MainActivity : ComponentActivity() {
             }
         }, "chart-image-integrity").start()
     }
+    override fun onDestroy() {
+        if (::content.isInitialized) recycleImageBitmaps(content)
+        super.onDestroy()
+    }
+
+    /**
+     * Images are decoded into app-owned bitmaps for the timeframe previews.
+     * Release them before replacing the view tree and when the Activity is destroyed,
+     * rather than retaining one decoded bitmap per previous render.
+     */
+    private fun recycleImageBitmaps(view: View) {
+        when (view) {
+            is ImageView -> {
+                val bitmap = (view.drawable as? BitmapDrawable)?.bitmap
+                view.setImageDrawable(null)
+                if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+            }
+            is ViewGroup -> {
+                for (index in 0 until view.childCount) {
+                    recycleImageBitmaps(view.getChildAt(index))
+                }
+            }
+        }
+    }
+
     private fun render() {
+        recycleImageBitmaps(content)
         content.removeAllViews()
         val records = store.records()
 
