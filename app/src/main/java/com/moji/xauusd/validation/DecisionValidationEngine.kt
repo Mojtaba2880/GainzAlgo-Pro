@@ -74,6 +74,7 @@ data class DecisionEvidence(
     val statistics: StatisticalValidationEvidence?,
     val riskReward: RiskRewardPlan?,
     val executionTimeframe: Timeframe,
+    val selectedScenarioDirection: com.moji.xauusd.market.Direction?,
     val bullishScenarioEvaluated: Boolean,
     val bearishScenarioEvaluated: Boolean,
     val independentReviewPassed: Boolean
