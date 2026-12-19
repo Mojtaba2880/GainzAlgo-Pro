@@ -107,4 +107,18 @@ class ChartTextAssessmentTest {
         assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
     }
 
+    @Test fun prefersFocusedHeaderCropWhenFullFrameOcrLosesMInM15() {
+        val fullFrame = listOf(
+            OcrLine("XAUUSD, 5", 20, 20, 220, 55),
+            OcrLine("3697.09", 1440, 250, 1530, 280),
+            OcrLine("3684.54", 1440, 400, 1530, 430),
+            OcrLine("17 Nov 06:15", 200, 600, 360, 630),
+            OcrLine("17 Nov 14:45", 1200, 600, 1380, 630)
+        )
+        val focusedHeader = listOf(OcrLine("XAUUSD, M15", 20, 20, 260, 55))
+        val result = ChartOcrInspector.assess(fullFrame, 1536, 689, focusedHeader)
+        assertTrue(result.accepted)
+        assertEquals("M15", result.detectedTimeframe)
+    }
+
 }
