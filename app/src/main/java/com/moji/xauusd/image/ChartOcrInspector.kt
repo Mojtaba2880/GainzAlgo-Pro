@@ -208,7 +208,8 @@ object ChartOcrInspector {
             val dateMatches = dateRegex.findAll(line.text).toList()
             val clockMatches = timeRegex.findAll(line.text).toList()
             when {
-                dateMatches.isNotEmpty() && clockMatches.isNotEmpty() -> {
+                dateMatches.isNotEmpty() && clockMatches.isNotEmpty() &&
+                    dateMatches.size == clockMatches.size -> {
                     val pairCount = minOf(dateMatches.size, clockMatches.size)
                     (0 until pairCount).map { index ->
                         val dateMatch = dateMatches[index]
