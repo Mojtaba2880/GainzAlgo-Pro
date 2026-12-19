@@ -185,4 +185,21 @@ class TemporalAnalysisEngineTest {
         val result = TemporalAnalysisEngine.analyze(bars, config())
         assertTrue(result is TemporalAnalysisResult.Rejected)
     }
+
+    @Test fun temporalNotesRenderActualTimestampConventionAndBucketZone() {
+        val bars = listOf(
+            candle("2026-01-05T08:00:00Z"),
+            candle("2026-01-05T08:05:00Z")
+        )
+        val result = TemporalAnalysisEngine.analyze(
+            bars,
+            config(zone = ZoneId.of("Europe/Berlin"), convention = CandleTimestampConvention.BAR_OPEN_TIME)
+        )
+        assertTrue(result is TemporalAnalysisResult.Valid)
+        val notes = (result as TemporalAnalysisResult.Valid).snapshot.notes
+        assertTrue(notes.contains("Candle timestamps are interpreted as BAR_OPEN_TIME."))
+        assertTrue(notes.contains("Hour and weekday buckets use Europe/Berlin."))
+        assertFalse(notes.any { it.contains("${config.") })
+    }
+
 }
