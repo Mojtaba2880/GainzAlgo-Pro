@@ -23,6 +23,7 @@ INTERVAL_MS = 300_000
 LEFT_RIGHT_BARS = 5
 TARGET_R = 2.0
 MAX_HOLDING_BARS = 48
+MAX_TRADES_PER_UTC_DAY = 3
 MAX_BARS_AFTER_PIVOT_CONFIRMATION = 96
 DEFAULT_RETRACEMENTS = (0.382, 0.50)
 
@@ -118,10 +119,9 @@ def read_bars(path: Path) -> dict[int, Bar]:
     return result
 
 
-def make_mid_bars(bid: list[Bar], ask: list[Bar]) -> list[Bar]:
+def validate_bid_ask_alignment(bid: list[Bar], ask: list[Bar]) -> None:
     if len(bid) != len(ask):
         raise ValueError("Bid and ask coverage differs; refusing a silently mismatched dataset")
-    mid: list[Bar] = []
     for b, a in zip(bid, ask):
         if b.timestamp != a.timestamp:
             raise ValueError("Bid and ask timestamps do not match exactly")
@@ -130,16 +130,8 @@ def make_mid_bars(bid: list[Bar], ask: list[Bar]) -> list[Bar]:
             (b.open, b.high, b.low, b.close),
         )):
             raise ValueError(f"Ask OHLC below corresponding bid OHLC at {b.timestamp}")
-        values = tuple((bv + av) / 2.0 for bv, av in zip(
-            (b.open, b.high, b.low, b.close),
-            (a.open, a.high, a.low, a.close),
-        ))
-        mid.append(Bar(b.timestamp, *values))
-    if not all(x.valid() for x in mid):
-        raise ValueError("Mid-price aggregation produced invalid OHLC")
-    if not all(a.timestamp > b.timestamp for b, a in zip(mid, mid[1:])):
+    if not all(a.timestamp > b.timestamp for b, a in zip(bid, bid[1:])):
         raise ValueError("M5 timestamps are not strictly increasing")
-    return mid
 
 
 def _pivots(bars: list[Bar]) -> tuple[list[Pivot], list[Pivot]]:
@@ -207,14 +199,14 @@ def generate_setups(bars: list[Bar], tick_size: float,
             if distance <= 0:
                 continue
             stop = start.price + (-tick_size if direction == "BULLISH" else tick_size)
+            stop_breached = candle.low <= stop if direction == "BULLISH" else candle.high >= stop
+            if stop_breached:
+                pending.pop(key, None)
+                consumed.add(key)
+                continue
             active = pending.get(key)
             if active is not None:
                 setup, touch_extreme = active
-                stopped = candle.low <= stop if direction == "BULLISH" else candle.high >= stop
-                if stopped:
-                    pending.pop(key, None)
-                    consumed.add(key)
-                    continue
                 confirmed = (
                     index > setup.touch_index
                     and (candle.close > touch_extreme if direction == "BULLISH" else candle.close < touch_extreme)
@@ -248,7 +240,11 @@ def generate_setups(bars: list[Bar], tick_size: float,
     unique: dict[tuple[str, int, int], Setup] = {}
     for setup in setups:
         unique[(setup.direction, setup.impulse_start_index, setup.impulse_end_index)] = setup
-    return list(unique.values())
+    by_signal: dict[int, list[Setup]] = {}
+    for setup in unique.values():
+        by_signal.setdefault(setup.signal_index, []).append(setup)
+    # Opposing or multiple setups on one close are ambiguous; discard rather than choose.
+    return [items[0] for items in by_signal.values() if len(items) == 1]
 
 
 def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]:
@@ -256,9 +252,15 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
         raise ValueError("Bid/ask bars must be exactly aligned for execution simulation")
     trades: list[Trade] = []
     available_from = 1
+    daily_counts: dict[str, int] = {}
     for setup in sorted(setups, key=lambda x: x.signal_index):
         entry_index = setup.signal_index + 1
         if entry_index < available_from or entry_index >= len(bid):
+            continue
+        day = utc_date(bid[entry_index].timestamp)
+        if daily_counts.get(day, 0) >= MAX_TRADES_PER_UTC_DAY:
+            trades.append(Trade(setup.signal_index, entry_index, entry_index, setup.direction,
+                                0.0, setup.stop_price, 0.0, 0.0, "INVALID_DAILY_LIMIT", 0.0))
             continue
         long = setup.direction == "BULLISH"
         entry = ask[entry_index].open if long else bid[entry_index].open
@@ -303,6 +305,7 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
         normalized = "WIN" if gross_r > 0 else "LOSS" if gross_r < 0 else outcome
         trades.append(Trade(setup.signal_index, entry_index, exit_index, setup.direction,
                             entry, setup.stop_price, target, exit_price, normalized, gross_r))
+        daily_counts[day] = daily_counts.get(day, 0) + 1
         available_from = exit_index + 1
     return trades
 
@@ -375,17 +378,18 @@ def main() -> None:
     timestamps = sorted(bid_timestamps)
     bid = [bid_map[x] for x in timestamps]
     ask = [ask_map[x] for x in timestamps]
-    mid = make_mid_bars(bid, ask)
-    if len(mid) < 10_000:
-        raise ValueError(f"Insufficient historical M5 coverage: {len(mid)} bars")
-    setups = generate_setups(mid, args.tick_size)
+    validate_bid_ask_alignment(bid, ask)
+    if len(bid) < 10_000:
+        raise ValueError(f"Insufficient historical M5 coverage: {len(bid)} bars")
+    # Dukascopy's bid chart is the signal reference; executable ask/bid sides are used at entry/exit.
+    setups = generate_setups(bid, args.tick_size)
     trades = backtest(bid, ask, setups)
     spreads = [a.close - b.close for b, a in zip(bid, ask)]
     gaps = [
         {"from_utc": datetime.fromtimestamp(b.timestamp/1000, tz=timezone.utc).isoformat(),
          "to_utc": datetime.fromtimestamp(a.timestamp/1000, tz=timezone.utc).isoformat(),
          "minutes": (a.timestamp-b.timestamp)/60_000}
-        for b, a in zip(mid, mid[1:]) if a.timestamp-b.timestamp > INTERVAL_MS
+        for b, a in zip(bid, bid[1:]) if a.timestamp-b.timestamp > INTERVAL_MS
     ]
 
     report = {
@@ -397,6 +401,7 @@ def main() -> None:
             "timezone": "UTC",
             "first_bar_utc": datetime.fromtimestamp(timestamps[0]/1000, tz=timezone.utc).isoformat(),
             "last_bar_utc": datetime.fromtimestamp(timestamps[-1]/1000, tz=timezone.utc).isoformat(),
+            "signal_price_side": "bid",
             "bar_count_bid": len(bid),
             "bar_count_ask": len(ask),
             "missing_or_session_gap_count": len(gaps),
@@ -410,6 +415,9 @@ def main() -> None:
         },
         "strategy": {
             "name": "Fibonacci XAUUSD M5",
+            "maximum_trades_per_utc_day": MAX_TRADES_PER_UTC_DAY,
+            "risk_budget_fraction_per_trade": 0.01,
+            "position_size_note": "1% cash risk is a policy target; lots are not calculated without the user's broker contract and account-currency specifications.",
             "swing_left_right_bars": LEFT_RIGHT_BARS,
             "retracements": list(DEFAULT_RETRACEMENTS),
             "confirmation": "close beyond the touch candle extreme; entry next bar open",
@@ -442,7 +450,7 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(asdict(x) for x in trades)
     print(json.dumps({
-        "bar_count": len(mid),
+        "bar_count": len(bid),
         "setups": len(setups),
         "metrics": report["all_periods"],
         "oos_2025": report["periods"]["untouched_2025_oos"]["metrics"],
