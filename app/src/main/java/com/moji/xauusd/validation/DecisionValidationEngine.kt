@@ -36,8 +36,11 @@ data class StatisticalValidationEvidence(
     val periodStartMillis: Long,
     val periodEndMillis: Long,
     val outOfSampleTradeCount: Int,
+    val minimumRequiredOutOfSampleTrades: Int,
     val calibrationSampleCount: Int,
+    val minimumRequiredCalibrationSamples: Int,
     val walkForwardFoldCount: Int,
+    val minimumRequiredWalkForwardFolds: Int,
     val minimumSampleStudyApproved: Boolean,
     val calibrationSetIndependent: Boolean,
     val executionCostsIncluded: Boolean,
@@ -117,8 +120,13 @@ object DecisionValidationEngine {
         val stats = evidence.statistics
         if (stats == null || stats.strategyVersion.isBlank() || stats.datasetId.isBlank() ||
             stats.validationReportHash.isBlank() || stats.periodStartMillis <= 0L ||
-            stats.periodEndMillis <= stats.periodStartMillis || stats.outOfSampleTradeCount <= 0 ||
-            stats.calibrationSampleCount <= 0 || stats.walkForwardFoldCount <= 0 ||
+            stats.periodEndMillis <= stats.periodStartMillis ||
+            stats.minimumRequiredOutOfSampleTrades <= 0 ||
+            stats.outOfSampleTradeCount < stats.minimumRequiredOutOfSampleTrades ||
+            stats.minimumRequiredCalibrationSamples <= 0 ||
+            stats.calibrationSampleCount < stats.minimumRequiredCalibrationSamples ||
+            stats.minimumRequiredWalkForwardFolds <= 0 ||
+            stats.walkForwardFoldCount < stats.minimumRequiredWalkForwardFolds ||
             !stats.minimumSampleStudyApproved || !stats.calibrationSetIndependent ||
             !stats.executionCostsIncluded ||
             stats.validationReportHash.matches(Regex("[a-fA-F0-9]{64}")).not() ||
