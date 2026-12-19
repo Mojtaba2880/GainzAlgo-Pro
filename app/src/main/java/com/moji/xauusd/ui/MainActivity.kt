@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
 
         content.addView(text("تحلیل‌گر طلا", 26, Color.rgb(24, 39, 58), true))
         content.addView(text("XAUUSD فقط · تایم ورود M5", 15, Color.rgb(75, 93, 115), true, top = 4))
-        content.addView(text("تصاویر را به ترتیب D1 (اختیاری)، H4، H1، M15 و در آخر M5 اضافه کن. نوشتهٔ «بازار بسته است» روی تصویر نادیده گرفته می‌شود.", 14, Color.DKGRAY, top = 14))
+        content.addView(text("تصاویر را به ترتیب D1 (اختیاری)، H4، H1، M15 و در آخر M5 اضافه کن.", 14, Color.DKGRAY, top = 14))
 
         val caution = text(
             "نسخه توسعه ۰٫۲٫۰: دریافت تصاویر، کنترل ترتیب و OCR اولیه فعال است. استخراج واقعی OHLC از پیکسل کندل‌ها هنوز تکمیل و اعتبارسنجی نشده؛ بنابراین سناریو و درصد ساختگی صادر نمی‌شود. برنامه برای تحلیل به بروکر یا قیمت زنده نیاز ندارد.",
