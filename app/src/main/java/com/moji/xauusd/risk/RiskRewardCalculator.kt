@@ -60,6 +60,7 @@ object RiskRewardCalculator {
         val netRisk = stopDistance + cost
         val netReward1 = reward1 - cost
         val netReward2 = reward2 - cost
+        if (netRisk <= 0.0) errors += "ریسک خالص پس از هزینه‌ها باید مثبت باشد."
         if (netReward1 <= 0.0 || netReward2 <= 0.0) errors += "هزینه اجرا سود خالص هدف را از بین می‌برد."
         val trigger = input.entryPrice + sign * stopDistance * input.riskFreeTriggerR
         val breakEvenStop = input.entryPrice + sign * cost
