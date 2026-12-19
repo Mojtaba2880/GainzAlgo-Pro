@@ -17,6 +17,12 @@ class EconomicNewsFilterTest {
         assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(null, now).status)
     }
 
+    @Test fun missingExactEventTimeNeverMeansClear() {
+        val event = EconomicEvent("1", null, "USD", "high", "CPI", "exact")
+        val snapshot = EconomicCalendarSnapshot(listOf(event), now, true)
+        assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
+    }
+
     @Test fun staleCalendarNeverMeansClear() {
         val snapshot = EconomicCalendarSnapshot(emptyList(), now - 10 * 60_000L, true)
         assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
