@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.moji.xauusd.domain.ChartImageRecord
+import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import org.json.JSONObject
 import java.io.File
@@ -84,8 +85,9 @@ class ChartSessionStore(context: Context) {
             }
 
             val existing = records()
-            val laterTimeframes = existing.keys.filter { it.order > timeframe.order }
-            val updated = existing.filterKeys { it.order <= timeframe.order }.toMutableMap()
+            val retainedTimeframes = IntakePolicy.retainedTimeframesAfterSave(timeframe, existing.keys)
+            val laterTimeframes = existing.keys.filterNot { it in retainedTimeframes }
+            val updated = existing.filterKeys { it in retainedTimeframes }.toMutableMap()
 
             val record = ChartImageRecord(
                 timeframe = timeframe,
