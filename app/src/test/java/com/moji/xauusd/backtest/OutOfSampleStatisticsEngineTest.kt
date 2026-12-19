@@ -24,6 +24,6 @@ class OutOfSampleStatisticsEngineTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInSampleData() {
-        OutOfSampleStatisticsEngine.evaluate(listOf(1.0, -1.0), false)
+        OutOfSampleStatisticsEngine.evaluate(listOf(1.0, -1.0), false, 1000, 0.95, 31L)
     }
 }
