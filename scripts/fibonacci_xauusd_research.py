@@ -348,18 +348,25 @@ def utc_date(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc).date().isoformat()
 
 
-def run_period(bid: list[Bar], ask: list[Bar], setups: list[Setup], start: str, end: str) -> dict:
+def run_period(bid: list[Bar], all_trades: list[Trade], start: str, end: str) -> dict:
     start_ms = int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(datetime.fromisoformat(end).replace(tzinfo=timezone.utc).timestamp() * 1000)
-    eligible = [
-        s for s in setups
-        if start_ms <= bid[s.signal_index].timestamp < end_ms
-        and s.signal_index + MAX_HOLDING_BARS < len(bid)
-        and bid[s.signal_index + MAX_HOLDING_BARS].timestamp < end_ms
+    entered_in_period = [
+        trade for trade in all_trades
+        if start_ms <= bid[trade.entry_index].timestamp < end_ms
     ]
-    trades = backtest(bid, ask, eligible)
-    return {"period_utc": {"start_inclusive": start, "end_exclusive": end},
-            "metrics": metrics(trades), "trades": [asdict(x) for x in trades]}
+    # A position still open at the period boundary affects later eligibility, but is not
+    # counted as a completed observation in this period.
+    completed_in_period = [
+        trade for trade in entered_in_period
+        if bid[trade.exit_index].timestamp < end_ms
+    ]
+    return {
+        "period_utc": {"start_inclusive": start, "end_exclusive": end},
+        "open_at_period_end_excluded": len(entered_in_period) - len(completed_in_period),
+        "metrics": metrics(completed_in_period),
+        "trades": [asdict(x) for x in completed_in_period],
+    }
 
 
 def main() -> None:
@@ -436,9 +443,9 @@ def main() -> None:
         },
         "all_periods": metrics(trades),
         "periods": {
-            "development_2022_2023": run_period(bid, ask, setups, "2022-01-01", "2024-01-01"),
-            "validation_2024": run_period(bid, ask, setups, "2024-01-01", "2025-01-01"),
-            "untouched_2025_oos": run_period(bid, ask, setups, "2025-01-01", "2026-01-01"),
+            "development_2022_2023": run_period(bid, trades, "2022-01-01", "2024-01-01"),
+            "validation_2024": run_period(bid, trades, "2024-01-01", "2025-01-01"),
+            "untouched_2025_oos": run_period(bid, trades, "2025-01-01", "2026-01-01"),
         },
         "data_quality_gaps": gaps[:5000],
         "limitations": [
