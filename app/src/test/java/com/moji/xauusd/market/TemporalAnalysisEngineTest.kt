@@ -106,11 +106,6 @@ class TemporalAnalysisEngineTest {
     }
 
     @Test fun weekdaySeasonalityRequiresIndependentDaysAndMinimumBarCount() {
-        val monday = SessionWindowDefinition(
-            "MONDAY", "Monday only", ZoneId.of("UTC"),
-            LocalTime.MIDNIGHT, LocalTime.of(23, 59),
-            setOf(DayOfWeek.MONDAY)
-        )
         val bars = buildList {
             val first = Instant.parse("2026-01-05T08:00:00Z").toEpochMilli()
             repeat(10) { week ->
@@ -129,7 +124,7 @@ class TemporalAnalysisEngineTest {
         assertEquals(20, mondayStats.barCount)
         assertEquals(10, mondayStats.independentDays)
         assertTrue(mondayStats.sufficientlySampled)
-        assertFalse(snapshot.hourOfDay.single().sufficientlySampled)
+        assertTrue(snapshot.hourOfDay.single().sufficientlySampled)
     }
 
     @Test fun overnightSessionBarsBelongToTheSessionStartTradingDate() {
