@@ -11,7 +11,7 @@ import java.util.PriorityQueue
  *
  * Pivots use five closed bars on each side by default. A pivot is not actionable until
  * its right-side confirmation bars have closed. The pullback must touch an enabled
- * retracement, then a later M5 candle must close beyond the touch candle's extreme.
+ * retracement, then the immediately following M5 candle must close beyond the touch candle's extreme.
  * Entry is always the following bar open; the stop is beyond the impulse swing and
  * the target is derived from the actual entry at exactly the configured R multiple.
  *
