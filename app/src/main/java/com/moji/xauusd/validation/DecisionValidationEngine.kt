@@ -89,8 +89,8 @@ object DecisionValidationEngine {
     fun evaluate(evidence: DecisionEvidence, nowMillis: Long = System.currentTimeMillis()): DecisionValidationResult {
         val reasons = mutableListOf<String>()
         if (evidence.executionTimeframe != Timeframe.M5) reasons += "تایم ورود فقط باید M5 باشد."
-        // D1 screenshot is intentionally excluded: the closed-market daily panel is not evidence.
-        required.forEach { timeframe ->
+        val requiredWithOptionalDaily = if (Timeframe.D1 in evidence.images) listOf(Timeframe.D1) + required else required
+        requiredWithOptionalDaily.forEach { timeframe ->
             val image = evidence.images[timeframe]
             if (image == null) {
                 reasons += "تصویر $timeframe موجود نیست."

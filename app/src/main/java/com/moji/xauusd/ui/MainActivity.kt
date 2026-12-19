@@ -49,10 +49,8 @@ class MainActivity : ComponentActivity() {
         if (uri == null || timeframe == null) return@registerForActivityResult
         runCatching { store.saveImage(uri, timeframe) }
             .onSuccess { record ->
-                if (record.timeframe != Timeframe.D1) {
-                    ocrResults.keys.filter { it.order >= record.timeframe.order && it != Timeframe.D1 }.toList().forEach(ocrResults::remove)
-                }
-                Toast.makeText(this, if (record.timeframe == Timeframe.D1) "تصویر D1 ذخیره شد؛ این تایم‌فریم در تحلیل استفاده نمی‌شود." else "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
+                ocrResults.keys.filter { it.order >= record.timeframe.order }.toList().forEach(ocrResults::remove)
+                Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
                 render()
                 inspectRecord(record)
             }
@@ -89,7 +87,7 @@ class MainActivity : ComponentActivity() {
         scroll.addView(content)
         setContentView(scroll)
         render()
-        store.records().values.filter { it.timeframe != Timeframe.D1 }.forEach(::inspectRecord)
+        store.records().values.forEach(::inspectRecord)
     }
 
     private fun analyzeReferenceData() {
@@ -133,7 +131,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun inspectRecord(record: ChartImageRecord) {
-        if (record.timeframe == Timeframe.D1) return
         Thread({
             val integrityValid = store.verifyIntegrity(record)
             runOnUiThread {
@@ -169,7 +166,7 @@ class MainActivity : ComponentActivity() {
 
         content.addView(text("تحلیل‌گر طلا", 26, Color.rgb(24, 39, 58), true))
         content.addView(text("XAUUSD فقط · تایم ورود M5", 15, Color.rgb(75, 93, 115), true, top = 4))
-        content.addView(text("تصاویر H4، H1، M15 و در آخر M5 را اضافه کن؛ تصویر D1 به‌دلیل وضعیت بازار بسته، همیشه از تحلیل کنار گذاشته می‌شود.", 14, Color.DKGRAY, top = 14))
+        content.addView(text("تصاویر را به ترتیب D1 (اختیاری)، H4، H1، M15 و در آخر M5 اضافه کن. نوشتهٔ «بازار بسته است» روی تصویر نادیده گرفته می‌شود.", 14, Color.DKGRAY, top = 14))
 
         val caution = text(
             "نسخه توسعه ۰٫۲٫۰: دریافت تصویر، کنترل ترتیب و OCR اولیهٔ نوشته‌های نمودار فعال است؛ استخراج OHLC از پیکسل کندل‌ها و تطبیق عددی با فید مستقل هنوز پیاده‌سازی و اعتبارسنجی نشده است. بنابراین این نسخه سیگنال خرید/فروش یا درصد موفقیت صادر نمی‌کند.",
@@ -292,7 +289,6 @@ class MainActivity : ComponentActivity() {
             card.addView(text(meta, 12, Color.DKGRAY, top = 5))
             val ocr = ocrResults[timeframe]
             val ocrMessage = when {
-                timeframe == Timeframe.D1 -> "این نمودار روزانه طبق تنظیم پروژه کاملاً نادیده گرفته می‌شود و در هیچ مرحله‌ای از تحلیل استفاده نخواهد شد."
                 ocr == null -> "بررسی نوشته‌های تصویر: در انتظار"
                 ocr.detectedTimeframe != null && ocr.detectedTimeframe != timeframe.name ->
                     "خطای تایم‌فریم: داخل تصویر ${ocr.detectedTimeframe} خوانده شد، اما این جایگاه برای ${timeframe.name} است."
