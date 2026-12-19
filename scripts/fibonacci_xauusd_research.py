@@ -510,7 +510,7 @@ def main() -> None:
             "position_size_note": "1% cash risk is a policy target; lots are not calculated without the user's broker contract and account-currency specifications.",
             "swing_left_right_bars": LEFT_RIGHT_BARS,
             "retracements": list(DEFAULT_RETRACEMENTS),
-            "confirmation": "close beyond the touch candle extreme; entry next bar open",
+            "confirmation": "the immediately following M5 candle must close beyond the touch candle extreme; entry next bar open",
             "stop": "one reference tick beyond impulse swing",
             "final_target": f"{TARGET_R}R from actual next-bar executable-side open",
             "first_target_milestone_R": 1.0,
