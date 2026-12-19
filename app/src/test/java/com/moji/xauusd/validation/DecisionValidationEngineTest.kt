@@ -108,8 +108,9 @@ class DecisionValidationEngineTest {
             )
         }
         val matches = required.associateWith { tf ->
+            val screenshotTimestamps = extracted.getValue(tf).candles.map { it.epochMillis }
             ChartFeedMatch(tf, hash, "reference-provider", "feed-study-001", true, 0.0, 0.1, 0L, 0L, true,
-                visibleCount, visibleCount, 1.0, 1.0)
+                visibleCount, visibleCount, 1.0, 1.0, screenshotTimestamps)
         }
         val feedBars = required.associate { tf ->
             val key = when (tf) {
@@ -173,7 +174,8 @@ class DecisionValidationEngineTest {
             )),
             feedMatches = evidence.feedMatches + (Timeframe.M5 to matches.getValue(Timeframe.M5).copy(
                 extractedCount = 33,
-                overlapCount = 33
+                overlapCount = 33,
+                matchedCandleTimestampsMillis = candles(Timeframe.M5).takeLast(33).map { it.epochMillis }
             ))
         )
         val rejectedExtraBar = DecisionValidationEngine.evaluate(tooManyExtractedBars, now)
@@ -188,7 +190,8 @@ class DecisionValidationEngineTest {
             feedMatches = evidence.feedMatches + (Timeframe.M5 to matches.getValue(Timeframe.M5).copy(
                 extractedCount = 31,
                 overlapCount = 31,
-                overlapRatio = 1.0
+                overlapRatio = 1.0,
+                matchedCandleTimestampsMillis = validM5Extraction.candles.drop(1).map { it.epochMillis }
             ))
         )
         val rejectedMissingBar = DecisionValidationEngine.evaluate(missingExtractedBar, now)
@@ -208,6 +211,38 @@ class DecisionValidationEngineTest {
         val rejectedDuplicateDetection = DecisionValidationEngine.evaluate(duplicateDetection, now)
         assertFalse(rejectedDuplicateDetection.mayIssueSignal)
         assertTrue(rejectedDuplicateDetection.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
+
+        // Equal aggregate counts do not prove the same bars were matched.
+        // Every screenshot-derived timestamp must appear exactly once in the reference feed.
+        val validM5Match = matches.getValue(Timeframe.M5)
+        val changedTimestampMapping = evidence.copy(
+            feedMatches = evidence.feedMatches + (Timeframe.M5 to validM5Match.copy(
+                matchedCandleTimestampsMillis = validM5Match.matchedCandleTimestampsMillis.toMutableList().apply {
+                    this[0] = this[0] - 300_000L
+                }
+            ))
+        )
+        val rejectedChangedTimestampMapping = DecisionValidationEngine.evaluate(changedTimestampMapping, now)
+        assertFalse(rejectedChangedTimestampMapping.mayIssueSignal)
+        assertTrue(rejectedChangedTimestampMapping.reasons.any { it.contains("تطبیق تصویر M5") })
+
+        // Keep 50 feed rows, but replace one screenshot-visible timestamp with an older,
+        // off-screen bar. The aggregate feed size and overlap count alone must not pass.
+        val originalM5Feed = feed.candlesByTimeframe.getValue("M5")
+        val removedVisibleTimestamp = extracted.getValue(Timeframe.M5).candles.first().epochMillis
+        val replacementTimestamp = originalM5Feed.first().epochMillis - 300_000L
+        val replacementOffscreenBar = originalM5Feed.first().copy(epochMillis = replacementTimestamp)
+        val feedMissingOneVisibleBar = feed.copy(
+            candlesByTimeframe = feed.candlesByTimeframe + ("M5" to (
+                originalM5Feed.filterNot { it.epochMillis == removedVisibleTimestamp } + replacementOffscreenBar
+            ).sortedBy { it.epochMillis })
+        )
+        assertEquals(50, feedMissingOneVisibleBar.candlesByTimeframe.getValue("M5").size)
+        val rejectedFeedMissingVisibleBar = DecisionValidationEngine.evaluate(
+            evidence.copy(feed = feedMissingOneVisibleBar), now
+        )
+        assertFalse(rejectedFeedMissingVisibleBar.mayIssueSignal)
+        assertTrue(rejectedFeedMissingVisibleBar.reasons.any { it.contains("تطبیق تصویر M5") })
 
         val missingSelectedScenario = DecisionValidationEngine.evaluate(
             evidence.copy(selectedScenarioDirection = null), now
@@ -247,7 +282,8 @@ class DecisionValidationEngineTest {
             )),
             feedMatches = evidence.feedMatches + (Timeframe.D1 to ChartFeedMatch(
                 Timeframe.D1, hash, "reference-provider", "daily-feed-study", true,
-                0.0, 0.1, 0L, 0L, true, 32, 32, 1.0, 1.0
+                0.0, 0.1, 0L, 0L, true, 32, 32, 1.0, 1.0,
+                candles(Timeframe.D1).takeLast(32).map { it.epochMillis }
             ))
         )
         val dailyResult = DecisionValidationEngine.evaluate(withDailyChart, now)
