@@ -1,0 +1,123 @@
+package com.moji.xauusd.validation
+
+import com.moji.xauusd.domain.ChartImageRecord
+import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.ChartTextAssessment
+import com.moji.xauusd.market.Candle
+import com.moji.xauusd.market.MarketFeedSnapshot
+import com.moji.xauusd.market.NewsFilterResult
+import com.moji.xauusd.market.NewsFilterStatus
+import com.moji.xauusd.risk.RiskRewardPlan
+
+data class CandleExtractionEvidence(
+    val timeframe: Timeframe,
+    val sourceImageSha256: String,
+    val candles: List<Candle>,
+    val verified: Boolean,
+    val extractionVersion: String,
+    val calibrationThresholdStudyPassed: Boolean
+)
+
+data class ChartFeedMatch(
+    val timeframe: Timeframe,
+    val imageSha256: String,
+    val provider: String,
+    val matched: Boolean,
+    val priceDifference: Double,
+    val allowedPriceDifference: Double,
+    val timestampDifferenceMillis: Long,
+    val allowedTimestampDifferenceMillis: Long,
+    val verified: Boolean
+)
+
+data class StatisticalValidationEvidence(
+    val strategyVersion: String,
+    val datasetId: String,
+    val periodStartMillis: Long,
+    val periodEndMillis: Long,
+    val outOfSampleTradeCount: Int,
+    val calibrationSampleCount: Int,
+    val walkForwardFoldCount: Int,
+    val minimumSampleStudyApproved: Boolean,
+    val calibrationSetIndependent: Boolean,
+    val executionCostsIncluded: Boolean,
+    val brierScore: Double?,
+    val validationReportHash: String
+)
+
+data class DecisionEvidence(
+    val images: Map<Timeframe, ChartImageRecord>,
+    val ocr: Map<Timeframe, ChartTextAssessment>,
+    val extraction: Map<Timeframe, CandleExtractionEvidence>,
+    val feed: MarketFeedSnapshot?,
+    val feedMatches: Map<Timeframe, ChartFeedMatch>,
+    val news: NewsFilterResult?,
+    val statistics: StatisticalValidationEvidence?,
+    val riskReward: RiskRewardPlan?,
+    val bullishScenarioEvaluated: Boolean,
+    val bearishScenarioEvaluated: Boolean,
+    val independentReviewPassed: Boolean
+)
+
+data class DecisionValidationResult(val mayIssueSignal: Boolean, val reasons: List<String>)
+
+/** Independent fail-closed validation immediately before a signal can be rendered. */
+object DecisionValidationEngine {
+    private val required = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+
+    fun evaluate(evidence: DecisionEvidence): DecisionValidationResult {
+        val reasons = mutableListOf<String>()
+        required.forEach { timeframe ->
+            val image = evidence.images[timeframe]
+            if (image == null) {
+                reasons += "تصویر $timeframe موجود نیست."
+                return@forEach
+            }
+            if (!image.horizontalLayout || !image.resolutionAdequate) reasons += "کیفیت تصویر $timeframe کافی نیست."
+            val ocr = evidence.ocr[timeframe]
+            if (ocr == null || !ocr.accepted || ocr.detectedSymbol != "XAUUSD" || ocr.detectedTimeframe != timeframe.name) {
+                reasons += "نماد/تایم‌فریم/محورهای تصویر $timeframe با اطمینان تأیید نشده‌اند."
+            }
+            val extracted = evidence.extraction[timeframe]
+            if (extracted == null || !extracted.verified || extracted.timeframe != timeframe ||
+                extracted.sourceImageSha256 != image.sha256 || extracted.extractionVersion.isBlank() ||
+                !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 10 ||
+                extracted.candles.any { !it.isValid() } ||
+                !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis }
+            ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
+            val match = evidence.feedMatches[timeframe]
+            if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
+                match.imageSha256 != image.sha256 || match.provider.isBlank() ||
+                !match.priceDifference.isFinite() || !match.allowedPriceDifference.isFinite() ||
+                match.allowedPriceDifference < 0.0 || match.priceDifference < 0.0 ||
+                match.priceDifference > match.allowedPriceDifference ||
+                match.timestampDifferenceMillis < 0L ||
+                match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis
+            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست."
+        }
+        val feed = evidence.feed
+        if (feed == null || !feed.verified || feed.quote == null ||
+            feed.quote.symbol != "XAUUSD" || feed.quote.stale ||
+            feed.quote.quoteAgeSeconds > 300L || feed.quote.source.isBlank()
+        ) reasons += "فید مستقل XAUUSD تازه و معتبر نیست."
+
+        if (evidence.news?.status != NewsFilterStatus.CLEAR) reasons += "فیلتر خبر USD وضعیت CLEAR و زمان‌دار ندارد."
+        val stats = evidence.statistics
+        if (stats == null || stats.strategyVersion.isBlank() || stats.datasetId.isBlank() ||
+            stats.validationReportHash.isBlank() || stats.periodStartMillis <= 0L ||
+            stats.periodEndMillis <= stats.periodStartMillis || stats.outOfSampleTradeCount <= 0 ||
+            stats.calibrationSampleCount <= 0 || stats.walkForwardFoldCount <= 0 ||
+            !stats.minimumSampleStudyApproved || !stats.calibrationSetIndependent ||
+            !stats.executionCostsIncluded || stats.brierScore == null ||
+            !stats.brierScore.isFinite() || stats.brierScore !in 0.0..1.0
+        ) reasons += "اعتبارسنجی آماری مستقل، خارج از نمونه و همراه با هزینه اجرا کامل نیست."
+
+        if (evidence.riskReward?.valid != true) reasons += "طرح ریسک/بازده با هزینه‌های اجرا معتبر نیست."
+        if (!evidence.bullishScenarioEvaluated || !evidence.bearishScenarioEvaluated) {
+            reasons += "هر دو سناریوی صعودی و نزولی باید مستقل ارزیابی شوند."
+        }
+        if (!evidence.independentReviewPassed) reasons += "بازبینی نهایی مستقل تأیید نشده است."
+
+        return DecisionValidationResult(reasons.isEmpty(), reasons)
+    }
+}
