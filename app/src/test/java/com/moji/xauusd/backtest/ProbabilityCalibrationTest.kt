@@ -12,7 +12,9 @@ class ProbabilityCalibrationTest {
             ),
             minimumSamples = 100,
             minimumSampleStudyId = "power-study-001",
-            minimumSampleStudyApproved = true
+            minimumSampleStudyApproved = true,
+            calibrationStudyId = "calibration-study-001",
+            calibrationStudyApproved = true
         )
         assertFalse(result.sampleSufficient)
         assertEquals(2, result.sampleCount)
@@ -34,7 +36,9 @@ class ProbabilityCalibrationTest {
             ),
             minimumSamples = 2,
             minimumSampleStudyId = "power-study-001",
-            minimumSampleStudyApproved = true
+            minimumSampleStudyApproved = true,
+            calibrationStudyId = "calibration-study-001",
+            calibrationStudyApproved = true
         )
         assertTrue(result.sampleSufficient)
         assertEquals(0.04, result.brierScore!!, 0.000001)
