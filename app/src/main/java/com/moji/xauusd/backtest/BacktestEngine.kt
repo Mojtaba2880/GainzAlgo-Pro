@@ -24,7 +24,7 @@ data class ExecutionCosts(
             swapPriceEquivalentPerUnitBySignalIndex.values.all { it.isFinite() }
 }
 
-enum class TradeOutcome { WIN, LOSS, TIMEOUT, INVALID }
+enum class TradeOutcome { WIN, LOSS, TIMEOUT, OPEN_AT_DATA_END, INVALID }
 
 data class BacktestTrade(
     val signalIndex: Int,
@@ -46,7 +46,8 @@ data class BacktestMetrics(
     val profitFactor: Double?,
     val maxDrawdownR: Double?,
     val maxConsecutiveLosses: Int,
-    val tradesDetail: List<BacktestTrade>
+    val tradesDetail: List<BacktestTrade>,
+    val rightCensoredTrades: Int = 0
 )
 
 /**
@@ -54,13 +55,15 @@ data class BacktestMetrics(
  * Signals are created at candle close and can only enter at the following candle open.
  * If stop and target are both touched in one bar, stop is assumed first (pessimistic).
  * Spread, slippage, commission and per-trade swap are explicit; no execution cost is silently guessed.
+ * The default holding horizon is unlimited. Positions still open when source data ends are
+ * right-censored and excluded from realized closed-trade statistics.
  */
 object BacktestEngine {
     fun run(
         candles: List<Candle>,
         proposals: List<TradeProposal>,
         costs: ExecutionCosts,
-        maxHoldingBars: Int = 48
+        maxHoldingBars: Int = Int.MAX_VALUE
     ): BacktestMetrics {
         require(costs.isValid()) { "Spread, slippage and commission must be non-negative; per-trade swap must be finite." }
         require(maxHoldingBars >= 1)
@@ -119,7 +122,9 @@ object BacktestEngine {
                     TradeOutcome.INVALID, 0.0)
                 continue
             }
-            val lastIndex = minOf(candles.lastIndex, entryIndex + maxHoldingBars - 1)
+            val horizonLastIndex = entryIndex.toLong() + maxHoldingBars.toLong() - 1L
+            val horizonReached = horizonLastIndex <= candles.lastIndex.toLong()
+            val lastIndex = minOf(candles.lastIndex.toLong(), horizonLastIndex).toInt()
             var exitIndex = lastIndex
             var exitPrice = candles[lastIndex].close
             var outcome = TradeOutcome.TIMEOUT
@@ -143,6 +148,17 @@ object BacktestEngine {
                 }
             }
 
+            if (outcome == TradeOutcome.TIMEOUT && !horizonReached) {
+                // No SL/TP or explicit time exit was observed before the available data ended.
+                // The final close is not an executable exit and must not enter R statistics.
+                details += BacktestTrade(
+                    proposal.signalIndex, entryIndex, lastIndex, proposal.direction,
+                    entry, Double.NaN, TradeOutcome.OPEN_AT_DATA_END, Double.NaN
+                )
+                availableFrom = lastIndex + 1
+                continue
+            }
+
             val signedGross = if (proposal.direction == Direction.BULLISH) exitPrice - entry else entry - exitPrice
             val netR = (signedGross - cost) / risk
             val normalizedOutcome = when {
@@ -157,8 +173,13 @@ object BacktestEngine {
     }
 
     private fun metrics(trades: List<BacktestTrade>): BacktestMetrics {
-        val validTrades = trades.filter { it.outcome != TradeOutcome.INVALID }
-        if (validTrades.isEmpty()) return BacktestMetrics(0, 0, 0, null, null, null, null, 0, trades)
+        val rightCensoredTrades = trades.count { it.outcome == TradeOutcome.OPEN_AT_DATA_END }
+        val validTrades = trades.filter {
+            it.outcome != TradeOutcome.INVALID && it.outcome != TradeOutcome.OPEN_AT_DATA_END
+        }
+        if (validTrades.isEmpty()) {
+            return BacktestMetrics(0, 0, 0, null, null, null, null, 0, trades, rightCensoredTrades)
+        }
         val wins = validTrades.count { it.netR > 0.0 }
         val losses = validTrades.count { it.netR < 0.0 }
         val grossProfit = validTrades.filter { it.netR > 0.0 }.sumOf { it.netR }
@@ -179,7 +200,7 @@ object BacktestEngine {
             validTrades.size, wins, losses, wins.toDouble() / validTrades.size,
             validTrades.sumOf { it.netR } / validTrades.size,
             if (grossLoss > 0.0) grossProfit / grossLoss else null,
-            maxDrawdown, maxLossStreak, trades
+            maxDrawdown, maxLossStreak, trades, rightCensoredTrades
         )
     }
 }
