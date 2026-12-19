@@ -112,22 +112,53 @@ class MainActivity : ComponentActivity() {
         )) {
             is TemporalAnalysisResult.Valid -> {
                 val time = temporal.snapshot
-                val sessionText = time.sessions.joinToString(" | ") { session ->
+                val sessionText = time.sessions.joinToString("\n") { session ->
+                    val meanRange = session.meanRangePercent?.let {
+                        String.format(Locale.ROOT, "%.3f%%", it)
+                    } ?: "ناموجود"
+                    val medianRange = session.medianRangePercent?.let {
+                        String.format(Locale.ROOT, "%.3f%%", it)
+                    } ?: "ناموجود"
                     val opening = session.openingRanges.lastOrNull()?.let {
-                        if (it.complete) "opening range ${it.low}–${it.high}"
-                        else "opening range incomplete (${it.observedBars}/${it.expectedBars})"
-                    } ?: "opening range unavailable"
-                    "${session.displayName}: ${session.barCount} bars / ${session.tradingDays} days; ${opening}"
-                }.ifBlank { "No reference session bars in the returned sample." }
-                val qualifiedHours = time.hourOfDay.count { it.sufficientlySampled }
-                val qualifiedWeekdays = time.dayOfWeek.count { it.sufficientlySampled }
-                "Temporal analysis (${time.bucketZone}): ${time.barCount} M5 bars; " +
-                    "gaps=${time.cadence.gaps}, estimated missing bars=${time.cadence.estimatedMissingBars}, " +
-                    "irregular intervals=${time.cadence.irregularIntervals}; " +
-                    "qualified hour buckets=${qualifiedHours}, weekday buckets=${qualifiedWeekdays}. " +
-                    sessionText + " — descriptive reference only; not a timing signal."
+                        if (it.complete) "بازه آغازین کامل: کف ${it.low} · سقف ${it.high} · دامنه ${it.range}"
+                        else "بازه آغازین ناقص: ${it.observedBars} از ${it.expectedBars} کندل"
+                    } ?: "بازه آغازین در داده موجود نیست"
+                    "${session.displayName}: ${session.barCount} کندل در ${session.tradingDays} روز؛ " +
+                        "میانگین دامنه ${meanRange}؛ میانه دامنه ${medianRange}؛ ${opening}"
+                }.ifBlank { "در نمونه فعلی داده‌ای از پنجره‌های مرجع نشست‌ها وجود ندارد." }
+
+                val qualifiedHours = time.hourOfDay
+                    .filter { it.sufficientlySampled }
+                    .sortedByDescending { it.medianRangePercent }
+                    .take(3)
+                val qualifiedWeekdays = time.dayOfWeek
+                    .filter { it.sufficientlySampled }
+                    .sortedByDescending { it.medianRangePercent }
+                    .take(3)
+                val hourText = if (qualifiedHours.isEmpty()) {
+                    "پروفایل ساعت روز: سابقه و روزهای مستقل کافی نیست."
+                } else {
+                    "ساعت‌های دارای نمونه کافی بر اساس میانه دامنه: " +
+                        qualifiedHours.joinToString("، ") {
+                            "${it.bucket} (${String.format(Locale.ROOT, "%.3f%%", it.medianRangePercent)})"
+                        }
+                }
+                val weekdayText = if (qualifiedWeekdays.isEmpty()) {
+                    "پروفایل روز هفته: سابقه و روزهای مستقل کافی نیست."
+                } else {
+                    "روزهای دارای نمونه کافی بر اساس میانه دامنه: " +
+                        qualifiedWeekdays.joinToString("، ") {
+                            "${it.bucket} (${String.format(Locale.ROOT, "%.3f%%", it.medianRangePercent)})"
+                        }
+                }
+                "تحلیل زمانی · منطقه زمانی ${time.bucketZone} · ${time.barCount} کندل M5\n" +
+                    "گپ‌ها: ${time.cadence.gaps} · تعداد کندل‌های مفقودِ تخمینی: ${time.cadence.estimatedMissingBars} · " +
+                    "فاصله‌های نامنظم: ${time.cadence.irregularIntervals}\n" +
+                    "$hourText\n$weekdayText\n$sessionText\n" +
+                    "این آمار توصیفی و مربوط به فید مرجع است؛ پیش‌بینی یا سیگنال ورود نیست."
             }
-            is TemporalAnalysisResult.Rejected -> "Temporal analysis unavailable: ${temporal.reasons.joinToString("; ")}"
+            is TemporalAnalysisResult.Rejected ->
+                "تحلیل زمانی در دسترس نیست: ${temporal.reasons.joinToString("؛ ")}"
         }
         val counts = context.structure.events.groupingBy { it.type }.eachCount()
         referenceAnalysisText = listOf(
