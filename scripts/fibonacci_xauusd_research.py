@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Reproducible, bid/ask-aware research backtest for the documented XAUUSD M5 Fibonacci setup.
+
+This is research tooling, not a live signal engine. It intentionally reports gross R after
+historical bid/ask spread only; broker commission, slippage, swap, historical news and broker
+contract specifications are not available in the downloaded public dataset.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+import statistics
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+
+INTERVAL_MS = 300_000
+LEFT_RIGHT_BARS = 5
+TARGET_R = 2.0
+MAX_HOLDING_BARS = 48
+MAX_BARS_AFTER_PIVOT_CONFIRMATION = 96
+DEFAULT_RETRACEMENTS = (0.382, 0.50)
+
+
+@dataclass(frozen=True)
+class Bar:
+    timestamp: int
+    open: float
+    high: float
+    low: float
+    close: float
+
+    def valid(self) -> bool:
+        return (
+            self.timestamp > 0
+            and all(math.isfinite(x) and x > 0 for x in (self.open, self.high, self.low, self.close))
+            and self.high >= max(self.open, self.close)
+            and self.low <= min(self.open, self.close)
+            and self.high >= self.low
+        )
+
+
+@dataclass(frozen=True)
+class Pivot:
+    source_index: int
+    confirmed_index: int
+    price: float
+
+
+@dataclass(frozen=True)
+class Setup:
+    signal_index: int
+    direction: str
+    impulse_start_index: int
+    impulse_end_index: int
+    touch_index: int
+    retracement: float
+    stop_price: float
+    target_r: float
+    obstacle_levels: tuple[float, ...]
+
+
+@dataclass
+class Trade:
+    signal_index: int
+    entry_index: int
+    exit_index: int
+    direction: str
+    entry_price: float
+    stop_price: float
+    target_price: float
+    exit_price: float
+    outcome: str
+    gross_r_after_spread: float
+    obstacle_blocked: bool = False
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_bars(path: Path) -> dict[int, Bar]:
+    result: dict[int, Bar] = {}
+    with path.open("r", newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        required = {"timestamp", "open", "high", "low", "close"}
+        if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+            raise ValueError(f"{path}: CSV header must contain {sorted(required)}")
+        for line, row in enumerate(reader, start=2):
+            try:
+                bar = Bar(
+                    int(row["timestamp"]),
+                    float(row["open"]),
+                    float(row["high"]),
+                    float(row["low"]),
+                    float(row["close"]),
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{path}:{line}: malformed OHLC row") from error
+            if not bar.valid():
+                raise ValueError(f"{path}:{line}: invalid OHLC bar")
+            if bar.timestamp % INTERVAL_MS != 0:
+                raise ValueError(f"{path}:{line}: timestamp is not aligned to a UTC M5 boundary")
+            if bar.timestamp in result:
+                raise ValueError(f"{path}:{line}: duplicate timestamp {bar.timestamp}")
+            result[bar.timestamp] = bar
+    if not result:
+        raise ValueError(f"{path}: no bars downloaded")
+    return result
+
+
+def make_mid_bars(bid: list[Bar], ask: list[Bar]) -> list[Bar]:
+    if len(bid) != len(ask):
+        raise ValueError("Bid and ask coverage differs; refusing a silently mismatched dataset")
+    mid: list[Bar] = []
+    for b, a in zip(bid, ask):
+        if b.timestamp != a.timestamp:
+            raise ValueError("Bid and ask timestamps do not match exactly")
+        if any(av < bv for av, bv in zip(
+            (a.open, a.high, a.low, a.close),
+            (b.open, b.high, b.low, b.close),
+        )):
+            raise ValueError(f"Ask OHLC below corresponding bid OHLC at {b.timestamp}")
+        values = tuple((bv + av) / 2.0 for bv, av in zip(
+            (b.open, b.high, b.low, b.close),
+            (a.open, a.high, a.low, a.close),
+        ))
+        mid.append(Bar(b.timestamp, *values))
+    if not all(x.valid() for x in mid):
+        raise ValueError("Mid-price aggregation produced invalid OHLC")
+    if not all(a.timestamp > b.timestamp for b, a in zip(mid, mid[1:])):
+        raise ValueError("M5 timestamps are not strictly increasing")
+    return mid
+
+
+def _pivots(bars: list[Bar]) -> tuple[list[Pivot], list[Pivot]]:
+    highs: list[Pivot] = []
+    lows: list[Pivot] = []
+    right = LEFT_RIGHT_BARS
+    left = LEFT_RIGHT_BARS
+    for confirmation_index in range(left + right, len(bars)):
+        pivot_index = confirmation_index - right
+        pivot = bars[pivot_index]
+        before = bars[pivot_index - left:pivot_index]
+        after = bars[pivot_index + 1:confirmation_index + 1]
+        if all(pivot.high > item.high for item in before) and all(pivot.high > item.high for item in after):
+            highs.append(Pivot(pivot_index, confirmation_index, pivot.high))
+        if all(pivot.low < item.low for item in before) and all(pivot.low < item.low for item in after):
+            lows.append(Pivot(pivot_index, confirmation_index, pivot.low))
+    return highs, lows
+
+
+def generate_setups(bars: list[Bar], tick_size: float,
+                    retracements: Iterable[float] = DEFAULT_RETRACEMENTS) -> list[Setup]:
+    if not math.isfinite(tick_size) or tick_size <= 0:
+        raise ValueError("A positive, explicitly documented tick size is required")
+    levels = tuple(sorted(set(float(x) for x in retracements)))
+    if not levels or any(not math.isfinite(x) or not 0 < x < 1 for x in levels):
+        raise ValueError("Retracement levels must be unique values strictly between 0 and 1")
+    if not all(bar.valid() for bar in bars) or not all(
+        a.timestamp > b.timestamp for b, a in zip(bars, bars[1:])
+    ):
+        raise ValueError("Input candles are invalid or not chronological")
+
+    highs, lows = _pivots(bars)
+    pending: dict[str, tuple[Setup, float]] = {}
+    consumed: set[str] = set()
+    setups: list[Setup] = []
+
+    for index, candle in enumerate(bars):
+        known_highs = [x for x in highs if x.confirmed_index <= index]
+        known_lows = [x for x in lows if x.confirmed_index <= index]
+        legs: list[tuple[str, Pivot, Pivot, tuple[float, ...]]] = []
+
+        latest_high = known_highs[-1] if known_highs else None
+        latest_low = known_lows[-1] if known_lows else None
+        if latest_high:
+            prior_low = next((x for x in reversed(known_lows) if x.source_index < latest_high.source_index), None)
+            if prior_low and latest_high.price > prior_low.price:
+                obstacles = tuple(x.price for x in known_highs if x.source_index < prior_low.source_index)
+                legs.append(("BULLISH", prior_low, latest_high, obstacles))
+        if latest_low:
+            prior_high = next((x for x in reversed(known_highs) if x.source_index < latest_low.source_index), None)
+            if prior_high and prior_high.price > latest_low.price:
+                obstacles = tuple(x.price for x in known_lows if x.source_index < prior_high.source_index)
+                legs.append(("BEARISH", prior_high, latest_low, obstacles))
+
+        for direction, start, end, obstacles in legs:
+            key = f"{direction}:{start.source_index}:{end.source_index}"
+            confirmed_at = end.confirmed_index
+            if (
+                key in consumed
+                or index < confirmed_at
+                or index - confirmed_at > MAX_BARS_AFTER_PIVOT_CONFIRMATION
+            ):
+                continue
+            distance = abs(end.price - start.price)
+            if distance <= 0:
+                continue
+            stop = start.price + (-tick_size if direction == "BULLISH" else tick_size)
+            active = pending.get(key)
+            if active is not None:
+                setup, touch_extreme = active
+                stopped = candle.low <= stop if direction == "BULLISH" else candle.high >= stop
+                if stopped:
+                    pending.pop(key, None)
+                    consumed.add(key)
+                    continue
+                confirmed = (
+                    index > setup.touch_index
+                    and (candle.close > touch_extreme if direction == "BULLISH" else candle.close < touch_extreme)
+                )
+                if confirmed:
+                    setups.append(Setup(
+                        index, direction, start.source_index, end.source_index,
+                        setup.touch_index, setup.retracement, stop, TARGET_R, obstacles
+                    ))
+                    pending.pop(key, None)
+                    consumed.add(key)
+                continue
+
+            for retracement in levels:
+                level_price = (
+                    end.price - distance * retracement
+                    if direction == "BULLISH"
+                    else end.price + distance * retracement
+                )
+                intersects = candle.low <= level_price <= candle.high
+                still_before_stop = candle.low > stop if direction == "BULLISH" else candle.high < stop
+                if intersects and still_before_stop:
+                    placeholder = Setup(
+                        index, direction, start.source_index, end.source_index,
+                        index, retracement, stop, TARGET_R, obstacles
+                    )
+                    touch_extreme = candle.high if direction == "BULLISH" else candle.low
+                    pending[key] = (placeholder, touch_extreme)
+                    break
+
+    unique: dict[tuple[str, int, int], Setup] = {}
+    for setup in setups:
+        unique[(setup.direction, setup.impulse_start_index, setup.impulse_end_index)] = setup
+    return list(unique.values())
+
+
+def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]:
+    if len(bid) != len(ask) or any(b.timestamp != a.timestamp for b, a in zip(bid, ask)):
+        raise ValueError("Bid/ask bars must be exactly aligned for execution simulation")
+    trades: list[Trade] = []
+    available_from = 1
+    for setup in sorted(setups, key=lambda x: x.signal_index):
+        entry_index = setup.signal_index + 1
+        if entry_index < available_from or entry_index >= len(bid):
+            continue
+        long = setup.direction == "BULLISH"
+        entry = ask[entry_index].open if long else bid[entry_index].open
+        stop_distance = entry - setup.stop_price if long else setup.stop_price - entry
+        target = entry + stop_distance * setup.target_r if long else entry - stop_distance * setup.target_r
+        if not math.isfinite(stop_distance) or stop_distance <= 0 or not math.isfinite(target):
+            trades.append(Trade(setup.signal_index, entry_index, entry_index, setup.direction,
+                                entry, setup.stop_price, target, entry, "INVALID", 0.0))
+            continue
+        if not setup.obstacle_levels:
+            trades.append(Trade(setup.signal_index, entry_index, entry_index, setup.direction,
+                                entry, setup.stop_price, target, entry, "INVALID_NO_OBSTACLE_EVIDENCE", 0.0))
+            continue
+        blocked = any(
+            level > entry and level < target if long else level < entry and level > target
+            for level in setup.obstacle_levels
+        )
+        if blocked:
+            trades.append(Trade(setup.signal_index, entry_index, entry_index, setup.direction,
+                                entry, setup.stop_price, target, entry, "INVALID_OBSTACLE", 0.0, True))
+            continue
+
+        last_index = min(len(bid) - 1, entry_index + MAX_HOLDING_BARS - 1)
+        exit_index = last_index
+        exit_price = bid[last_index].close if long else ask[last_index].close
+        outcome = "TIMEOUT"
+        for i in range(entry_index, last_index + 1):
+            stop_hit = bid[i].low <= setup.stop_price if long else ask[i].high >= setup.stop_price
+            target_hit = bid[i].high >= target if long else ask[i].low <= target
+            if stop_hit:
+                exit_index = i
+                exit_price = min(setup.stop_price, bid[i].open) if long else max(setup.stop_price, ask[i].open)
+                outcome = "LOSS"
+                break
+            if target_hit:
+                exit_index = i
+                exit_price = target
+                outcome = "WIN"
+                break
+        gross = (exit_price - entry) if long else (entry - exit_price)
+        gross_r = gross / stop_distance
+        normalized = "WIN" if gross_r > 0 else "LOSS" if gross_r < 0 else outcome
+        trades.append(Trade(setup.signal_index, entry_index, exit_index, setup.direction,
+                            entry, setup.stop_price, target, exit_price, normalized, gross_r))
+        available_from = exit_index + 1
+    return trades
+
+
+def metrics(trades: list[Trade]) -> dict:
+    valid = [x for x in trades if x.outcome in {"WIN", "LOSS", "TIMEOUT"}]
+    wins = [x for x in valid if x.gross_r_after_spread > 0]
+    losses = [x for x in valid if x.gross_r_after_spread < 0]
+    gross_profit = sum(x.gross_r_after_spread for x in wins)
+    gross_loss = -sum(x.gross_r_after_spread for x in losses)
+    equity = peak = max_dd = 0.0
+    streak = max_streak = 0
+    for trade in valid:
+        equity += trade.gross_r_after_spread
+        peak = max(peak, equity)
+        max_dd = max(max_dd, peak - equity)
+        streak = streak + 1 if trade.gross_r_after_spread < 0 else 0
+        max_streak = max(max_streak, streak)
+    return {
+        "trades_including_timeouts": len(valid),
+        "invalid_or_blocked": len(trades) - len(valid),
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate_descriptive_only": len(wins) / len(valid) if valid else None,
+        "expectancy_gross_R_after_spread": sum(x.gross_r_after_spread for x in valid) / len(valid) if valid else None,
+        "profit_factor_gross_after_spread": gross_profit / gross_loss if gross_loss > 0 else None,
+        "max_drawdown_gross_R": max_dd if valid else None,
+        "max_consecutive_losses": max_streak,
+        "no_commission_slippage_swap_or_historical_news": True,
+        "not_a_calibrated_probability": True,
+    }
+
+
+def utc_date(timestamp: int) -> str:
+    return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc).date().isoformat()
+
+
+def run_period(bid: list[Bar], ask: list[Bar], setups: list[Setup], start: str, end: str) -> dict:
+    start_ms = int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() * 1000)
+    end_ms = int(datetime.fromisoformat(end).replace(tzinfo=timezone.utc).timestamp() * 1000)
+    eligible = [
+        s for s in setups
+        if start_ms <= bid[s.signal_index].timestamp < end_ms
+        and s.signal_index + MAX_HOLDING_BARS < len(bid)
+        and bid[s.signal_index + MAX_HOLDING_BARS].timestamp < end_ms
+    ]
+    trades = backtest(bid, ask, eligible)
+    return {"period_utc": {"start_inclusive": start, "end_exclusive": end},
+            "metrics": metrics(trades), "trades": [asdict(x) for x in trades]}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bid", type=Path, required=True)
+    parser.add_argument("--ask", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--tick-size", type=float, required=True,
+                        help="Reference feed minimum price increment; not the user's broker specification")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    bid_map = read_bars(args.bid)
+    ask_map = read_bars(args.ask)
+    bid_timestamps, ask_timestamps = set(bid_map), set(ask_map)
+    if bid_timestamps != ask_timestamps:
+        raise ValueError(
+            f"Bid/ask timestamp coverage mismatch: bid_only={len(bid_timestamps-ask_timestamps)}, "
+            f"ask_only={len(ask_timestamps-bid_timestamps)}"
+        )
+    timestamps = sorted(bid_timestamps)
+    bid = [bid_map[x] for x in timestamps]
+    ask = [ask_map[x] for x in timestamps]
+    mid = make_mid_bars(bid, ask)
+    if len(mid) < 10_000:
+        raise ValueError(f"Insufficient historical M5 coverage: {len(mid)} bars")
+    setups = generate_setups(mid, args.tick_size)
+    trades = backtest(bid, ask, setups)
+    spreads = [a.close - b.close for b, a in zip(bid, ask)]
+    gaps = [
+        {"from_utc": datetime.fromtimestamp(b.timestamp/1000, tz=timezone.utc).isoformat(),
+         "to_utc": datetime.fromtimestamp(a.timestamp/1000, tz=timezone.utc).isoformat(),
+         "minutes": (a.timestamp-b.timestamp)/60_000}
+        for b, a in zip(mid, mid[1:]) if a.timestamp-b.timestamp > INTERVAL_MS
+    ]
+
+    report = {
+        "dataset": {
+            "instrument": "XAUUSD",
+            "provider": "Dukascopy historical feed via dukascopy-node@1.52.0",
+            "price_sides": ["bid", "ask"],
+            "timeframe": "M5",
+            "timezone": "UTC",
+            "first_bar_utc": datetime.fromtimestamp(timestamps[0]/1000, tz=timezone.utc).isoformat(),
+            "last_bar_utc": datetime.fromtimestamp(timestamps[-1]/1000, tz=timezone.utc).isoformat(),
+            "bar_count_bid": len(bid),
+            "bar_count_ask": len(ask),
+            "missing_or_session_gap_count": len(gaps),
+            "bid_sha256": sha256_file(args.bid),
+            "ask_sha256": sha256_file(args.ask),
+            "tick_size_assumption": args.tick_size,
+            "tick_size_warning": "Dukascopy reference specification only; never assume this matches the user's broker.",
+            "spread_close_mean": statistics.fmean(spreads),
+            "spread_close_median": statistics.median(spreads),
+            "spread_close_p95": sorted(spreads)[int((len(spreads)-1)*0.95)],
+        },
+        "strategy": {
+            "name": "Fibonacci XAUUSD M5",
+            "swing_left_right_bars": LEFT_RIGHT_BARS,
+            "retracements": list(DEFAULT_RETRACEMENTS),
+            "confirmation": "close beyond the touch candle extreme; entry next bar open",
+            "stop": "one reference tick beyond impulse swing",
+            "final_target": f"{TARGET_R}R from actual next-bar executable-side open",
+            "maximum_holding_bars": MAX_HOLDING_BARS,
+            "obstacle_filter": "prior confirmed opposing swing pivots; absence of evidence invalidates setup",
+        },
+        "all_periods": metrics(trades),
+        "periods": {
+            "development_2022_2023": run_period(bid, ask, setups, "2022-01-01", "2024-01-01"),
+            "validation_2024": run_period(bid, ask, setups, "2024-01-01", "2025-01-01"),
+            "untouched_2025_oos": run_period(bid, ask, setups, "2025-01-01", "2026-01-01"),
+        },
+        "data_quality_gaps": gaps[:5000],
+        "limitations": [
+            "Dukascopy historical data is not the user's broker feed.",
+            "Bid/ask spread is represented by separate executable-side OHLC; no intrabar tick path is available.",
+            "Commission, slippage, swap, historical economic-news windows and broker-specific stop rules are not included.",
+            "Prior swing pivots are only a conservative obstacle proxy, not a validated strong support/resistance model.",
+            "No statistical power study, independent probability calibration or independent research review is supplied.",
+            "Metrics are descriptive research results, not expected future performance or a win probability.",
+        ],
+        "status": "RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE_SIGNALS",
+    }
+    (args.output / "research_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    with (args.output / "trades.csv").open("w", newline="", encoding="utf-8") as stream:
+        fields = list(asdict(trades[0]).keys()) if trades else list(Trade.__dataclass_fields__.keys())
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(asdict(x) for x in trades)
+    print(json.dumps({
+        "bar_count": len(mid),
+        "setups": len(setups),
+        "metrics": report["all_periods"],
+        "oos_2025": report["periods"]["untouched_2025_oos"]["metrics"],
+        "report": str(args.output / "research_report.json"),
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
