@@ -42,6 +42,9 @@ object RiskRewardCalculator {
             input.partialExitFractionAtTarget1
         )
         if (values.any { !it.isFinite() }) errors += "همه مقادیر باید عدد متناهی باشند."
+        if (listOf(input.entryPrice, input.stopPrice, input.target1Price, input.target2Price).any { it <= 0.0 }) {
+            errors += "قیمت ورود، حد ضرر و اهداف باید مثبت باشند."
+        }
         if (input.direction == Direction.NEUTRAL) errors += "جهت معامله مشخص نیست."
         if (input.spreadPrice < 0 || input.slippagePricePerSide < 0 || input.commissionPriceEquivalentPerUnit < 0) {
             errors += "هزینه‌های اجرا نمی‌توانند منفی باشند."
