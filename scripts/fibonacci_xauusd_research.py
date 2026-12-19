@@ -516,6 +516,7 @@ def main() -> None:
             "swing_left_right_bars": LEFT_RIGHT_BARS,
             "retracements": list(DEFAULT_RETRACEMENTS),
             "confirmation": "the immediately following M5 candle must close beyond the touch candle extreme; entry next bar open",
+            "ambiguous_multi_level_touch": "discarded when one OHLC candle spans multiple enabled retracement levels because intrabar ordering is unknown",
             "stop": "one reference tick beyond impulse swing",
             "final_target": f"{TARGET_R}R from actual next-bar executable-side open",
             "first_target_milestone_R": 1.0,
