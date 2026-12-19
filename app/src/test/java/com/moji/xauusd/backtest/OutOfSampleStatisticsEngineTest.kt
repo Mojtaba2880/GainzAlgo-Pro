@@ -12,7 +12,7 @@ class OutOfSampleStatisticsEngineTest {
         assertEquals(values.size, a.sampleCount)
         assertTrue(a.expectancyInterval.lower <= a.meanR)
         assertTrue(a.expectancyInterval.upper >= a.meanR)
-        assertNotNull(a.profitFactorInterval)
+        assertNull(a.profitFactorInterval) // Some bootstrap resamples contain no losing trades, so PF CI is withheld.
     }
 
     @Test fun withholdsProfitFactorIntervalWhenBootstrapSamplesCanHaveNoLosses() {
