@@ -16,6 +16,25 @@ internal data class OcrLine(
     val bottom: Int
 )
 
+enum class PriceAxisSide { LEFT, RIGHT }
+enum class TimeAxisLabelKind { CLOCK, DATE, DATE_TIME }
+
+data class PriceAxisAnchor(
+    val value: Double,
+    val xCenterPx: Int,
+    val yCenterPx: Int,
+    val side: PriceAxisSide,
+    val sourceText: String
+)
+
+data class TimeAxisAnchor(
+    val label: String,
+    val xCenterPx: Int,
+    val yCenterPx: Int,
+    val kind: TimeAxisLabelKind,
+    val sourceText: String
+)
+
 data class ChartTextAssessment(
     val rawText: String,
     val detectedSymbol: String?,
@@ -25,7 +44,13 @@ data class ChartTextAssessment(
     val accepted: Boolean,
     val rejectionReasons: List<String>,
     val ignoredUiStatusLines: List<String> = emptyList(),
-    val dateLabels: List<String> = emptyList()
+    val dateLabels: List<String> = emptyList(),
+    // Coordinates are expressed in the decoded OCR bitmap's pixel space.
+    // These are axis-label anchors, not calibrated OHLC values or candle coordinates.
+    val imageWidthPx: Int = 0,
+    val imageHeightPx: Int = 0,
+    val priceAxisAnchors: List<PriceAxisAnchor> = emptyList(),
+    val timeAxisAnchors: List<TimeAxisAnchor> = emptyList()
 )
 
 /**
@@ -131,9 +156,72 @@ object ChartOcrInspector {
             nearSideAxis && insidePriceScale
         }
         val timeAxisLines = chartLines.filter { it.top >= imageHeight * 0.82 }
-        val prices = priceLines.flatMap { priceRegex.findAll(it.text).map { match -> match.value.replace(",", "") }.toList() }.distinct()
-        val times = timeAxisLines.flatMap { timeRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
-        val dates = timeAxisLines.flatMap { dateRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
+        fun estimatedMatchCenter(line: OcrLine, start: Int, endExclusive: Int): Int {
+            val textLength = line.text.length.coerceAtLeast(1)
+            val fraction = ((start + endExclusive) / 2.0 / textLength).coerceIn(0.0, 1.0)
+            return (line.left + (line.right - line.left) * fraction).toInt()
+                .coerceIn(0, imageWidth - 1)
+        }
+
+        val priceAxisAnchors = priceLines.flatMap { line ->
+            priceRegex.findAll(line.text).mapNotNull { match ->
+                val value = match.value.replace(",", "").toDoubleOrNull()
+                    ?: return@mapNotNull null
+                val side = when {
+                    line.left <= imageWidth * 0.10 -> PriceAxisSide.LEFT
+                    line.right >= imageWidth * 0.90 -> PriceAxisSide.RIGHT
+                    else -> return@mapNotNull null
+                }
+                PriceAxisAnchor(
+                    value = value,
+                    xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                    yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
+                    side = side,
+                    sourceText = line.text
+                )
+            }.toList()
+        }.distinctBy { Triple(it.value, it.yCenterPx, it.side) }
+
+        val timeAxisAnchors = timeAxisLines.flatMap { line ->
+            val dateMatches = dateRegex.findAll(line.text).toList()
+            val clockMatches = timeRegex.findAll(line.text).toList()
+            when {
+                dateMatches.isNotEmpty() && clockMatches.isNotEmpty() ->
+                    (dateMatches + clockMatches).map { match ->
+                        TimeAxisAnchor(
+                            label = match.value,
+                            xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                            yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
+                            kind = if (match in dateMatches) TimeAxisLabelKind.DATE_TIME else TimeAxisLabelKind.CLOCK,
+                            sourceText = line.text
+                        )
+                    }
+                dateMatches.isNotEmpty() -> dateMatches.map { match ->
+                    TimeAxisAnchor(
+                        label = match.value,
+                        xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                        yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
+                        kind = TimeAxisLabelKind.DATE,
+                        sourceText = line.text
+                    )
+                }
+                else -> clockMatches.map { match ->
+                    TimeAxisAnchor(
+                        label = match.value,
+                        xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                        yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
+                        kind = TimeAxisLabelKind.CLOCK,
+                        sourceText = line.text
+                    )
+                }
+            }
+        }.distinctBy { Triple(it.label, it.xCenterPx, it.kind) }
+
+        val prices = priceAxisAnchors.map { it.value.toString() }.distinct()
+        val times = timeAxisAnchors.filter { it.kind != TimeAxisLabelKind.DATE }.map { it.label }
+            .filter { timeRegex.matches(it) }.distinct()
+        val dates = timeAxisAnchors.filter { it.kind != TimeAxisLabelKind.CLOCK }.map { it.label }
+            .filter { dateRegex.matches(it) }.distinct()
         val hasEnoughTimeAxisLabels = if (timeframe == "D1") dates.size >= 2 else times.size >= 2
 
         val reasons = buildList {
@@ -145,6 +233,20 @@ object ChartOcrInspector {
                     else "حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
             }
         }
-        return ChartTextAssessment(rawText, symbol, timeframe, prices, times, reasons.isEmpty(), reasons, ignoredStatusLines, dates)
+        return ChartTextAssessment(
+            rawText = rawText,
+            detectedSymbol = symbol,
+            detectedTimeframe = timeframe,
+            priceLabels = prices,
+            timeLabels = times,
+            accepted = reasons.isEmpty(),
+            rejectionReasons = reasons,
+            ignoredUiStatusLines = ignoredStatusLines,
+            dateLabels = dates,
+            imageWidthPx = imageWidth,
+            imageHeightPx = imageHeight,
+            priceAxisAnchors = priceAxisAnchors,
+            timeAxisAnchors = timeAxisAnchors
+        )
     }
 }
