@@ -20,6 +20,8 @@ import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.image.ChartTextAssessment
+import com.moji.xauusd.market.BiquoteMarketDataClient
+import com.moji.xauusd.market.MarketFeedSnapshot
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,6 +32,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var content: LinearLayout
     private var pendingTimeframe: Timeframe? = null
     private val ocrResults = mutableMapOf<Timeframe, ChartTextAssessment>()
+    private val marketClient by lazy { BiquoteMarketDataClient() }
+    private var marketSnapshot: MarketFeedSnapshot? = null
+    private var marketRefreshing = false
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
@@ -69,6 +74,19 @@ class MainActivity : ComponentActivity() {
         store.records().values.forEach(::inspectRecord)
     }
 
+    private fun refreshMarketFeed() {
+        if (marketRefreshing) return
+        marketRefreshing = true
+        render()
+        marketClient.fetchSnapshot { snapshot ->
+            runOnUiThread {
+                marketSnapshot = snapshot
+                marketRefreshing = false
+                render()
+            }
+        }
+    }
+
     private fun inspectRecord(record: ChartImageRecord) {
         ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
             result.onSuccess { assessment ->
@@ -101,6 +119,23 @@ class MainActivity : ComponentActivity() {
         Timeframe.entries.forEach { timeframe ->
             content.addView(timeframeCard(timeframe, records[timeframe], records))
         }
+
+        content.addView(sectionTitle("فید مستقل XAUUSD", top = 20))
+        val snapshot = marketSnapshot
+        val quote = snapshot?.quote
+        val feedText = when {
+            marketRefreshing -> "در حال دریافت قیمت و کندل‌های مرجع…"
+            snapshot == null -> "هنوز فید بازار دریافت نشده است."
+            quote != null -> "منبع: ${quote.source} · Bid: ${quote.bid} · Ask: ${quote.ask} · Spread: ${quote.spread} · سن قیمت: ${quote.quoteAgeSeconds} ثانیه · وضعیت: ${quote.marketState}\nکندل‌های بسته: " + snapshot.candlesByTimeframe.map { "${it.key}: ${it.value.size}" }.joinToString(" | ") + if (snapshot.verified) "\nساختار پاسخ فید معتبر است؛ تطبیق با تصویر هنوز انجام نشده." else "\n" + snapshot.errors.joinToString("؛ ")
+            else -> snapshot.errors.joinToString("؛ ").ifBlank { "فید بازار فعلاً در دسترس نیست." }
+        }
+        content.addView(text(feedText, 12, if (snapshot?.verified == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 6))
+        content.addView(Button(this).apply {
+            text = if (marketRefreshing) "در حال دریافت…" else "دریافت / تازه‌سازی داده بازار"
+            isAllCaps = false
+            isEnabled = !marketRefreshing
+            setOnClickListener { refreshMarketFeed() }
+        }, layoutParams(top = 8))
 
         val gate = AnalysisGate.evaluate(records)
         content.addView(sectionTitle("وضعیت تحلیل", top = 20))
