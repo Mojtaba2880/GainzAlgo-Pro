@@ -57,7 +57,7 @@ object ChartFeedMatcher {
             worstOhlcDifference <= calibration.maximumPriceDifference &&
             maxTimeDifference <= calibration.maximumTimestampDifferenceMillis
         return ChartFeedMatch(
-            timeframe, imageSha256, provider, matched, worstOhlcDifference,
+            timeframe, imageSha256, provider, calibration.studyId, matched, worstOhlcDifference,
             calibration.maximumPriceDifference, maxTimeDifference,
             calibration.maximumTimestampDifferenceMillis,
             verified = calibration.calibrationApproved && enough
