@@ -184,9 +184,9 @@ object FibonacciRetracementStrategy {
                         }
                         if (confirmed) {
                             val obstacleLevels = if (leg.direction == Direction.BULLISH) {
-                                confirmedHighs.filter { it.sourceIndex < leg.startIndex }.map { it.price }
+                                confirmedHighs.map { it.price }
                             } else {
-                                confirmedLows.filter { it.sourceIndex < leg.startIndex }.map { it.price }
+                                confirmedLows.map { it.price }
                             }
                             results += FibonacciSetup(
                                 signalIndex = index,
