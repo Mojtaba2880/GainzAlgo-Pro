@@ -5,8 +5,8 @@ This file separates code that exists from features that are actually validated. 
 | Requirement | Current implementation | Status / missing proof |
 |---|---|---|
 | Native Android / Persian RTL | Kotlin Activity UI, Photo Picker, local storage | Partial; physical-device UX and lifecycle testing remain |
-| H4/H1/M15/M5 intake | Ordered intake, downstream invalidation, SHA-256; D1 screenshot is explicitly excluded from all analysis and validation | Implemented at domain/storage level; broader device tests remain |
-| Image OCR | ML Kit Latin OCR; explicit XAUUSD/timeframe and edge-positioned price/time labels | Partial; no tested chart-image corpus, broker layouts, or robust confidence calibration |
+| D1/H4/H1/M15/M5 intake | Ordered intake, D1 optional, downstream invalidation, SHA-256; «بازار بسته است» overlay ignored | Implemented at domain/storage level; broader device tests remain |
+| Image OCR | ML Kit Latin OCR; explicit XAUUSD/timeframe and edge-positioned price/time labels | Partial; sample screenshots supplied for D1/H4/H1/M15/M5; OCR behavior still needs on-device ML Kit verification and broader confidence calibration |
 | Chart geometry / candle extraction | No OHLC pixel extractor | Not implemented; no candle values may be inferred from screenshots |
 | Independent XAUUSD reference | Read-only Biquote adapter for quote and closed MTF bars; strict JSON, timestamp, bid/ask, stale and UTC-boundary checks; newest-first bars normalized to chronological order | Partial; third-party feed, not user's broker; mixed-source OHLC and live availability require runtime validation |
 | Chart/feed reconciliation | Calibrated matcher requiring an approved study, image hash, unique time matches and worst OHLC error | Framework only; no image extractor or approved calibration study/data |

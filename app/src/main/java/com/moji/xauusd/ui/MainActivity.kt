@@ -263,7 +263,7 @@ class MainActivity : ComponentActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val title = TextView(this).apply {
-            text = if (timeframe == Timeframe.D1) timeframe.label else timeframe.label + " · ضروری"
+            text = timeframe.label + if (timeframe.required) " · ضروری" else " · اختیاری"
             textSize = 15f
             setTextColor(Color.rgb(30, 45, 65))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
