@@ -85,11 +85,11 @@ object MarketStructureEngine {
                 val a = candles[i - 2]
                                 when {
                     a.high < c.low -> events += event(
-                        EventType.FVG, Direction.BULLISH, i, i, (a.high + c.low) / 2.0,
+                        EventType.FVG, Direction.BULLISH, i - 2, i, (a.high + c.low) / 2.0,
                         "smc", "ict", lower = a.high, upper = c.low
                     )
                     a.low > c.high -> events += event(
-                        EventType.FVG, Direction.BEARISH, i, i, (c.high + a.low) / 2.0,
+                        EventType.FVG, Direction.BEARISH, i - 2, i, (c.high + a.low) / 2.0,
                         "smc", "ict", lower = c.high, upper = a.low
                     )
                 }
