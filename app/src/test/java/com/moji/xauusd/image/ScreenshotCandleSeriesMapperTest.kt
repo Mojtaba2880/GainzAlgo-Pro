@@ -1,0 +1,48 @@
+package com.moji.xauusd.image
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.ZoneId
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class ScreenshotCandleSeriesMapperTest {
+    private fun timeAxis(): CalibratedTimeAxisCandidate {
+        val zone = ZoneId.of("UTC")
+        val formatter = DateTimeFormatter.ofPattern("d MMM uuuu HH:mm", Locale.ENGLISH)
+        val a = TimeAxisAnchor("20 Dec 2026 10:00", 100, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+        val b = TimeAxisAnchor("20 Dec 2026 10:10", 300, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+        return (TimeAxisCalibrator.fit(listOf(a,b),800,900,zone,1.0) as TimeAxisCalibrationResult.Candidate).calibration
+    }
+    private fun millis(hour: Int, minute: Int) =
+        LocalDateTime.of(2026,12,20,hour,minute).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
+    private fun candidate(left: Int, right: Int) =
+        ScreenshotOhlcCandidate(CandlePixelCandidate(left,right,120,280,160,240,0x20C060,40),2399.7,2399.9,2399.1,2399.3,CandlePixelDirection.BULLISH)
+
+    @Test fun mapsOnlyExactVisibleBarsUsingDeclaredConvention() {
+        val result = ScreenshotCandleSeriesMapper.map(
+            listOf(candidate(100,100), candidate(200,200)),
+            timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(result.isSuccess)
+        assertEquals(millis(10,0), result.getOrThrow()[0].timestampEpochMillis)
+        assertEquals(millis(10,5), result.getOrThrow()[1].timestampEpochMillis)
+    }
+
+    @Test fun rejectsIrregularVisibleBarSpacingInsteadOfInventingMissingCandles() {
+        val result = ScreenshotCandleSeriesMapper.map(
+            listOf(candidate(100,100), candidate(250,250)),
+            timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("not exactly the declared timeframe"))
+    }
+
+    @Test fun rejectsCandlesOutsideTimeAnchorCoverage() {
+        val result = ScreenshotCandleSeriesMapper.map(
+            listOf(candidate(50,50)), timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(result.isFailure)
+    }
+}
