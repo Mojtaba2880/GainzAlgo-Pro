@@ -176,7 +176,18 @@ object DecisionValidationEngine {
             stats.brierScore == null || !stats.brierScore.isFinite() || stats.brierScore !in 0.0..1.0
         ) reasons += "اعتبارسنجی آماری مستقل، خارج از نمونه و همراه با هزینه اجرا کامل نیست."
 
-        if (evidence.riskReward?.valid != true) reasons += "طرح ریسک/بازده با هزینه‌های اجرا معتبر نیست."
+        val risk = evidence.riskReward
+        if (risk == null || !risk.valid || risk.errors.isNotEmpty() ||
+            listOf(risk.stopDistance, risk.totalRoundTripCost, risk.netRiskPerUnit,
+                risk.target1NetReward, risk.target2NetReward, risk.target1R, risk.target2R,
+                risk.riskFreeTriggerPrice, risk.netBreakEvenStopPrice, risk.partialExitFractionAtTarget1
+            ).any { !it.isFinite() } ||
+            risk.stopDistance <= 0.0 || risk.netRiskPerUnit <= 0.0 ||
+            risk.target1NetReward <= 0.0 || risk.target2NetReward <= risk.target1NetReward ||
+            risk.target1R <= 0.0 || risk.target2R <= risk.target1R ||
+            risk.partialExitFractionAtTarget1 !in 0.0..1.0 ||
+            risk.partialExitFractionAtTarget1 == 0.0 || risk.partialExitFractionAtTarget1 == 1.0
+        ) reasons += "طرح ریسک/بازده با هزینه‌های اجرا معتبر نیست."
         if (!evidence.bullishScenarioEvaluated || !evidence.bearishScenarioEvaluated) {
             reasons += "هر دو سناریوی صعودی و نزولی باید مستقل ارزیابی شوند."
         }
