@@ -25,6 +25,24 @@ class TechnicalFeatureEngineTest {
         assertTrue(result.notes.any { it.contains("Auction Market Theory") })
     }
 
+    @Test fun unverifiedTickVolumeCannotEnableVolumeOrWyckoffVolumeCandidates() {
+        val withVolume = series().map { it.copy(tickVolume = 100.0) }
+        val result = TechnicalFeatureEngine.analyze(withVolume, "Unverified broker tick volume", volumeSourceVerified = false)
+        assertFalse(result.volume.available)
+        assertNull(result.volume.sourceDescription)
+        assertFalse(result.wyckoffCandidates.any {
+            it == WyckoffCandidate.SOS_CANDIDATE || it == WyckoffCandidate.SOW_CANDIDATE
+        })
+    }
+
+    @Test fun verifiedTickVolumeCanBeReportedAsBrokerTickVolumeOnly() {
+        val withVolume = series().map { it.copy(tickVolume = 100.0) }
+        val result = TechnicalFeatureEngine.analyze(withVolume, "Broker tick volume", volumeSourceVerified = true)
+        assertTrue(result.volume.available)
+        assertEquals("Broker tick volume", result.volume.sourceDescription)
+        assertTrue(result.volume.note.contains("حجم جهانی"))
+    }
+
     @Test fun identifiesLondonAndNewYorkSessionsWithDstAwareZones() {
         val londonMorning = Instant.parse("2026-01-05T08:30:00Z").toEpochMilli()
         val result = TechnicalFeatureEngine.sessionWindow(londonMorning)
