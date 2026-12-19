@@ -55,10 +55,12 @@ data class ImagePixelBounds(
     val right: Int,
     val bottom: Int
 ) {
+    fun hasArea(): Boolean = left < right && top < bottom
+
     fun isInside(other: ImagePixelBounds): Boolean =
-        left >= other.left && top >= other.top &&
-            right <= other.right && bottom <= other.bottom &&
-            left <= right && top <= bottom
+        hasArea() && other.hasArea() &&
+            left >= other.left && top >= other.top &&
+            right <= other.right && bottom <= other.bottom
 }
 
 /**
@@ -198,8 +200,7 @@ object DecisionValidationEngine {
                 visibleCount.plotBounds.left >= 0 && visibleCount.plotBounds.top >= 0 &&
                 visibleCount.plotBounds.right < image.widthPx &&
                 visibleCount.plotBounds.bottom < image.heightPx &&
-                visibleCount.plotBounds.left < visibleCount.plotBounds.right &&
-                visibleCount.plotBounds.top < visibleCount.plotBounds.bottom &&
+                visibleCount.plotBounds.hasArea() &&
                 visibleCount.candleBounds.all { it.isInside(visibleCount.plotBounds) } &&
                 visibleCount.candleBounds.zipWithNext().all { (left, right) ->
                     left.left < right.left && left.right < right.left
