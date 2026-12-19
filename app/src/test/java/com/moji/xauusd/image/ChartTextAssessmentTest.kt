@@ -137,4 +137,17 @@ class ChartTextAssessmentTest {
         assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
     }
 
+    @Test fun normalizesCommonOcrLetterSForFiveInM5Header() {
+        val lines = listOf(
+            OcrLine("XAUUSD, MS", 20, 20, 260, 55),
+            OcrLine("3697.09", 1440, 250, 1530, 280),
+            OcrLine("3684.54", 1440, 400, 1530, 430),
+            OcrLine("19 Nov 20:00", 200, 600, 360, 630),
+            OcrLine("19 Nov 22:10", 1200, 600, 1380, 630)
+        )
+        val result = ChartOcrInspector.assess(lines, 1536, 689)
+        assertTrue(result.accepted)
+        assertEquals("M5", result.detectedTimeframe)
+    }
+
 }
