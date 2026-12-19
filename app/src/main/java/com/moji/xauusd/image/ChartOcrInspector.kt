@@ -53,8 +53,9 @@ object ChartOcrInspector {
     internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): ChartTextAssessment {
         require(imageWidth > 0 && imageHeight > 0)
         val rawText = lines.joinToString("\n") { it.text }
-        val normalized = rawText.uppercase().replace(" ", "").replace("-", "").replace("/", "")
-        val symbol = if (Regex("XAUUSD").containsMatchIn(normalized)) "XAUUSD" else null
+        val headerLines = lines.filter { it.top <= imageHeight * 0.18 }
+        val normalizedHeader = headerLines.joinToString(" ") { it.text }.uppercase().replace(" ", "").replace("-", "").replace("/", "")
+        val symbol = if (Regex("XAUUSD").containsMatchIn(normalizedHeader)) "XAUUSD" else null
         val timeframePatterns = listOf(
             "M5" to Regex("(?i)(?:^|\\W)M\\s*5(?:\\W|$)|(?:^|\\W)5\\s*(?:MIN|M)(?:UTE)?(?:\\W|$)"),
             "M15" to Regex("(?i)(?:^|\\W)M\\s*15(?:\\W|$)|(?:^|\\W)15\\s*(?:MIN|M)(?:UTE)?(?:\\W|$)"),
@@ -62,7 +63,7 @@ object ChartOcrInspector {
             "H4" to Regex("(?i)(?:^|\\W)H\\s*4(?:\\W|$)|(?:^|\\W)4\\s*(?:H|HR)(?:\\W|$)"),
             "D1" to Regex("(?i)(?:^|\\W)D\\s*1(?:\\W|$)|(?:^|\\W)1\\s*(?:D|DAY)(?:\\W|$)")
         )
-        val timeframe = timeframePatterns.firstOrNull { (_, pattern) -> lines.any { pattern.containsMatchIn(it.text) } }?.first
+        val timeframe = timeframePatterns.firstOrNull { (_, pattern) -> headerLines.any { pattern.containsMatchIn(it.text) } }?.first
 
         val priceRegex = Regex("(?<![A-Za-z0-9])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,5})\\.\\d{1,5}(?![A-Za-z0-9])")
         val timeRegex = Regex("(?<!\\d)(?:[01]?\\d|2[0-3]):[0-5]\\d(?!\\d)")
