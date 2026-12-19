@@ -114,8 +114,12 @@ class ChartTextAssessmentTest {
             1536, 689
         )
         assertTrue(result.accepted)
-        assertTrue(result.timeAxisAnchors.none { it.kind == TimeAxisLabelKind.DATE_TIME })
-        assertTrue(result.timeAxisAnchors.any { it.kind == TimeAxisLabelKind.DATE })
+        val compositeAnchors = result.timeAxisAnchors.filter { it.kind == TimeAxisLabelKind.DATE_TIME }
+        assertEquals(listOf("16 Nov 20:00", "17 Nov 21:00"), compositeAnchors.map { it.label })
+        assertTrue(compositeAnchors.none { it.sourceText.contains("13 Nov") })
+        assertTrue(result.timeAxisAnchors.any {
+            it.kind == TimeAxisLabelKind.DATE && it.sourceText.contains("13 Nov")
+        })
         assertTrue(result.timeAxisAnchors.all { it.positionMethod == AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE })
     }
 
