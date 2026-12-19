@@ -1,0 +1,193 @@
+package com.moji.xauusd.backtest
+
+import com.moji.xauusd.market.Candle
+import com.moji.xauusd.market.Direction
+import com.moji.xauusd.market.EventType
+import com.moji.xauusd.market.MarketStructureEngine
+
+/**
+ * Deterministic implementation of the user's XAUUSD M5 Fibonacci pullback rules.
+ *
+ * Pivots use five closed bars on each side by default. A pivot is not actionable until
+ * its right-side confirmation bars have closed. The pullback must touch an enabled
+ * retracement, then a later M5 candle must close beyond the touch candle's extreme.
+ * Entry is always the following bar open; the stop is beyond the impulse swing and
+ * the target is derived from the actual entry at exactly the configured R multiple.
+ *
+ * This produces research proposals only. It does not certify data, costs, news, room
+ * to target, sample size, or profitability and must not open the production decision gate.
+ */
+data class FibonacciStrategyConfig(
+    val leftBars: Int = 5,
+    val rightBars: Int = 5,
+    val retracementLevels: List<Double> = listOf(0.382, 0.50),
+    val targetR: Double = 2.0,
+    val maximumBarsAfterPivotConfirmation: Int = 96
+) {
+    fun isValid(): Boolean =
+        leftBars >= 1 && rightBars >= 1 &&
+            retracementLevels.isNotEmpty() &&
+            retracementLevels.all { it.isFinite() && it > 0.0 && it < 1.0 } &&
+            retracementLevels.distinct().size == retracementLevels.size &&
+            targetR.isFinite() && targetR > 0.0 &&
+            maximumBarsAfterPivotConfirmation >= 1
+}
+
+data class FibonacciSetup(
+    val signalIndex: Int,
+    val direction: Direction,
+    val impulseStartIndex: Int,
+    val impulseEndIndex: Int,
+    val touchIndex: Int,
+    val confirmationIndex: Int,
+    val retracement: Double,
+    val stopPrice: Double,
+    val targetR: Double
+)
+
+object FibonacciRetracementStrategy {
+    private data class Leg(
+        val direction: Direction,
+        val startIndex: Int,
+        val endIndex: Int,
+        val startPrice: Double,
+        val endPrice: Double,
+        val confirmedAt: Int
+    ) {
+        val key get() = "${direction.name}:$startIndex:$endIndex"
+        val distance get() = kotlin.math.abs(endPrice - startPrice)
+    }
+
+    private data class PendingTouch(
+        val leg: Leg,
+        val touchIndex: Int,
+        val touchExtreme: Double,
+        val retracement: Double
+    )
+
+    fun generate(
+        candles: List<Candle>,
+        config: FibonacciStrategyConfig = FibonacciStrategyConfig()
+    ): List<FibonacciSetup> {
+        require(config.isValid()) { "Fibonacci strategy configuration is invalid." }
+        if (candles.size < config.leftBars + config.rightBars + 3) return emptyList()
+        if (candles.any { !it.isValid() } ||
+            !candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis }
+        ) return emptyList()
+
+        val structure = MarketStructureEngine.analyze(
+            candles,
+            leftBars = config.leftBars,
+            rightBars = config.rightBars
+        )
+        if (!structure.dataValid) return emptyList()
+
+        val highs = structure.events.filter { it.type == EventType.SWING_HIGH }
+        val lows = structure.events.filter { it.type == EventType.SWING_LOW }
+        val pending = mutableMapOf<String, PendingTouch>()
+        val consumed = mutableSetOf<String>()
+        val results = mutableListOf<FibonacciSetup>()
+
+        candles.indices.forEach { index ->
+            val confirmedHighs = highs.filter { it.confirmedAtIndex <= index }
+            val confirmedLows = lows.filter { it.confirmedAtIndex <= index }
+            val legs = buildList {
+                val high = confirmedHighs.lastOrNull()
+                if (high != null) {
+                    val low = confirmedLows.lastOrNull { it.sourceIndex < high.sourceIndex }
+                    if (low != null && high.price > low.price) {
+                        add(Leg(Direction.BULLISH, low.sourceIndex, high.sourceIndex,
+                            low.price, high.price, high.confirmedAtIndex))
+                    }
+                }
+                val low = confirmedLows.lastOrNull()
+                if (low != null) {
+                    val high = confirmedHighs.lastOrNull { it.sourceIndex < low.sourceIndex }
+                    if (high != null && high.price > low.price) {
+                        add(Leg(Direction.BEARISH, high.sourceIndex, low.sourceIndex,
+                            high.price, low.price, low.confirmedAtIndex))
+                    }
+                }
+            }
+
+            legs.forEach { leg ->
+                if (leg.key in consumed || index < leg.confirmedAt ||
+                    index - leg.confirmedAt > config.maximumBarsAfterPivotConfirmation ||
+                    leg.distance <= 0.0
+                ) return@forEach
+
+                val stop = if (leg.direction == Direction.BULLISH) leg.startPrice else leg.startPrice
+                val activeTouch = pending[leg.key]
+                if (activeTouch != null) {
+                    val stopped = if (leg.direction == Direction.BULLISH) {
+                        candles[index].low <= stop
+                    } else {
+                        candles[index].high >= stop
+                    }
+                    if (stopped) {
+                        pending.remove(leg.key)
+                        consumed += leg.key
+                        return@forEach
+                    }
+                    if (index > activeTouch.touchIndex) {
+                        val confirmed = if (leg.direction == Direction.BULLISH) {
+                            candles[index].close > activeTouch.touchExtreme
+                        } else {
+                            candles[index].close < activeTouch.touchExtreme
+                        }
+                        if (confirmed) {
+                            results += FibonacciSetup(
+                                signalIndex = index,
+                                direction = leg.direction,
+                                impulseStartIndex = leg.startIndex,
+                                impulseEndIndex = leg.endIndex,
+                                touchIndex = activeTouch.touchIndex,
+                                confirmationIndex = index,
+                                retracement = activeTouch.retracement,
+                                stopPrice = stop,
+                                targetR = config.targetR
+                            )
+                            pending.remove(leg.key)
+                            consumed += leg.key
+                        }
+                    }
+                    return@forEach
+                }
+
+                val levels = config.retracementLevels.sorted()
+                val touched = levels.firstNotNullOfOrNull { retracement ->
+                    val levelPrice = if (leg.direction == Direction.BULLISH) {
+                        leg.endPrice - leg.distance * retracement
+                    } else {
+                        leg.endPrice + leg.distance * retracement
+                    }
+                    val candle = candles[index]
+                    val intersects = candle.low <= levelPrice && candle.high >= levelPrice
+                    val stillBeforeStop = if (leg.direction == Direction.BULLISH) {
+                        candle.low > stop
+                    } else {
+                        candle.high < stop
+                    }
+                    if (intersects && stillBeforeStop) retracement to candle else null
+                }
+                if (touched != null) {
+                    pending[leg.key] = PendingTouch(
+                        leg, index,
+                        if (leg.direction == Direction.BULLISH) touched.second.high else touched.second.low,
+                        touched.first
+                    )
+                }
+            }
+        }
+        return results.distinctBy { "${it.direction}:${it.impulseStartIndex}:${it.impulseEndIndex}" }
+    }
+
+    fun toTradeProposal(setup: FibonacciSetup): TradeProposal =
+        TradeProposal(
+            signalIndex = setup.signalIndex,
+            direction = setup.direction,
+            stopPrice = setup.stopPrice,
+            targetPrice = Double.NaN,
+            targetRMultiple = setup.targetR
+        )
+}
