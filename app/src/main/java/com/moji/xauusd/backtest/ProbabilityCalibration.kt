@@ -1,11 +1,11 @@
 package com.moji.xauusd.backtest
 
-data class ProbabilityObservation(val probability: Double, val outcome: Boolean)
+data class ProbabilityObservation(val probability: Double, val outcome: Boolean, val isOutOfSample: Boolean)
 data class CalibrationMetrics(
     val sampleCount: Int,
     val brierScore: Double?,
     val bins: List<CalibrationBin>,
-    val reliable: Boolean
+    val sampleSufficient: Boolean
 )
 data class CalibrationBin(
     val lowerInclusive: Double,
@@ -20,6 +20,7 @@ object ProbabilityCalibration {
     fun evaluate(observations: List<ProbabilityObservation>, minimumSamples: Int = 200, binCount: Int = 10): CalibrationMetrics {
         require(minimumSamples >= 1 && binCount >= 2)
         require(observations.all { it.probability.isFinite() && it.probability in 0.0..1.0 })
+        require(observations.all { it.isOutOfSample }) { "Calibration accepts only explicitly out-of-sample observations." }
         val bins = (0 until binCount).map { index ->
             val lower = index.toDouble() / binCount
             val upper = (index + 1.0) / binCount
@@ -35,7 +36,7 @@ object ProbabilityCalibration {
             observations.size,
             observations.takeIf { it.isNotEmpty() }?.map { (it.probability - if (it.outcome) 1.0 else 0.0).let { error -> error * error } }?.average(),
             bins,
-            reliable = enough
+            sampleSufficient = enough
         )
     }
 }
