@@ -16,6 +16,11 @@ object IntakePolicy {
         }
     }
 
+    /** Saving the ignored D1 screenshot must never invalidate any analysis timeframe. */
+    fun retainedTimeframesAfterSave(timeframe: Timeframe, existing: Set<Timeframe>): Set<Timeframe> =
+        if (timeframe == Timeframe.D1) existing + Timeframe.D1
+        else existing.filter { it.order <= timeframe.order }.toSet() + timeframe
+
     fun nextRequired(records: Map<Timeframe, ChartImageRecord>): Timeframe? =
         listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
             .firstOrNull { it !in records }
