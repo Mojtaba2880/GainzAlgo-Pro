@@ -2,7 +2,7 @@
 
 ## Acquisition
 
-The reproducible research workflow is `.github/workflows/historical-xauusd-research.yml`. It pins `dukascopy-node@1.52.0` and requests XAUUSD M5 bid and ask candles from 2022-01-01 inclusive to 2026-01-01 exclusive. Volume columns are retained in the source CSVs.
+The reproducible research workflow is `.github/workflows/historical-xauusd-research.yml`. It pins `dukascopy-node@1.52.0` and requests XAUUSD M5 bid and ask candles from 2022-01-01 inclusive to 2026-01-01 exclusive. The direct-download fallback requests volume columns, but the current Fibonacci runner does not consume volume; a reused earlier source artifact may not contain that optional column.
 
 The CLI documentation states that candle timestamps are Unix milliseconds in UTC and mark the start of each period; bid and ask candle prices are separately selectable. M5 history is downloaded in daily periods. The wrapper is an open-source client for Dukascopy's publicly available APIs and explicitly states it is not affiliated with, endorsed by, or vetted by Dukascopy Bank SA:
 - https://www.dukascopy-node.app/config/cli
