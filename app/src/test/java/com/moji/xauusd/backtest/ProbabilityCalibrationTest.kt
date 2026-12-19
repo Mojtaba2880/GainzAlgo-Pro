@@ -6,18 +6,19 @@ import org.junit.Test
 class ProbabilityCalibrationTest {
     @Test fun doesNotClaimReliabilityBelowMinimumSample() {
         val result = ProbabilityCalibration.evaluate(
-            listOf(ProbabilityObservation(0.8, true), ProbabilityObservation(0.7, false)), minimumSamples = 100
+            listOf(ProbabilityObservation(0.8, true, true), ProbabilityObservation(0.7, false, true)), minimumSamples = 100
         )
-        assertFalse(result.reliable)
+        assertFalse(result.sampleSufficient)
         assertEquals(2, result.sampleCount)
         assertNotNull(result.brierScore)
     }
 
-    @Test fun calculatesBrierScoreAndBinsForOutOfSampleInputs() {
+    @Test(expected = IllegalArgumentException::class) fun rejectsInSampleCalibrationRows() {\n        ProbabilityCalibration.evaluate(listOf(ProbabilityObservation(0.8, true, false)))\n    }\n\n    @Test fun calculatesBrierScoreAndBinsForOutOfSampleInputs() {
         val result = ProbabilityCalibration.evaluate(
-            listOf(ProbabilityObservation(0.8, true), ProbabilityObservation(0.2, false)), minimumSamples = 2
+            listOf(ProbabilityObservation(0.8, true), ProbabilityObservation(0.2, false, true)), minimumSamples = 2
         )
         assertTrue(result.reliable)
         assertEquals(0.04, result.brierScore!!, 0.000001)
     }
 }
+
