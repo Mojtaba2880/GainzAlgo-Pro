@@ -223,7 +223,8 @@ class ChartTextAssessmentTest {
         assertTrue(result.accepted)
         assertEquals("H4", result.detectedTimeframe)
         assertEquals(2, result.timeLabels.size)
-        assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
+        assertTrue(result.ignoredUiStatusLines.isEmpty())
+        assertFalse(result.rawText.contains("بازار بسته است"))
     }
 
     @Test fun normalizesCommonOcrLetterSForFiveInM5Header() {
