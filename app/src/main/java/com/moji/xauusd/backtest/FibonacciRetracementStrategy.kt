@@ -23,7 +23,7 @@ data class FibonacciStrategyConfig(
     val retracementLevels: List<Double> = listOf(0.382, 0.50),
     val targetR: Double = 2.0,
     val stopBufferTicks: Int = 1,
-    val maximumBarsAfterPivotConfirmation: Int = 96
+    val maximumBarsAfterPivotConfirmation: Int = Int.MAX_VALUE
 ) {
     fun isValid(): Boolean =
         leftBars >= 1 && rightBars >= 1 &&
@@ -129,10 +129,13 @@ object FibonacciRetracementStrategy {
                 val stop = leg.startPrice +
                     (if (leg.direction == Direction.BULLISH) -1.0 else 1.0) *
                     minimumTickSize * config.stopBufferTicks
-                val stopBreached = if (leg.direction == Direction.BULLISH) {
-                    candles[index].low <= stop
-                } else {
-                    candles[index].high >= stop
+                val firstStopCheckIndex = if (index == leg.confirmedAt) leg.endIndex + 1 else index
+                val stopBreached = (firstStopCheckIndex..index).any { checkIndex ->
+                    if (leg.direction == Direction.BULLISH) {
+                        candles[checkIndex].low <= stop
+                    } else {
+                        candles[checkIndex].high >= stop
+                    }
                 }
                 if (stopBreached) {
                     pending.remove(leg.key)
@@ -193,7 +196,13 @@ object FibonacciRetracementStrategy {
                 }
             }
         }
-        return results.distinctBy { "${it.direction}:${it.impulseStartIndex}:${it.impulseEndIndex}" }
+        val uniqueByLeg = results.distinctBy {
+            "${it.direction}:${it.impulseStartIndex}:${it.impulseEndIndex}"
+        }
+        // Never choose between simultaneous or conflicting setups on the same M5 close.
+        return uniqueByLeg.groupBy { it.signalIndex }.values
+            .filter { it.size == 1 }
+            .map { it.single() }
     }
 
     fun toTradeProposal(setup: FibonacciSetup): TradeProposal =
