@@ -9,6 +9,15 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+internal fun isQuoteTimestampFresh(timestampMillis: Long, nowMillis: Long): Boolean {
+    if (timestampMillis <= 0L || nowMillis <= 0L) return false
+    val latestAllowed = if (nowMillis > Long.MAX_VALUE - 30_000L) Long.MAX_VALUE else nowMillis + 30_000L
+    val ageMillis = nowMillis - timestampMillis
+    return timestampMillis <= latestAllowed &&
+        ageMillis >= -30_000L &&
+        ageMillis <= 300_000L
+}
+
 /**
  * Read-only XAUUSD reference feed adapter.
  * Provider: biquote.io public MT5/CFD aggregation. It is not the user's broker feed.
@@ -46,6 +55,9 @@ class BiquoteMarketDataClient(
             if (quote == null) errors += "قیمت bid/ask معتبر در دسترس نیست."
             if (quote != null && (quote.stale || quote.quoteAgeSeconds > MAX_QUOTE_AGE_SECONDS || !quote.marketState.equals("open", ignoreCase = true))) {
                 errors += "قیمت مرجع تازه و بازار باز نیست."
+            }
+            if (quote != null && !isQuoteTimestampFresh(quote.timestampMillis, now)) {
+                errors += "زمان واقعی قیمت مرجع خارج از محدودهٔ تازگی مجاز است."
             }
             listOf("H4", "H1", "M15", "M5").forEach { timeframe ->
                 if ((candles[timeframe]?.size ?: 0) < MIN_CLOSED_BARS) {
