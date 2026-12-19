@@ -1,0 +1,157 @@
+package com.moji.xauusd.backtest
+
+import com.moji.xauusd.market.Candle
+import com.moji.xauusd.market.Direction
+
+data class TradeProposal(
+    val signalIndex: Int,
+    val direction: Direction,
+    val stopPrice: Double,
+    val targetPrice: Double
+)
+
+data class ExecutionCosts(
+    val spreadPrice: Double,
+    val slippagePricePerSide: Double,
+    val commissionPriceEquivalentPerUnit: Double
+) {
+    fun isValid() = listOf(spreadPrice, slippagePricePerSide, commissionPriceEquivalentPerUnit)
+        .all { it.isFinite() && it >= 0.0 }
+}
+
+enum class TradeOutcome { WIN, LOSS, TIMEOUT, INVALID }
+
+data class BacktestTrade(
+    val signalIndex: Int,
+    val entryIndex: Int,
+    val exitIndex: Int,
+    val direction: Direction,
+    val entryPrice: Double,
+    val exitPrice: Double,
+    val outcome: TradeOutcome,
+    val netR: Double
+)
+
+data class BacktestMetrics(
+    val trades: Int,
+    val wins: Int,
+    val losses: Int,
+    val winRate: Double?,
+    val expectancyR: Double?,
+    val profitFactor: Double?,
+    val maxDrawdownR: Double?,
+    val maxConsecutiveLosses: Int,
+    val tradesDetail: List<BacktestTrade>
+)
+
+/**
+ * Generic, non-optimizing OHLC execution simulator.
+ * Signals are created at candle close and can only enter at the following candle open.
+ * If stop and target are both touched in one bar, stop is assumed first (pessimistic).
+ * Costs are explicit; no spread/slippage/commission is silently guessed.
+ */
+object BacktestEngine {
+    fun run(
+        candles: List<Candle>,
+        proposals: List<TradeProposal>,
+        costs: ExecutionCosts,
+        maxHoldingBars: Int = 48
+    ): BacktestMetrics {
+        require(costs.isValid()) { "Execution costs must be finite and non-negative." }
+        require(maxHoldingBars >= 1)
+        require(candles.size >= 3)
+        require(candles.all { it.isValid() })
+        require(candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis })
+        require(proposals.map { it.signalIndex }.distinct().size == proposals.size)
+
+        val ordered = proposals.sortedBy { it.signalIndex }
+        require(ordered.all { it.signalIndex in 0 until candles.lastIndex })
+        require(ordered.all { it.direction != Direction.NEUTRAL })
+        val details = mutableListOf<BacktestTrade>()
+        var availableFrom = 1
+
+        for (proposal in ordered) {
+            val entryIndex = proposal.signalIndex + 1
+            if (entryIndex < availableFrom || entryIndex >= candles.size) continue
+            val entry = candles[entryIndex].open
+            val stopDistance = when (proposal.direction) {
+                Direction.BULLISH -> entry - proposal.stopPrice
+                Direction.BEARISH -> proposal.stopPrice - entry
+                Direction.NEUTRAL -> 0.0
+            }
+            val rewardDistance = when (proposal.direction) {
+                Direction.BULLISH -> proposal.targetPrice - entry
+                Direction.BEARISH -> entry - proposal.targetPrice
+                Direction.NEUTRAL -> 0.0
+            }
+            if (!stopDistance.isFinite() || !rewardDistance.isFinite() || stopDistance <= 0.0 || rewardDistance <= 0.0) {
+                details += BacktestTrade(proposal.signalIndex, entryIndex, entryIndex, proposal.direction, entry, entry,
+                    TradeOutcome.INVALID, 0.0)
+                continue
+            }
+
+            val cost = costs.spreadPrice + 2.0 * costs.slippagePricePerSide + costs.commissionPriceEquivalentPerUnit
+            val risk = stopDistance + cost
+            val lastIndex = minOf(candles.lastIndex, entryIndex + maxHoldingBars - 1)
+            var exitIndex = lastIndex
+            var exitPrice = candles[lastIndex].close
+            var outcome = TradeOutcome.TIMEOUT
+
+            for (i in entryIndex..lastIndex) {
+                val bar = candles[i]
+                val stopHit = if (proposal.direction == Direction.BULLISH) bar.low <= proposal.stopPrice else bar.high >= proposal.stopPrice
+                val targetHit = if (proposal.direction == Direction.BULLISH) bar.high >= proposal.targetPrice else bar.low <= proposal.targetPrice
+                if (stopHit) {
+                    exitIndex = i
+                    // A gap through the stop receives the worse opening price.
+                    exitPrice = if (proposal.direction == Direction.BULLISH) minOf(proposal.stopPrice, bar.open) else maxOf(proposal.stopPrice, bar.open)
+                    outcome = TradeOutcome.LOSS
+                    break
+                }
+                if (targetHit) {
+                    exitIndex = i
+                    exitPrice = proposal.targetPrice
+                    outcome = TradeOutcome.WIN
+                    break
+                }
+            }
+
+            val signedGross = if (proposal.direction == Direction.BULLISH) exitPrice - entry else entry - exitPrice
+            val netR = (signedGross - cost) / risk
+            val normalizedOutcome = when {
+                outcome == TradeOutcome.TIMEOUT && netR > 0.0 -> TradeOutcome.WIN
+                outcome == TradeOutcome.TIMEOUT && netR <= 0.0 -> TradeOutcome.LOSS
+                else -> outcome
+            }
+            details += BacktestTrade(proposal.signalIndex, entryIndex, exitIndex, proposal.direction, entry, exitPrice, normalizedOutcome, netR)
+            availableFrom = exitIndex + 1
+        }
+        return metrics(details)
+    }
+
+    private fun metrics(trades: List<BacktestTrade>): BacktestMetrics {
+        if (trades.isEmpty()) return BacktestMetrics(0, 0, 0, null, null, null, null, 0, emptyList())
+        val wins = trades.count { it.netR > 0.0 }
+        val losses = trades.count { it.netR < 0.0 }
+        val grossProfit = trades.filter { it.netR > 0.0 }.sumOf { it.netR }
+        val grossLoss = -trades.filter { it.netR < 0.0 }.sumOf { it.netR }
+        var equity = 0.0
+        var peak = 0.0
+        var maxDrawdown = 0.0
+        var currentLossStreak = 0
+        var maxLossStreak = 0
+        trades.forEach {
+            equity += it.netR
+            peak = maxOf(peak, equity)
+            maxDrawdown = maxOf(maxDrawdown, peak - equity)
+            currentLossStreak = if (it.netR < 0.0) currentLossStreak + 1 else 0
+            maxLossStreak = maxOf(maxLossStreak, currentLossStreak)
+        }
+        return BacktestMetrics(
+            trades.size, wins, losses, wins.toDouble() / trades.size,
+            trades.sumOf { it.netR } / trades.size,
+            if (grossLoss > 0.0) grossProfit / grossLoss else null,
+            maxDrawdown, maxLossStreak, trades
+        )
+    }
+}
