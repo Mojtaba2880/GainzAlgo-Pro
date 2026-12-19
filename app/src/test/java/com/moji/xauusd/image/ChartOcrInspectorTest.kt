@@ -1,0 +1,102 @@
+package com.moji.xauusd.image
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChartOcrInspectorTest {
+    private val header = OcrLine("XAUUSD.d M5", 20, 12, 220, 42)
+
+    private fun priceLine(value: String, y: Int) =
+        OcrLine(value, 1460, y, 1585, y + 22)
+
+    private fun timeLine(value: String, x: Int) =
+        OcrLine(value, x, 850, x + 70, 875)
+
+    @Test
+    fun acceptsM5ChartWhenSymbolPriceScaleAndTimeAxisArePresent() {
+        val lines = listOf(
+            header,
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 420),
+            timeLine("10:00", 500),
+            timeLine("10:05", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertEquals("XAUUSD", result.detectedSymbol)
+        assertEquals("M5", result.detectedTimeframe)
+        assertEquals(2, result.priceAxisAnchors.size)
+        assertEquals(2, result.timeAxisAnchors.size)
+    }
+
+    @Test
+    fun ignoresMarketClosedOverlayWithoutChangingChartMetadataAcceptance() {
+        val lines = listOf(
+            header,
+            OcrLine("Market closed", 600, 400, 760, 430),
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 420),
+            timeLine("10:00", 500),
+            timeLine("10:05", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertEquals(listOf("Market closed"), result.ignoredUiStatusLines)
+        assertEquals(2, result.priceAxisAnchors.size)
+    }
+
+    @Test
+    fun acceptsD1UsingDateLabelsRatherThanClockLabels() {
+        val lines = listOf(
+            OcrLine("XAUUSD D1", 20, 12, 220, 42),
+            priceLine("3,350.00", 220),
+            priceLine("3,250.00", 420),
+            timeLine("01 Oct 2026", 300),
+            timeLine("02 Oct 2026", 1000)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertEquals("D1", result.detectedTimeframe)
+        assertEquals(2, result.dateLabels.size)
+    }
+
+    @Test
+    fun rejectsM15WhenItsTimeAxisLabelsAreMissing() {
+        val lines = listOf(
+            OcrLine("XAUUSD M15", 20, 12, 220, 42),
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 420)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertFalse(result.accepted)
+        assertEquals("M15", result.detectedTimeframe)
+        assertTrue(result.rejectionReasons.any { it.contains("زمان") })
+    }
+
+    @Test
+    fun marksTokenPositionEstimatedWhenOneOcrLineContainsMultiplePriceLabels() {
+        val lines = listOf(
+            header,
+            OcrLine("3,350.00 3,345.00", 1450, 300, 1590, 325),
+            timeLine("10:00", 500),
+            timeLine("10:05", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertEquals(2, result.priceAxisAnchors.size)
+        assertTrue(result.priceAxisAnchors.all {
+            it.positionMethod == AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE
+        })
+    }
+}
