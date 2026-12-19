@@ -53,7 +53,7 @@ object ChartOcrInspector {
     internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): ChartTextAssessment {
         require(imageWidth > 0 && imageHeight > 0)
         val rawText = lines.joinToString("\n") { it.text }
-        val normalized = rawText.uppercase().replace(" ", "").replace("-", "")
+        val normalized = rawText.uppercase().replace(" ", "").replace("-", "").replace("/", "")
         val symbol = if (Regex("XAUUSD").containsMatchIn(normalized)) "XAUUSD" else null
         val timeframePatterns = listOf(
             "M5" to Regex("(?i)(?:^|\\W)M\\s*5(?:\\W|$)|(?:^|\\W)5\\s*(?:MIN|M)(?:UTE)?(?:\\W|$)"),
@@ -64,7 +64,7 @@ object ChartOcrInspector {
         )
         val timeframe = timeframePatterns.firstOrNull { (_, pattern) -> lines.any { pattern.containsMatchIn(it.text) } }?.first
 
-        val priceRegex = Regex("(?<![A-Za-z])\\d{1,5}\\.\\d{1,5}(?![A-Za-z])")
+        val priceRegex = Regex("(?<![A-Za-z0-9])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,5})\\.\\d{1,5}(?![A-Za-z0-9])")
         val timeRegex = Regex("(?<!\\d)(?:[01]?\\d|2[0-3]):[0-5]\\d(?!\\d)")
         val priceLines = lines.filter { line ->
             val nearSideAxis = line.left <= imageWidth * 0.10 || line.right >= imageWidth * 0.90
@@ -72,7 +72,7 @@ object ChartOcrInspector {
             nearSideAxis && insidePriceScale
         }
         val timeAxisLines = lines.filter { it.top >= imageHeight * 0.82 }
-        val prices = priceLines.flatMap { priceRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
+        val prices = priceLines.flatMap { priceRegex.findAll(it.text).map { match -> match.value.replace(",", "") }.toList() }.distinct()
         val times = timeAxisLines.flatMap { timeRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
 
         val reasons = buildList {
