@@ -21,6 +21,21 @@ class ChartTextAssessmentTest {
         assertEquals(2, ok.timeLabels.size)
     }
 
+    @Test fun normalizesThousandsSeparatorsAndExplicitSlashSymbol() {
+        val result = ChartOcrInspector.assess(
+            listOf(
+                OcrLine("XAU/USD", 20, 20, 180, 55),
+                OcrLine("M5", 220, 20, 260, 55),
+                OcrLine("2,345.10", 1450, 250, 1530, 280),
+                OcrLine("2,346.20", 1450, 400, 1530, 430),
+                OcrLine("09:30", 300, 850, 360, 880),
+                OcrLine("09:35", 500, 850, 560, 880)
+            ), 1600, 900
+        )
+        assertTrue(result.accepted)
+        assertEquals(listOf("2345.10", "2346.20"), result.priceLabels)
+    }
+
     @Test fun refusesNumbersThatAreNotLocatedOnChartAxes() {
         val lines = listOf(
             OcrLine("XAUUSD M5", 20, 20, 260, 55),
