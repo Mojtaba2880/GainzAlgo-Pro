@@ -32,10 +32,14 @@ class DecisionValidationEngineTest {
     private fun visibleCandleEvidence(timeframe: Timeframe, count: Int = 32): VisibleCandleCountEvidence {
         require(count > 0)
         val plot = ImagePixelBounds(left = 30, top = 40, right = 1570, bottom = 820)
-        val step = 47
+        val availableSpan = plot.right - plot.left - 10
+        val step = if (count > 1) availableSpan.toDouble() / (count - 1) else 0.0
         val boxes = (0 until count).map { index ->
-            val left = 45 + index * step
-            ImagePixelBounds(left, 120, left + 6, 700)
+            val left = if (index == count - 1) plot.right - 10
+                else plot.left + (index * step).toInt()
+            val right = if (index == count - 1) plot.right
+                else if (index == 0) plot.left + 6 else left + 6
+            ImagePixelBounds(left, 120, right, 700)
         }
         return VisibleCandleCountEvidence(
             sourceImageSha256 = hash,
