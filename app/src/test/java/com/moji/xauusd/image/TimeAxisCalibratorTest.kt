@@ -1,0 +1,60 @@
+package com.moji.xauusd.image
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.ZoneId
+
+class TimeAxisCalibratorTest {
+    private val zone = ZoneId.of("UTC")
+    private fun anchor(label: String, x: Int, method: AxisAnchorPositionMethod = AxisAnchorPositionMethod.OCR_LINE_CENTER) =
+        TimeAxisAnchor(label, x, 700, TimeAxisLabelKind.DATE_TIME, label, method)
+
+    @Test fun fitsExplicitDateTimeAnchorsAndMapsOnlyWithinObservedRange() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 300), anchor("20 Dec 2026 12:00", 500)),
+            800, 900, zone, 1.0
+        )
+        assertTrue(result is TimeAxisCalibrationResult.Candidate)
+        val model = (result as TimeAxisCalibrationResult.Candidate).calibration
+        assertEquals("UTC", model.zoneId)
+        assertEquals(InstantMillis("20 Dec 2026 11:30"), model.epochMillisAt(400.0)!!)
+        assertNull(model.epochMillisAt(99.0))
+        assertNull(model.pixelXAt(model.minimumEpochMillis - 1))
+    }
+
+    @Test fun rejectsDateOnlyClockOnlyAndMissingYearLabels() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                TimeAxisAnchor("20 Dec", 100, 700, TimeAxisLabelKind.DATE, "20 Dec", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                anchor("11:00", 300).copy(kind = TimeAxisLabelKind.CLOCK)
+            ),
+            800, 900, zone, 1.0
+        )
+        assertTrue(result is TimeAxisCalibrationResult.Rejected)
+    }
+
+    @Test fun rejectsEstimatedTokenCoordinates() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 300, AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE)),
+            800, 900, zone, 1.0
+        )
+        assertTrue(result is TimeAxisCalibrationResult.Rejected)
+    }
+
+    @Test fun rejectsNonMonotonicLabelsAndNonlinearAxis() {
+        val nonMonotonic = TimeAxisCalibrator.fit(
+            listOf(anchor("20 Dec 2026 11:00", 100), anchor("20 Dec 2026 10:00", 300)),
+            800, 900, zone, 1.0
+        )
+        val nonlinear = TimeAxisCalibrator.fit(
+            listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 200), anchor("20 Dec 2026 14:00", 300)),
+            800, 900, zone, 1.0
+        )
+        assertTrue(nonMonotonic is TimeAxisCalibrationResult.Rejected)
+        assertTrue(nonlinear is TimeAxisCalibrationResult.Rejected)
+    }
+
+    private fun InstantMillis(label: String): Long =
+        java.time.LocalDateTime.parse(label, java.time.format.DateTimeFormatter.ofPattern("d MMM uuuu HH:mm", java.util.Locale.ENGLISH))
+            .atZone(zone).toInstant().toEpochMilli()
+}
