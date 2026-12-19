@@ -24,7 +24,7 @@ LEFT_RIGHT_BARS = 5
 TARGET_R = 2.0
 MAX_HOLDING_BARS = 48
 MAX_TRADES_PER_UTC_DAY = 3
-MAX_BARS_AFTER_PIVOT_CONFIRMATION = 96
+MAX_BARS_AFTER_PIVOT_CONFIRMATION = 2**31 - 1
 DEFAULT_RETRACEMENTS = (0.382, 0.50)
 
 
@@ -199,7 +199,12 @@ def generate_setups(bars: list[Bar], tick_size: float,
             if distance <= 0:
                 continue
             stop = start.price + (-tick_size if direction == "BULLISH" else tick_size)
-            stop_breached = candle.low <= stop if direction == "BULLISH" else candle.high >= stop
+            first_stop_check = end.source_index + 1 if index == confirmed_at else index
+            stop_breached = any(
+                bars[check_index].low <= stop if direction == "BULLISH"
+                else bars[check_index].high >= stop
+                for check_index in range(first_stop_check, index + 1)
+            )
             if stop_breached:
                 pending.pop(key, None)
                 consumed.add(key)
@@ -423,6 +428,9 @@ def main() -> None:
             "confirmation": "close beyond the touch candle extreme; entry next bar open",
             "stop": "one reference tick beyond impulse swing",
             "final_target": f"{TARGET_R}R from actual next-bar executable-side open",
+            "first_target_milestone_R": 1.0,
+            "final_target_R": TARGET_R,
+            "partial_exit_note": "TP1 is recorded as a 1R milestone only; no partial fraction was specified in the user's rules, so the simulator does not invent one.",
             "maximum_holding_bars": MAX_HOLDING_BARS,
             "obstacle_filter": "prior confirmed opposing swing pivots; absence of evidence invalidates setup",
         },
@@ -437,6 +445,7 @@ def main() -> None:
             "Dukascopy historical data is not the user's broker feed.",
             "Bid/ask spread is represented by separate executable-side OHLC; no intrabar tick path is available.",
             "Commission, slippage, swap, historical economic-news windows and broker-specific stop rules are not included.",
+            "TP1 at 1R is a milestone only; partial-exit fraction and break-even transition are not simulated because no fraction/rule was specified.",
             "Prior swing pivots are only a conservative obstacle proxy, not a validated strong support/resistance model.",
             "No statistical power study, independent probability calibration or independent research review is supplied.",
             "Metrics are descriptive research results, not expected future performance or a win probability.",
