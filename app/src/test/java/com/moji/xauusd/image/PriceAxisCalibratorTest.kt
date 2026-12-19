@@ -104,6 +104,23 @@ class PriceAxisCalibratorTest {
         assertTrue(nonlinear is PriceAxisCalibrationResult.Rejected)
     }
 
+    @Test fun rejectsEstimatedOcrTokenCoordinates() {
+        val estimated = anchor("2399.00", 300).copy(
+            sourceText = "BUY 2399.00",
+            positionMethod = AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE
+        )
+        val result = PriceAxisCalibrator.fit(
+            listOf(anchor("2400.00", 100), estimated, anchor("2398.00", 500)),
+            imageWidthPx = 1600,
+            imageHeightPx = 900,
+            maxResidualPixels = 1.0
+        )
+        assertTrue(result is PriceAxisCalibrationResult.Rejected)
+        assertTrue((result as PriceAxisCalibrationResult.Rejected).reasons.any {
+            it.contains("Estimated OCR token coordinates")
+        })
+    }
+
     @Test fun rejectsOutOfBoundsAnchorsAndUnspecifiedResidualTolerance() {
         val outOfBounds = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300), anchor("2398.00", 900)),
