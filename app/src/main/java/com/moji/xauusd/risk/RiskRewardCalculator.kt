@@ -64,6 +64,9 @@ object RiskRewardCalculator {
         val reward2 = sign * (input.target2Price - input.entryPrice)
         if (stopDistance <= 0.0) errors += "حد ضرر در سمت نامعتبر قرار دارد."
         if (reward1 <= 0.0 || reward2 <= reward1) errors += "اهداف سود باید در جهت معامله و TP2 دورتر از TP1 باشند."
+        if (input.riskFreeTriggerR > 0.0 && stopDistance > 0.0 &&
+            stopDistance * input.riskFreeTriggerR >= reward1
+        ) errors += "شرط انتقال به ریسک صفر باید پیش از هدف اول فعال شود."
         val cost = input.spreadPrice + 2.0 * input.slippagePricePerSide + input.commissionPriceEquivalentPerUnit + input.swapPriceEquivalentPerUnit
         val netRisk = stopDistance + cost
         val netReward1 = reward1 - cost
