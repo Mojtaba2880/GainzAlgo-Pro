@@ -22,6 +22,7 @@ data class FibonacciStrategyConfig(
     val rightBars: Int = 5,
     val retracementLevels: List<Double> = listOf(0.382, 0.50),
     val targetR: Double = 2.0,
+    val stopBufferTicks: Int = 1,
     val maximumBarsAfterPivotConfirmation: Int = 96
 ) {
     fun isValid(): Boolean =
@@ -30,7 +31,7 @@ data class FibonacciStrategyConfig(
             retracementLevels.all { it.isFinite() && it > 0.0 && it < 1.0 } &&
             retracementLevels.distinct().size == retracementLevels.size &&
             targetR.isFinite() && targetR > 0.0 &&
-            maximumBarsAfterPivotConfirmation >= 1
+            stopBufferTicks >= 1 && maximumBarsAfterPivotConfirmation >= 1
 }
 
 data class FibonacciSetup(
@@ -70,9 +71,13 @@ object FibonacciRetracementStrategy {
 
     fun generate(
         candles: List<Candle>,
+        minimumTickSize: Double,
         config: FibonacciStrategyConfig = FibonacciStrategyConfig()
     ): List<FibonacciSetup> {
         require(config.isValid()) { "Fibonacci strategy configuration is invalid." }
+        require(minimumTickSize.isFinite() && minimumTickSize > 0.0) {
+            "A verified positive XAUUSD minimum tick size is required to place the stop beyond the swing."
+        }
         if (candles.size < config.leftBars + config.rightBars + 3) return emptyList()
         if (candles.any { !it.isValid() } ||
             !candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis }
@@ -121,7 +126,9 @@ object FibonacciRetracementStrategy {
                     leg.distance <= 0.0
                 ) return@forEach
 
-                val stop = leg.startPrice
+                val stop = leg.startPrice +
+                    (if (leg.direction == Direction.BULLISH) -1.0 else 1.0) *
+                    minimumTickSize * config.stopBufferTicks
                 val activeTouch = pending[leg.key]
                 if (activeTouch != null) {
                     val stopped = if (leg.direction == Direction.BULLISH) {
