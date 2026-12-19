@@ -5,50 +5,60 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
  * Read-only XAUUSD reference feed adapter.
- * Provider: biquote.io public MT5/CFD aggregation. It is a reference feed, not the user's broker.
- * Never returns an executable signal; callers must retain provider, timestamp and freshness metadata.
+ * Provider: biquote.io public MT5/CFD aggregation. It is not the user's broker feed.
+ * The provider documents mixed OHLC sources; returned values remain reference data only.
  */
 class BiquoteMarketDataClient(
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
+    private val executor: ExecutorService = Executors.newFixedThreadPool(7) { task ->
+        Thread(task, "xauusd-reference-feed").apply { isDaemon = true }
+    },
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     fun fetchSnapshot(callback: (MarketFeedSnapshot) -> Unit) {
-        executor.execute {
-            callback(runCatching { fetchBlocking() }.getOrElse { error ->
-                MarketFeedSnapshot(null, emptyMap(), clock(), false, listOf("دریافت داده بازار ناموفق بود: ${error.message ?: "خطای شبکه"}"))
-            })
-        }
-    }
-
-    internal fun fetchBlocking(): MarketFeedSnapshot {
-        val now = clock()
-        val errors = mutableListOf<String>()
-        val quote = runCatching { fetchQuote() }.onFailure {
-            errors += "قیمت زنده: ${it.message ?: "ناموجود"}"
-        }.getOrNull()
-
         val intervals = linkedMapOf("D1" to "1d", "H4" to "4h", "H1" to "1h", "M15" to "15m", "M5" to "5m")
-        val candles = linkedMapOf<String, List<Candle>>()
-        intervals.forEach { (timeframe, interval) ->
-            runCatching { fetchCandles(interval, timeframe) }
-                .onSuccess { candles[timeframe] = it }
-                .onFailure { errors += "$timeframe: ${it.message ?: "داده ناموجود"}" }
+        val quoteFuture = CompletableFuture.supplyAsync({ runCatching { fetchQuote() } }, executor)
+        val candleFutures = intervals.mapValues { (timeframe, interval) ->
+            CompletableFuture.supplyAsync({ runCatching { fetchCandles(interval, timeframe) } }, executor)
         }
+        val calendarFuture = CompletableFuture.supplyAsync({ BiquoteEconomicCalendarClient().fetch() }, executor)
+        val all = CompletableFuture.allOf(quoteFuture, calendarFuture, *candleFutures.values.toTypedArray())
+        all.whenComplete { _, failure ->
+            val now = clock()
+            val errors = mutableListOf<String>()
+            val quoteResult = runCatching { quoteFuture.join() }.getOrElse {
+                Result.failure(it)
+            }
+            val quote = quoteResult.getOrNull()
+            quoteResult.exceptionOrNull()?.let { errors += "قیمت زنده: ${it.message ?: "ناموجود"}" }
 
-        if (quote == null) errors += "قیمت bid/ask معتبر در دسترس نیست."
-        if (quote != null && (quote.stale || quote.quoteAgeSeconds > MAX_QUOTE_AGE_SECONDS || quote.marketState != "open")) {
-            errors += "قیمت مرجع تازه و بازار باز نیست."
+            val candles = linkedMapOf<String, List<Candle>>()
+            candleFutures.forEach { (timeframe, future) ->
+                val result = runCatching { future.join() }.getOrElse { Result.failure(it) }
+                result.onSuccess { candles[timeframe] = it }
+                    .onFailure { errors += "$timeframe: ${it.message ?: "داده ناموجود"}" }
+            }
+            if (quote == null) errors += "قیمت bid/ask معتبر در دسترس نیست."
+            if (quote != null && (quote.stale || quote.quoteAgeSeconds > MAX_QUOTE_AGE_SECONDS || quote.marketState != "open")) {
+                errors += "قیمت مرجع تازه و بازار باز نیست."
+            }
+            listOf("H4", "H1", "M15", "M5").forEach { timeframe ->
+                if ((candles[timeframe]?.size ?: 0) < MIN_CLOSED_BARS) {
+                    errors += "تعداد کندل بسته‌شده $timeframe برای تحلیل کافی نیست."
+                }
+            }
+            if (failure != null) errors += "بخشی از دریافت فید با خطا روبه‌رو شد."
+            val verified = errors.isEmpty() && quote != null &&
+                quote.timestampMillis <= now + MAX_FUTURE_SKEW_MS
+            val calendar = runCatching { calendarFuture.join() }.getOrNull()
+            val news = EconomicNewsFilter.evaluate(calendar, now)
+            callback(MarketFeedSnapshot(quote, candles, now, verified, errors.distinct(), news))
         }
-        listOf("H4", "H1", "M15", "M5").forEach { tf ->
-            if ((candles[tf]?.size ?: 0) < MIN_CLOSED_BARS) errors += "تعداد کندل بسته‌شده $tf برای تحلیل کافی نیست."
-        }
-        val verified = errors.isEmpty() && quote != null && quote.timestampMillis <= now + MAX_FUTURE_SKEW_MS
-        return MarketFeedSnapshot(quote, candles, now, verified, errors.distinct())
     }
 
     private fun fetchQuote(): MarketQuote {
