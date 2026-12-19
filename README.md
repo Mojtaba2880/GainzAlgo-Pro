@@ -1,16 +1,30 @@
 # XAUUSD Chart Analyst
 
-Native Android application for structured XAUUSD chart intake. The current version is an early, fail-closed foundation: it stores timeframe images and enforces the D1 (optional) → H4 → H1 → M15 → M5 intake order. It does not yet detect candles, extract OHLC, validate live market data, run the analysis methods, or produce trade signals/probabilities.
+Native Android application for XAUUSD chart intake and evidence-based M5 analysis. This project is under active development; current modules are a partial foundation, not a finished trading system.
 
-## Safety and scope
-- XAUUSD only; M5 is the execution timeframe.
-- Higher timeframes provide context only.
-- No entry decision before M5 is supplied.
-- No fabricated probabilities or live prices.
-- No automated broker orders.
-- The analysis gate remains closed until independent image/data validation and out-of-sample statistical evidence exist.
+## Scope
+- XAUUSD only.
+- M5 is the only execution timeframe.
+- D1 is optional; required intake order is H4 → H1 → M15 → M5.
+- Higher timeframes are contextual only.
+- No broker order execution.
+- No fabricated prices, candle values, win probabilities or trade signals.
 
-See `docs/ANALYSIS_ENGINE_SPEC.md`, `docs/VALIDATION_AND_BACKTEST.md`, and `docs/ROADMAP.md` for the intended design and unimplemented work.
+## Current code
+- Persian RTL Android UI, Photo Picker, private image storage, SHA-256, ordered intake and downstream invalidation.
+- On-device OCR for chart title/timeframe and labels located near price/time axes. It does **not** extract OHLC candles.
+- Read-only Biquote XAUUSD reference quote and multi-timeframe bars. This is not the user's broker feed; its documentation describes mixed-source OHLC.
+- Initial closed-bar market-structure and OHLC context features.
+- USD high-impact economic-calendar filter, cost-adjusted risk/reward calculator, generic conservative backtest, calibration metrics and a fail-closed decision gate.
+
+## Release safety
+The app must not issue a signal until chart OHLC extraction is validated against real screenshots, market data is reconciled, all required methods are implemented and tested, and a strategy has passed cost-aware out-of-sample and walk-forward validation. Missing evidence means no signal and no probability.
+
+See:
+- docs/ANALYSIS_ENGINE_SPEC.md
+- docs/VALIDATION_AND_BACKTEST.md
+- docs/IMPLEMENTATION_MATRIX.md
+- docs/ROADMAP.md
 
 ## Build
-The GitHub Actions workflow runs unit tests and assembles a debug APK. A successful build does not establish that the app has been installed or validated on a physical device.
+GitHub Actions runs unit tests and assembles a debug APK. A successful CI run is not proof of installation or correct operation on a physical Galaxy M33 5G.
