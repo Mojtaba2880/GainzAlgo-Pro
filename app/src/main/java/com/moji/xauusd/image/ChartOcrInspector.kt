@@ -166,7 +166,8 @@ object ChartOcrInspector {
             endExclusive: Int,
             matchCount: Int
         ): Pair<Int, AxisAnchorPositionMethod> {
-            if (matchCount <= 1) {
+            val matchedText = line.text.substring(start, endExclusive).trim()
+            if (matchCount <= 1 && matchedText == line.text.trim()) {
                 return (((line.left + line.right) / 2).coerceIn(0, imageWidth - 1)) to
                     AxisAnchorPositionMethod.OCR_LINE_CENTER
             }
