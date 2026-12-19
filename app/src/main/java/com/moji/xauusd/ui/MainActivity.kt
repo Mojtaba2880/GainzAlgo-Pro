@@ -26,6 +26,8 @@ import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.image.ChartTextAssessment
 import com.moji.xauusd.market.BiquoteMarketDataClient
 import com.moji.xauusd.market.MarketFeedSnapshot
+import com.moji.xauusd.market.TechnicalFeatureEngine
+import com.moji.xauusd.market.MultiTimeframeEngine
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -39,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private val marketClient by lazy { BiquoteMarketDataClient() }
     private var marketSnapshot: MarketFeedSnapshot? = null
     private var marketRefreshing = false
+    private var referenceAnalysisText: String? = null
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
@@ -85,6 +88,32 @@ class MainActivity : ComponentActivity() {
         setContentView(scroll)
         render()
         store.records().values.forEach(::inspectRecord)
+    }
+
+    private fun analyzeReferenceData() {
+        val snapshot = marketSnapshot
+        if (snapshot == null || !snapshot.verified) return
+        val multi = MultiTimeframeEngine.analyze(snapshot.candlesByTimeframe)
+        if (!multi.valid) {
+            referenceAnalysisText = multi.errors.joinToString("؛ ")
+            render()
+            return
+        }
+        val m5 = snapshot.candlesByTimeframe["M5"] ?: return
+        val context = TechnicalFeatureEngine.analyze(m5)
+        val counts = context.structure.events.groupingBy { it.type }.eachCount()
+        referenceAnalysisText = listOf(
+            "جهت ساختار M5: ${context.structure.direction}",
+            "زمینهٔ تایم‌فریم‌های بالاتر: ${multi.higherTimeframeBias} · جهت M5: ${multi.m5Direction}",
+            "ATR(14): ${context.atr ?: "ناموجود"} · نسبت نوسان: ${context.volatilityRatio ?: "ناموجود"}",
+            "بازده مومنتوم ۱۰ کندلی: ${context.momentumReturn ?: "ناموجود"} · Efficiency: ${context.efficiencyRatio ?: "ناموجود"}",
+            "سشن: ${context.session} · الگوهای Price Action: ${context.priceAction.joinToString()}",
+            "رویدادهای ساختار: " + counts.entries.joinToString("، ") { "${it.key}: ${it.value}" },
+            "حجم: ${context.volume.note}",
+            "خبر USD: ${snapshot.newsFilter?.status ?: "UNKNOWN"}",
+            "این فقط زمینهٔ فید مرجع Biquote است؛ OHLC از تصاویر استخراج و با نمودار تطبیق نشده و هیچ سیگنال خرید/فروش یا احتمال موفقیتی نیست."
+        ).joinToString("\n")
+        render()
     }
 
     private fun refreshMarketFeed() {
@@ -149,6 +178,16 @@ class MainActivity : ComponentActivity() {
             isEnabled = !marketRefreshing
             setOnClickListener { refreshMarketFeed() }
         }, layoutParams(top = 8))
+        content.addView(Button(this).apply {
+            text = "تحلیل زمینه‌ای داده مرجع (بدون سیگنال)"
+            isAllCaps = false
+            isEnabled = snapshot?.verified == true
+            setOnClickListener { analyzeReferenceData() }
+        }, layoutParams(top = 6))
+        referenceAnalysisText?.let {
+            content.addView(sectionTitle("نتیجهٔ زمینه‌ای فید مرجع", top = 10))
+            content.addView(text(it, 12, Color.DKGRAY, top = 5))
+        }
 
         val gate = AnalysisGate.evaluate(records)
         content.addView(sectionTitle("وضعیت تحلیل", top = 20))
