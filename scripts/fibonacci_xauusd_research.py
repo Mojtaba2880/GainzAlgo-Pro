@@ -8,6 +8,7 @@ contract specifications are not available in the downloaded public dataset.
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
 import csv
 import hashlib
 import json
@@ -151,6 +152,11 @@ def _pivots(bars: list[Bar]) -> tuple[list[Pivot], list[Pivot]]:
     return highs, lows
 
 
+def _last_swing_before(pivots: list[Pivot], source_indexes: list[int], target: int) -> Pivot | None:
+    position = bisect_left(source_indexes, target) - 1
+    return pivots[position] if position >= 0 else None
+
+
 def generate_setups(bars: list[Bar], tick_size: float,
                     retracements: Iterable[float] = DEFAULT_RETRACEMENTS) -> list[Setup]:
     if not math.isfinite(tick_size) or tick_size <= 0:
@@ -170,29 +176,33 @@ def generate_setups(bars: list[Bar], tick_size: float,
     leg_cache: dict[str, tuple[str, Pivot, Pivot]] = {}
     known_highs: list[Pivot] = []
     known_lows: list[Pivot] = []
+    known_high_sources: list[int] = []
+    known_low_sources: list[int] = []
     high_cursor = 0
     low_cursor = 0
 
     for index, candle in enumerate(bars):
         while high_cursor < len(highs) and highs[high_cursor].confirmed_index <= index:
             known_highs.append(highs[high_cursor])
+            known_high_sources.append(highs[high_cursor].source_index)
             high_cursor += 1
         while low_cursor < len(lows) and lows[low_cursor].confirmed_index <= index:
             known_lows.append(lows[low_cursor])
+            known_low_sources.append(lows[low_cursor].source_index)
             low_cursor += 1
         legs: list[tuple[str, Pivot, Pivot]] = []
 
         latest_high = known_highs[-1] if known_highs else None
         latest_low = known_lows[-1] if known_lows else None
         if latest_high:
-            prior_low = next((x for x in reversed(known_lows) if x.source_index < latest_high.source_index), None)
+            prior_low = _last_swing_before(known_lows, known_low_sources, latest_high.source_index)
             if prior_low and latest_high.price > prior_low.price:
                 key = f"BULLISH:{prior_low.source_index}:{latest_high.source_index}"
                 if key not in leg_cache:
                     leg_cache[key] = ("BULLISH", prior_low, latest_high)
                 legs.append(leg_cache[key])
         if latest_low:
-            prior_high = next((x for x in reversed(known_highs) if x.source_index < latest_low.source_index), None)
+            prior_high = _last_swing_before(known_highs, known_high_sources, latest_low.source_index)
             if prior_high and prior_high.price > latest_low.price:
                 key = f"BEARISH:{prior_high.source_index}:{latest_low.source_index}"
                 if key not in leg_cache:
