@@ -81,6 +81,7 @@ class Trade:
     outcome: str
     gross_r_after_spread: float
     obstacle_blocked: bool = False
+    segment_id: int = 0
 
 
 def sha256_file(path: Path) -> str:
@@ -444,17 +445,16 @@ def backtest(
         raise ValueError("Execution gap indexes must be valid candle indexes after the first bar")
     trades: list[Trade] = []
     available_from = 1
-    portfolio_state_unknown = False
     daily_counts: dict[str, int] = {}
+    segment_ids: list[int] = []
+    current_segment = 0
+    for index in range(len(bid)):
+        if index in gap_breaks:
+            current_segment += 1
+        segment_ids.append(current_segment)
     for setup in sorted(setups, key=lambda x: x.signal_index):
         entry_index = setup.signal_index + 1
         if entry_index < available_from:
-            if portfolio_state_unknown:
-                trades.append(Trade(
-                    setup.signal_index, entry_index, entry_index, setup.direction,
-                    0.0, setup.stop_price, 0.0, math.nan,
-                    "BLOCKED_PORTFOLIO_STATE_UNKNOWN", 0.0
-                ))
             continue
         if entry_index >= len(bid):
             continue
@@ -523,10 +523,13 @@ def backtest(
                 entry, setup.stop_price, target, math.nan, outcome, math.nan
             ))
             daily_counts[day] = daily_counts.get(day, 0) + 1
-            # The position may still be open after an unobserved gap; the remaining
-            # single-account sequence is not safe to simulate without a known exit.
-            available_from = len(bid)
-            portfolio_state_unknown = outcome == "OPEN_AT_UNCLASSIFIED_GAP"
+            if outcome == "OPEN_AT_UNCLASSIFIED_GAP":
+                # Close this simulation episode at the data gap. Do not infer the
+                # missing exit. A later contiguous segment is evaluated as a new,
+                # independent episode with no position carried across the gap.
+                available_from = exit_index + 1
+            else:
+                available_from = len(bid)
             continue
 
         gross = (exit_price - entry) if long else (entry - exit_price)
@@ -535,6 +538,12 @@ def backtest(
                             entry, setup.stop_price, target, exit_price, outcome, gross_r))
         daily_counts[day] = daily_counts.get(day, 0) + 1
         available_from = exit_index + 1
+    # Each non-contiguous segment is an independent simulation episode. A censored
+    # position is never carried across the unknown interval; no continuous account
+    # equity curve is claimed between segments.
+    for trade in trades:
+        segment_index = min(max(trade.entry_index, 0), len(segment_ids) - 1)
+        trade.segment_id = segment_ids[segment_index]
     return trades
 
 
@@ -546,22 +555,25 @@ def metrics(trades: list[Trade]) -> dict:
     losses = [x for x in valid if x.gross_r_after_spread < 0]
     gross_profit = sum(x.gross_r_after_spread for x in wins)
     gross_loss = -sum(x.gross_r_after_spread for x in losses)
-    equity = peak = max_dd = 0.0
-    streak = max_streak = 0
-    for trade in valid:
-        equity += trade.gross_r_after_spread
-        peak = max(peak, equity)
-        max_dd = max(max_dd, peak - equity)
-        streak = streak + 1 if trade.gross_r_after_spread < 0 else 0
-        max_streak = max(max_streak, streak)
+    max_dd = 0.0
+    max_streak = 0
+    for segment_id in sorted({trade.segment_id for trade in valid}):
+        segment_trades = [trade for trade in valid if trade.segment_id == segment_id]
+        equity = peak = 0.0
+        streak = 0
+        for trade in segment_trades:
+            equity += trade.gross_r_after_spread
+            peak = max(peak, equity)
+            max_dd = max(max_dd, peak - equity)
+            streak = streak + 1 if trade.gross_r_after_spread < 0 else 0
+            max_streak = max(max_streak, streak)
     return {
         "closed_trades": len(valid),
+        "independent_segments_with_closed_trades": len({trade.segment_id for trade in valid}),
+        "drawdown_and_loss_streak_reset_at_unclassified_gaps": True,
         "open_at_data_end_right_censored": len(censored_at_data_end),
         "open_at_unclassified_gap_right_censored": len(censored_at_gap),
         "right_censored_total": len(censored_at_data_end) + len(censored_at_gap),
-        "blocked_after_unknown_portfolio_state": sum(
-            x.outcome == "BLOCKED_PORTFOLIO_STATE_UNKNOWN" for x in trades
-        ),
         "invalid_or_blocked": len(trades) - len(valid) - len(censored_at_data_end) - len(censored_at_gap),
         "wins": len(wins),
         "losses": len(losses),
