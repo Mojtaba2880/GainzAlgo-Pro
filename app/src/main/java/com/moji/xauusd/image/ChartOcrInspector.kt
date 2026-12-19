@@ -207,59 +207,62 @@ object ChartOcrInspector {
             val dateMatches = dateRegex.findAll(line.text).toList()
             val clockMatches = timeRegex.findAll(line.text).toList()
             when {
-                dateMatches.isNotEmpty() && clockMatches.isNotEmpty() ->
-                    (dateMatches + clockMatches).map { match ->
+                dateMatches.isNotEmpty() && clockMatches.isNotEmpty() -> {
+                    val pairCount = minOf(dateMatches.size, clockMatches.size)
+                    (0 until pairCount).map { index ->
+                        val dateMatch = dateMatches[index]
+                        val clockMatch = clockMatches[index]
+                        val start = minOf(dateMatch.range.first, clockMatch.range.first)
+                        val end = maxOf(dateMatch.range.last, clockMatch.range.last) + 1
+                        val (xCenter, method) = matchCenter(line, start, end, pairCount)
                         TimeAxisAnchor(
-                            label = match.value,
-                            xCenterPx = matchCenter(
-                                line, match.range.first, match.range.last + 1,
-                                dateMatches.size + clockMatches.size
-                            ).first,
+                            label = "${dateMatch.value} ${clockMatch.value}",
+                            xCenterPx = xCenter,
                             yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
-                            kind = if (match in dateMatches) TimeAxisLabelKind.DATE_TIME else TimeAxisLabelKind.CLOCK,
+                            kind = TimeAxisLabelKind.DATE_TIME,
                             sourceText = line.text,
-                            positionMethod = matchCenter(
-                                line, match.range.first, match.range.last + 1,
-                                dateMatches.size + clockMatches.size
-                            ).second
+                            positionMethod = method
                         )
                     }
+                }
                 dateMatches.isNotEmpty() -> dateMatches.map { match ->
+                    val (xCenter, method) = matchCenter(
+                        line, match.range.first, match.range.last + 1, dateMatches.size
+                    )
                     TimeAxisAnchor(
                         label = match.value,
-                        xCenterPx = matchCenter(
-                            line, match.range.first, match.range.last + 1, dateMatches.size
-                        ).first,
+                        xCenterPx = xCenter,
                         yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                         kind = TimeAxisLabelKind.DATE,
                         sourceText = line.text,
-                        positionMethod = matchCenter(
-                            line, match.range.first, match.range.last + 1, dateMatches.size
-                        ).second
+                        positionMethod = method
                     )
                 }
                 else -> clockMatches.map { match ->
+                    val (xCenter, method) = matchCenter(
+                        line, match.range.first, match.range.last + 1, clockMatches.size
+                    )
                     TimeAxisAnchor(
                         label = match.value,
-                        xCenterPx = matchCenter(
-                            line, match.range.first, match.range.last + 1, clockMatches.size
-                        ).first,
+                        xCenterPx = xCenter,
                         yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                         kind = TimeAxisLabelKind.CLOCK,
                         sourceText = line.text,
-                        positionMethod = matchCenter(
-                            line, match.range.first, match.range.last + 1, clockMatches.size
-                        ).second
+                        positionMethod = method
                     )
                 }
             }
         }.distinctBy { Triple(it.label, it.xCenterPx, it.kind) }
 
         val prices = priceAxisAnchors.map { it.label }.distinct()
-        val times = timeAxisAnchors.filter { it.kind != TimeAxisLabelKind.DATE }.map { it.label }
-            .filter { timeRegex.matches(it) }.distinct()
-        val dates = timeAxisAnchors.filter { it.kind != TimeAxisLabelKind.CLOCK }.map { it.label }
-            .filter { dateRegex.matches(it) }.distinct()
+        // Keep the original label lists unchanged for intake screening. Composite
+        // date-time anchors are additional geometry evidence for later calibration.
+        val times = timeAxisLines.flatMap { line ->
+            timeRegex.findAll(line.text).map { it.value }.toList()
+        }.distinct()
+        val dates = timeAxisLines.flatMap { line ->
+            dateRegex.findAll(line.text).map { it.value }.toList()
+        }.distinct()
         val hasEnoughTimeAxisLabels = if (timeframe == "D1") dates.size >= 2 else times.size >= 2
 
         val reasons = buildList {
