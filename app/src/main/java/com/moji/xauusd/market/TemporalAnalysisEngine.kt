@@ -91,15 +91,15 @@ data class TemporalAnalysisConfig(
             openingRangeDurationMillis = 30L * 60L * 1000L,
             sessions = listOf(
                 SessionWindowDefinition(
-                    "TOKYO", "Tokyo reference", ZoneId.of("Asia/Tokyo"),
+                    "TOKYO", "مرجع توکیو", ZoneId.of("Asia/Tokyo"),
                     LocalTime.of(9, 0), LocalTime.of(15, 0)
                 ),
                 SessionWindowDefinition(
-                    "LONDON", "London reference", ZoneId.of("Europe/London"),
+                    "LONDON", "مرجع لندن", ZoneId.of("Europe/London"),
                     LocalTime.of(8, 0), LocalTime.of(16, 30)
                 ),
                 SessionWindowDefinition(
-                    "NEW_YORK", "New York reference", ZoneId.of("America/New_York"),
+                    "NEW_YORK", "مرجع نیویورک", ZoneId.of("America/New_York"),
                     LocalTime.of(8, 0), LocalTime.of(17, 0)
                 )
             )
