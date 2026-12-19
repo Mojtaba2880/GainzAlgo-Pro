@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshMarketFeed() {
         if (marketRefreshing) return
+        referenceAnalysisText = null
         marketRefreshing = true
         render()
         marketClient.fetchSnapshot { snapshot ->
@@ -181,7 +182,7 @@ class MainActivity : ComponentActivity() {
         content.addView(Button(this).apply {
             text = "تحلیل زمینه‌ای داده مرجع (بدون سیگنال)"
             isAllCaps = false
-            isEnabled = snapshot?.verified == true
+            isEnabled = snapshot?.verified == true && !marketRefreshing
             setOnClickListener { analyzeReferenceData() }
         }, layoutParams(top = 6))
         referenceAnalysisText?.let {
