@@ -10,7 +10,7 @@ data class FeedMatchCalibration(
     val maximumTimestampDifferenceMillis: Long,
     val minimumOverlappingCandles: Int,
     val calibrationApproved: Boolean,
-    val minimumOverlapRatio: Double = 1.0
+    val minimumOverlapRatio: Double
 )
 
 object ChartFeedMatcher {
