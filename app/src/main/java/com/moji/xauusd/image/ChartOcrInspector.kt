@@ -18,13 +18,16 @@ internal data class OcrLine(
 
 enum class PriceAxisSide { LEFT, RIGHT }
 enum class TimeAxisLabelKind { CLOCK, DATE, DATE_TIME }
+enum class AxisAnchorPositionMethod { OCR_LINE_CENTER, TEXT_OFFSET_ESTIMATE }
 
 data class PriceAxisAnchor(
     val value: Double,
+    val label: String,
     val xCenterPx: Int,
     val yCenterPx: Int,
     val side: PriceAxisSide,
-    val sourceText: String
+    val sourceText: String,
+    val positionMethod: AxisAnchorPositionMethod
 )
 
 data class TimeAxisAnchor(
@@ -32,7 +35,8 @@ data class TimeAxisAnchor(
     val xCenterPx: Int,
     val yCenterPx: Int,
     val kind: TimeAxisLabelKind,
-    val sourceText: String
+    val sourceText: String,
+    val positionMethod: AxisAnchorPositionMethod
 )
 
 data class ChartTextAssessment(
@@ -156,30 +160,47 @@ object ChartOcrInspector {
             nearSideAxis && insidePriceScale
         }
         val timeAxisLines = chartLines.filter { it.top >= imageHeight * 0.82 }
-        fun estimatedMatchCenter(line: OcrLine, start: Int, endExclusive: Int): Int {
+        fun matchCenter(
+            line: OcrLine,
+            start: Int,
+            endExclusive: Int,
+            matchCount: Int
+        ): Pair<Int, AxisAnchorPositionMethod> {
+            if (matchCount <= 1) {
+                return (((line.left + line.right) / 2).coerceIn(0, imageWidth - 1)) to
+                    AxisAnchorPositionMethod.OCR_LINE_CENTER
+            }
+            // OCR supplies a box for the complete text line rather than each token.
+            // This is explicitly marked as an estimate; it is not an exact glyph coordinate.
             val textLength = line.text.length.coerceAtLeast(1)
             val fraction = ((start + endExclusive) / 2.0 / textLength).coerceIn(0.0, 1.0)
             return (line.left + (line.right - line.left) * fraction).toInt()
-                .coerceIn(0, imageWidth - 1)
+                .coerceIn(0, imageWidth - 1) to AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE
         }
 
         val priceAxisAnchors = priceLines.flatMap { line ->
-            priceRegex.findAll(line.text).mapNotNull { match ->
-                val value = match.value.replace(",", "").toDoubleOrNull()
-                    ?: return@mapNotNull null
+            val matches = priceRegex.findAll(line.text).toList()
+            matches.mapNotNull { match ->
+                val normalizedLabel = match.value.replace(",", "")
+                val value = normalizedLabel.toDoubleOrNull() ?: return@mapNotNull null
                 val side = when {
                     line.left <= imageWidth * 0.10 -> PriceAxisSide.LEFT
                     line.right >= imageWidth * 0.90 -> PriceAxisSide.RIGHT
                     else -> return@mapNotNull null
                 }
+                val (xCenter, positionMethod) = matchCenter(
+                    line, match.range.first, match.range.last + 1, matches.size
+                )
                 PriceAxisAnchor(
                     value = value,
-                    xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                    label = normalizedLabel,
+                    xCenterPx = xCenter,
                     yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                     side = side,
-                    sourceText = line.text
+                    sourceText = line.text,
+                    positionMethod = positionMethod
                 )
-            }.toList()
+            }
         }.distinctBy { Triple(it.value, it.yCenterPx, it.side) }
 
         val timeAxisAnchors = timeAxisLines.flatMap { line ->
@@ -190,34 +211,51 @@ object ChartOcrInspector {
                     (dateMatches + clockMatches).map { match ->
                         TimeAxisAnchor(
                             label = match.value,
-                            xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                            xCenterPx = matchCenter(
+                                line, match.range.first, match.range.last + 1,
+                                dateMatches.size + clockMatches.size
+                            ).first,
                             yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                             kind = if (match in dateMatches) TimeAxisLabelKind.DATE_TIME else TimeAxisLabelKind.CLOCK,
-                            sourceText = line.text
+                            sourceText = line.text,
+                            positionMethod = matchCenter(
+                                line, match.range.first, match.range.last + 1,
+                                dateMatches.size + clockMatches.size
+                            ).second
                         )
                     }
                 dateMatches.isNotEmpty() -> dateMatches.map { match ->
                     TimeAxisAnchor(
                         label = match.value,
-                        xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                        xCenterPx = matchCenter(
+                            line, match.range.first, match.range.last + 1, dateMatches.size
+                        ).first,
                         yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                         kind = TimeAxisLabelKind.DATE,
-                        sourceText = line.text
+                        sourceText = line.text,
+                        positionMethod = matchCenter(
+                            line, match.range.first, match.range.last + 1, dateMatches.size
+                        ).second
                     )
                 }
                 else -> clockMatches.map { match ->
                     TimeAxisAnchor(
                         label = match.value,
-                        xCenterPx = estimatedMatchCenter(line, match.range.first, match.range.last + 1),
+                        xCenterPx = matchCenter(
+                            line, match.range.first, match.range.last + 1, clockMatches.size
+                        ).first,
                         yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                         kind = TimeAxisLabelKind.CLOCK,
-                        sourceText = line.text
+                        sourceText = line.text,
+                        positionMethod = matchCenter(
+                            line, match.range.first, match.range.last + 1, clockMatches.size
+                        ).second
                     )
                 }
             }
         }.distinctBy { Triple(it.label, it.xCenterPx, it.kind) }
 
-        val prices = priceAxisAnchors.map { it.value.toString() }.distinct()
+        val prices = priceAxisAnchors.map { it.label }.distinct()
         val times = timeAxisAnchors.filter { it.kind != TimeAxisLabelKind.DATE }.map { it.label }
             .filter { timeRegex.matches(it) }.distinct()
         val dates = timeAxisAnchors.filter { it.kind != TimeAxisLabelKind.CLOCK }.map { it.label }
