@@ -274,17 +274,20 @@ class FibonacciResearchTests(unittest.TestCase):
         ]
 
         trades = backtest(bid, ask, setups, segment_break_before_indices={5})
-        self.assertEqual(1, len(trades))
+        self.assertEqual(2, len(trades))
         self.assertEqual("OPEN_AT_UNCLASSIFIED_GAP", trades[0].outcome)
         self.assertEqual(4, trades[0].exit_index)
         self.assertTrue(math.isnan(trades[0].exit_price))
         self.assertTrue(math.isnan(trades[0].gross_r_after_spread))
+        self.assertEqual("BLOCKED_PORTFOLIO_STATE_UNKNOWN", trades[1].outcome)
 
         from fibonacci_xauusd_research import metrics
         summary = metrics(trades)
         self.assertEqual(0, summary["closed_trades"])
         self.assertEqual(1, summary["open_at_unclassified_gap_right_censored"])
         self.assertEqual(1, summary["right_censored_total"])
+        self.assertEqual(1, summary["blocked_after_unknown_portfolio_state"])
+        self.assertEqual(1, summary["invalid_or_blocked"])
 
     def test_daily_trade_limit_is_three_per_utc_day(self):
         bid = [
