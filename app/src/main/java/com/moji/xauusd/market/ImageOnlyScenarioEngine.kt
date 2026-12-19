@@ -1,14 +1,34 @@
 package com.moji.xauusd.market
 
+data class ScreenshotPixelBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    fun hasArea(): Boolean = left <= right && top <= bottom
+
+    fun isInside(other: ScreenshotPixelBounds): Boolean =
+        hasArea() && other.hasArea() &&
+            left >= other.left && top >= other.top &&
+            right <= other.right && bottom <= other.bottom
+}
+
 /**
  * OHLC series extracted only from one user-supplied chart screenshot.
+ * Every visible candle must map one-to-one to a unique in-plot pixel box.
  * No external feed bars may be appended, substituted, or used to repair this series.
  */
 data class ScreenshotTimeframeData(
     val timeframe: String,
     val sourceImageSha256: String,
+    val imageWidthPx: Int,
+    val imageHeightPx: Int,
+    val plotBounds: ScreenshotPixelBounds,
+    val candlePixelBounds: List<ScreenshotPixelBounds>,
     val visibleCandleCount: Int,
     val candles: List<Candle>,
+    val lastVisibleCandleClosed: Boolean,
     val extractionVerified: Boolean,
     val priceAxisCalibrationVerified: Boolean,
     val timeAxisCalibrationVerified: Boolean
@@ -64,12 +84,30 @@ object ImageOnlyScenarioEngine {
             if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) {
                 errors += "شناسهٔ تصویر $key معتبر نیست."
             }
+            if (data.imageWidthPx <= 0 || data.imageHeightPx <= 0 ||
+                data.plotBounds.left < 0 || data.plotBounds.top < 0 ||
+                data.plotBounds.right >= data.imageWidthPx ||
+                data.plotBounds.bottom >= data.imageHeightPx ||
+                data.plotBounds.left >= data.plotBounds.right ||
+                data.plotBounds.top >= data.plotBounds.bottom
+            ) errors += "محدودهٔ نمودار تصویر $key معتبر نیست."
             if (!data.extractionVerified) errors += "استخراج کندل‌های تصویر $key تأیید نشده است."
             if (!data.priceAxisCalibrationVerified) errors += "کالیبراسیون محور قیمت تصویر $key تأیید نشده است."
             if (!data.timeAxisCalibrationVerified) errors += "کالیبراسیون محور زمان تصویر $key تأیید نشده است."
-            if (data.visibleCandleCount <= 0 || data.visibleCandleCount != data.candles.size) {
-                errors += "تعداد OHLC تایم‌فریم $key با تعداد کندل‌های واقعاً دیده‌شده در تصویر برابر نیست."
+            if (data.visibleCandleCount <= 0 ||
+                data.visibleCandleCount != data.candles.size ||
+                data.visibleCandleCount != data.candlePixelBounds.size
+            ) {
+                errors += "تعداد جعبه‌های پیکسلی کندل‌ها و OHLC تایم‌فریم $key دقیقاً برابر نیست."
             }
+            if (!data.lastVisibleCandleClosed) {
+                errors += "آخرین کندل قابل‌مشاهدهٔ تصویر $key هنوز بسته نشده؛ ورود بر اساس کندل ناتمام ممنوع است."
+            }
+            if (data.candlePixelBounds.any { !it.isInside(data.plotBounds) } ||
+                !data.candlePixelBounds.zipWithNext().all { (left, right) ->
+                    left.left < right.left && left.right < right.left
+                }
+            ) errors += "جعبه‌های کندل تصویر $key خارج از نمودار، هم‌پوشان یا نامرتب‌اند."
             if (data.candles.size < 10) errors += "حداقل ۱۰ کندل قابل‌مشاهده برای ساختار $key لازم است."
             data.candles.forEachIndexed { index, candle ->
                 if (!candle.isValid()) errors += "OHLC کندل $index در تصویر $key معتبر نیست."
