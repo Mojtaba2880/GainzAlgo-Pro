@@ -47,6 +47,26 @@
 | Risk/Reward | SL، TP، R multiple، spread/slippage buffer | فیلتر امکان‌پذیری است، نه پیش‌بینی احتمال. |
 | News/Fundamental | رویدادهای USD و XAU با زمان انتشار | فقط دادهٔ زمان‌دار و منبع‌دار؛ فیلتر news-window با قواعد مستند. |
 
+| Temporal / Time Analysis | session windows، opening range، توزیع ساعت روز و روز هفته، cadence/gap audit و زمان‌بندی رویدادها | timestamp convention باید صریح باشد؛ منطقهٔ زمانی IANA و DST رعایت شود؛ آمار زمانی توصیفی است و بدون دادهٔ چندساله و OOS مستقل سیگنال چرخه‌ای صادر نمی‌شود. |
+| Classical Chart Geometry | trendline/channel، range، breakout/retest، triangle، flag، wedge و head-and-shoulders | هر الگو باید نقاط مرجع، تلورانس، زمان تأیید و invalidation داشته باشد؛ بدون کالیبراسیون پیکسل/قیمت unavailable است. |
+| Harmonic / Elliott / Cycle | AB=CD، Gartley/Bat/Butterfly/Crab، Elliott alternate counts و Fibonacci time zones | ratio و pivotهای causal، چندشمارش جایگزین و invalidation لازم است؛ تا اعتبارسنجی مستقل فقط candidate پژوهشی. |
+| Order Flow / Market Microstructure | aggressor delta، CVD، bid/ask imbalance، footprint، depth و absorption | به tick-by-tick trades، aggressor side و order-book معتبر نیاز دارد؛ نبود داده یعنی unavailable، نه تخمین از OHLC. |
+| Intermarket / Positioning | DXY، بازده اسمی و واقعی اوراق آمریکا، XAGUSD، COT، futures open interest، ETF flows و options skew | دادهٔ هم‌زمان، provenance، انتشار/تأخیر و history revisions باید ثبت شوند؛ همبستگی علت نیست و positioning هفتگی دادهٔ زنده نیست. |
+| Quantitative / Statistical | distribution، autocorrelation، volatility clustering/regimes، tail risk، walk-forward، bootstrap و calibration | نیازمند کنترل leakage، power study، نمونهٔ مستقل و OOS است؛ احتمال موفقیت بدون calibration منتشر نمی‌شود. |
+| Sentiment / Macro Fundamentals | سیاست بانک مرکزی، تورم، اشتغال، رشد، ژئوپلیتیک، surveys و retail positioning | منبع معتبر، زمان انتشار، revision، methodology و coverage لازم است؛ sentiment غیرقابل‌سنجش رأی مستقل نیست. |
+| Portfolio / Execution Risk | exposure هم‌زمان، همبستگی پوزیشن‌ها، spread، slippage، commission، swap، contract/tick size و stress scenarios | مشخصات واقعی حساب و بروکر ضروری است؛ تا وقتی فیلدی نامعلوم است، position sizing و ادعای هزینهٔ اجرا غیرفعال می‌ماند. |
+
+
+## تحلیل زمانی — قرارداد اجرایی و حدود اعتبار
+
+- منبع فعلی فید مرجع، timestamp را از openTime می‌خواند؛ بنابراین برای همین adapter قرارداد BAR_OPEN_TIME و interval تایم‌فریم باید صریح وارد موتور شود. سایر providers تا زمان مستندسازی semantics زمان، مجاز به استفاده از این تنظیم پیش‌فرض نیستند.
+- منطقهٔ زمانی هر جلسه با IANA ZoneId تعریف می‌شود تا جابه‌جایی ساعت تابستانی/زمستانی از قواعد timezone پیروی کند؛ offset ثابت UTC برای London یا New York ممنوع است.
+- پروفایل مرجع Tokyo (09:00–15:00)، London (08:00–16:30) و New York (08:00–17:00) فقط پنجره‌های قابل تنظیم FX/CFD هستند؛ تقویم رسمی بازار، holiday calendar یا ساعات اختصاصی بروکر محسوب نمی‌شوند.
+- cadence audit تعداد فاصله‌های دقیق، gapهای چندبرابری interval، تخمین تعداد کندل‌های مفقود و فاصله‌های نامنظم را جداگانه گزارش می‌کند. هیچ کندل، بازده، pivot یا تأیید زمانی از روی gap بازسازی نمی‌شود.
+- opening range پیش‌فرض ماژول ۳۰ دقیقهٔ ابتدایی جلسه است؛ در M5 باید هر شش کندل مورد انتظار حاضر باشند. هر نقص در پوشش، خروجی high/low را null و وضعیت را incomplete می‌کند.
+- bucketهای ساعت روز و روز هفته فقط میانگین/میانهٔ دامنهٔ درصدی، بازده همان کندل و نسبت کندل‌های صعودی را گزارش می‌کنند. کف نمونهٔ پیش‌فرض ۳۰ کندل در دست‌کم ۱۰ تاریخ مستقل است. عبور از این کف فقط descriptive sufficiency است و به معنای edge معاملاتی، احتمال یا پیش‌بینی نیست.
+- تحلیل ماهانه، فصلی، holiday, month-end، time-cycle و seasonality بلندمدت هنوز به history چندسالهٔ هم‌تراز و آزمون خارج از نمونه نیاز دارد. Gann/Elliott/Fibonacci time projections تا آن زمان نمی‌توانند gate را باز کنند.
+
 ## تعریف عملیاتی که باید قبل از استفاده قفل شود
 - Swing: پیوت با تعداد کندل سمت چپ/راست مشخص؛ تا بسته‌شدن کندل‌های سمت راست تأییدشده محسوب نمی‌شود.
 - BOS: بسته‌شدن کندل فراتر از swing تأییدشده، با buffer تعریف‌شده و متناسب با نوسان.
