@@ -6,6 +6,10 @@ on:
     paths:
       - "scripts/**"
       - ".github/workflows/historical-xauusd-research.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - ".github/workflows/historical-xauusd-research.yml"
   workflow_dispatch:
 
 permissions:
@@ -41,13 +45,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .dukascopy-cache
-          key: dukascopy-xauusd-m5-2022-2025-v1
+          key: dukascopy-xauusd-m5-2022-2026-ytd-v2
+          restore-keys: |
+            dukascopy-xauusd-m5-2022-2025-v1
 
       - name: Download XAUUSD M5 bid history
         timeout-minutes: 30
         run: >-
           npx --yes dukascopy-node@1.52.0
-          -i xauusd -from 2022-01-01 -to 2026-01-01
+          -i xauusd -from 2022-01-01 -to 2026-12-20
           -t m5 -p bid -f csv -v -dir data -fn xauusd-m5-bid
           --cache --retries 3 --batch-size 10 --batch-pause 1000
 
@@ -55,7 +61,7 @@ jobs:
         timeout-minutes: 30
         run: >-
           npx --yes dukascopy-node@1.52.0
-          -i xauusd -from 2022-01-01 -to 2026-01-01
+          -i xauusd -from 2022-01-01 -to 2026-12-20
           -t m5 -p ask -f csv -v -dir data -fn xauusd-m5-ask
           --cache --retries 3 --batch-size 10 --batch-pause 1000
 
@@ -66,6 +72,7 @@ jobs:
           --ask data/xauusd-m5-ask.csv
           --output reports
           --tick-size 0.001
+          --end-date 2026-12-20
 
       - name: Upload source data and research report
         if: always()

@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
+from zoneinfo import ZoneInfo
 
 
 INTERVAL_MS = 300_000
@@ -80,6 +81,7 @@ class Trade:
     outcome: str
     gross_r_after_spread: float
     obstacle_blocked: bool = False
+    segment_id: int = 0
 
 
 def sha256_file(path: Path) -> str:
@@ -135,15 +137,67 @@ def validate_bid_ask_alignment(bid: list[Bar], ask: list[Bar]) -> None:
         raise ValueError("M5 timestamps are not strictly increasing")
 
 
-def _pivots(bars: list[Bar]) -> tuple[list[Pivot], list[Pivot]]:
+def exclude_crossed_bid_ask_bars(
+    bid: list[Bar], ask: list[Bar]
+) -> tuple[list[Bar], list[Bar], list[dict]]:
+    """Exclude whole timestamps where any Ask OHLC field is below Bid.
+
+    A negative side spread is not an executable quote. No OHLC value is repaired
+    or interpolated; the exact excluded fields and source timestamp are returned
+    for the audit report. Matching timestamp coverage is still required.
+    """
+    if len(bid) != len(ask):
+        raise ValueError("Bid and ask coverage differs before crossed-bar audit")
+    kept_bid: list[Bar] = []
+    kept_ask: list[Bar] = []
+    excluded: list[dict] = []
+    fields = ("open", "high", "low", "close")
+    for bid_bar, ask_bar in zip(bid, ask):
+        if bid_bar.timestamp != ask_bar.timestamp:
+            raise ValueError("Bid and ask timestamps do not match before crossed-bar audit")
+        inverted = {
+            field: {
+                "bid": getattr(bid_bar, field),
+                "ask": getattr(ask_bar, field),
+                "ask_minus_bid": getattr(ask_bar, field) - getattr(bid_bar, field),
+            }
+            for field in fields
+            if getattr(ask_bar, field) < getattr(bid_bar, field)
+        }
+        if inverted:
+            excluded.append({
+                "timestamp_ms": bid_bar.timestamp,
+                "timestamp_utc": datetime.fromtimestamp(
+                    bid_bar.timestamp / 1000, tz=timezone.utc
+                ).isoformat(),
+                "inverted_fields": inverted,
+            })
+            continue
+        kept_bid.append(bid_bar)
+        kept_ask.append(ask_bar)
+    if not kept_bid:
+        raise ValueError("All bid/ask bars were excluded as crossed or invalid")
+    return kept_bid, kept_ask, excluded
+
+
+def _pivots(
+    bars: list[Bar],
+    segment_ids: list[int] | None = None,
+) -> tuple[list[Pivot], list[Pivot]]:
+    if segment_ids is not None and len(segment_ids) != len(bars):
+        raise ValueError("Segment identifiers must have one entry per candle")
     highs: list[Pivot] = []
     lows: list[Pivot] = []
     right = LEFT_RIGHT_BARS
     left = LEFT_RIGHT_BARS
     for confirmation_index in range(left + right, len(bars)):
         pivot_index = confirmation_index - right
+        window_start = pivot_index - left
+        if segment_ids is not None and segment_ids[window_start] != segment_ids[confirmation_index]:
+            # Never confirm a five-left/five-right swing across an unclassified data gap.
+            continue
         pivot = bars[pivot_index]
-        before = bars[pivot_index - left:pivot_index]
+        before = bars[window_start:pivot_index]
         after = bars[pivot_index + 1:confirmation_index + 1]
         if all(pivot.high > item.high for item in before) and all(pivot.high > item.high for item in after):
             highs.append(Pivot(pivot_index, confirmation_index, pivot.high))
@@ -190,8 +244,12 @@ def _active_obstacle_levels(
     return tuple(active)
 
 
-def generate_setups(bars: list[Bar], tick_size: float,
-                    retracements: Iterable[float] = DEFAULT_RETRACEMENTS) -> list[Setup]:
+def generate_setups(
+    bars: list[Bar],
+    tick_size: float,
+    retracements: Iterable[float] = DEFAULT_RETRACEMENTS,
+    segment_break_before_indices: Iterable[int] = (),
+) -> list[Setup]:
     if not math.isfinite(tick_size) or tick_size <= 0:
         raise ValueError("A positive, explicitly documented tick size is required")
     levels = tuple(sorted(set(float(x) for x in retracements)))
@@ -202,7 +260,17 @@ def generate_setups(bars: list[Bar], tick_size: float,
     ):
         raise ValueError("Input candles are invalid or not chronological")
 
-    highs, lows = _pivots(bars)
+    break_indexes = set(segment_break_before_indices)
+    if any(not isinstance(index, int) or index <= 0 or index >= len(bars) for index in break_indexes):
+        raise ValueError("Segment break indexes must be valid candle indexes after the first bar")
+    segment_ids: list[int] = []
+    segment_id = 0
+    for index in range(len(bars)):
+        if index in break_indexes:
+            segment_id += 1
+        segment_ids.append(segment_id)
+
+    highs, lows = _pivots(bars, segment_ids)
     pending: dict[str, tuple[Setup, float]] = {}
     consumed: set[str] = set()
     setups: list[Setup] = []
@@ -219,6 +287,9 @@ def generate_setups(bars: list[Bar], tick_size: float,
     active_lows: dict[tuple[int, int], Pivot] = {}
 
     for index, candle in enumerate(bars):
+        if index in break_indexes:
+            # A setup or pending next-bar confirmation cannot cross unknown missing bars.
+            pending.clear()
         # A close through a confirmed opposing pivot invalidates that level.
         # Heaps make expiry incremental instead of rescanning every prior candle.
         while active_high_heap and candle.close > active_high_heap[0][0]:
@@ -250,20 +321,30 @@ def generate_setups(bars: list[Bar], tick_size: float,
         latest_low = known_lows[-1] if known_lows else None
         if latest_high:
             prior_low = _last_swing_before(known_lows, known_low_sources, latest_high.source_index)
-            if prior_low and latest_high.price > prior_low.price:
+            if (
+                prior_low
+                and segment_ids[prior_low.source_index] == segment_ids[latest_high.source_index] == segment_ids[index]
+                and latest_high.price > prior_low.price
+            ):
                 key = f"BULLISH:{prior_low.source_index}:{latest_high.source_index}"
                 if key not in leg_cache:
                     leg_cache[key] = ("BULLISH", prior_low, latest_high)
                 legs.append(leg_cache[key])
         if latest_low:
             prior_high = _last_swing_before(known_highs, known_high_sources, latest_low.source_index)
-            if prior_high and prior_high.price > latest_low.price:
+            if (
+                prior_high
+                and segment_ids[prior_high.source_index] == segment_ids[latest_low.source_index] == segment_ids[index]
+                and prior_high.price > latest_low.price
+            ):
                 key = f"BEARISH:{prior_high.source_index}:{latest_low.source_index}"
                 if key not in leg_cache:
                     leg_cache[key] = ("BEARISH", prior_high, latest_low)
                 legs.append(leg_cache[key])
 
         for direction, start, end in legs:
+            if segment_ids[start.source_index] != segment_ids[end.source_index] or segment_ids[end.source_index] != segment_ids[index]:
+                continue
             key = f"{direction}:{start.source_index}:{end.source_index}"
             confirmed_at = end.confirmed_index
             if (
@@ -351,15 +432,38 @@ def generate_setups(bars: list[Bar], tick_size: float,
     return [items[0] for items in by_signal.values() if len(items) == 1]
 
 
-def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]:
+def backtest(
+    bid: list[Bar],
+    ask: list[Bar],
+    setups: list[Setup],
+    segment_break_before_indices: Iterable[int] = (),
+) -> list[Trade]:
     if len(bid) != len(ask) or any(b.timestamp != a.timestamp for b, a in zip(bid, ask)):
         raise ValueError("Bid/ask bars must be exactly aligned for execution simulation")
+    gap_breaks = set(segment_break_before_indices)
+    if any(not isinstance(index, int) or index <= 0 or index >= len(bid) for index in gap_breaks):
+        raise ValueError("Execution gap indexes must be valid candle indexes after the first bar")
     trades: list[Trade] = []
     available_from = 1
     daily_counts: dict[str, int] = {}
+    segment_ids: list[int] = []
+    current_segment = 0
+    for index in range(len(bid)):
+        if index in gap_breaks:
+            current_segment += 1
+        segment_ids.append(current_segment)
     for setup in sorted(setups, key=lambda x: x.signal_index):
         entry_index = setup.signal_index + 1
-        if entry_index < available_from or entry_index >= len(bid):
+        if entry_index < available_from:
+            continue
+        if entry_index >= len(bid):
+            continue
+        if entry_index in gap_breaks:
+            trades.append(Trade(
+                setup.signal_index, entry_index, entry_index, setup.direction,
+                0.0, setup.stop_price, 0.0, math.nan,
+                "INVALID_ENTRY_AT_UNCLASSIFIED_GAP", 0.0
+            ))
             continue
         day = utc_date(bid[entry_index].timestamp)
         if daily_counts.get(day, 0) >= MAX_TRADES_PER_UTC_DAY:
@@ -394,6 +498,13 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
         exit_price = bid[last_index].close if long else ask[last_index].close
         outcome = "OPEN_AT_DATA_END"
         for i in range(entry_index, last_index + 1):
+            if i in gap_breaks:
+                # The outcome may have changed during the unobserved interval.
+                # Censor the open position; never infer a fill from the first bar after the gap.
+                exit_index = i - 1
+                exit_price = math.nan
+                outcome = "OPEN_AT_UNCLASSIFIED_GAP"
+                break
             stop_hit = bid[i].low <= setup.stop_price if long else ask[i].high >= setup.stop_price
             target_hit = bid[i].high >= target if long else ask[i].low <= target
             if stop_hit:
@@ -406,34 +517,64 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
                 exit_price = target
                 outcome = "WIN"
                 break
+        if outcome in {"OPEN_AT_DATA_END", "OPEN_AT_UNCLASSIFIED_GAP"}:
+            trades.append(Trade(
+                setup.signal_index, entry_index, exit_index, setup.direction,
+                entry, setup.stop_price, target, math.nan, outcome, math.nan
+            ))
+            daily_counts[day] = daily_counts.get(day, 0) + 1
+            if outcome == "OPEN_AT_UNCLASSIFIED_GAP":
+                # Close this simulation episode at the data gap. Do not infer the
+                # missing exit. A later contiguous segment is evaluated as a new,
+                # independent episode with no position carried across the gap.
+                available_from = exit_index + 1
+            else:
+                available_from = len(bid)
+            continue
+
         gross = (exit_price - entry) if long else (entry - exit_price)
         gross_r = gross / stop_distance
         trades.append(Trade(setup.signal_index, entry_index, exit_index, setup.direction,
                             entry, setup.stop_price, target, exit_price, outcome, gross_r))
         daily_counts[day] = daily_counts.get(day, 0) + 1
         available_from = exit_index + 1
+    # Each non-contiguous segment is an independent simulation episode. A censored
+    # position is never carried across the unknown interval; no continuous account
+    # equity curve is claimed between segments.
+    for trade in trades:
+        segment_index = min(max(trade.entry_index, 0), len(segment_ids) - 1)
+        trade.segment_id = segment_ids[segment_index]
     return trades
 
 
 def metrics(trades: list[Trade]) -> dict:
     valid = [x for x in trades if x.outcome in {"WIN", "LOSS"}]
-    censored = [x for x in trades if x.outcome == "OPEN_AT_DATA_END"]
+    censored_at_data_end = [x for x in trades if x.outcome == "OPEN_AT_DATA_END"]
+    censored_at_gap = [x for x in trades if x.outcome == "OPEN_AT_UNCLASSIFIED_GAP"]
     wins = [x for x in valid if x.gross_r_after_spread > 0]
     losses = [x for x in valid if x.gross_r_after_spread < 0]
     gross_profit = sum(x.gross_r_after_spread for x in wins)
     gross_loss = -sum(x.gross_r_after_spread for x in losses)
-    equity = peak = max_dd = 0.0
-    streak = max_streak = 0
-    for trade in valid:
-        equity += trade.gross_r_after_spread
-        peak = max(peak, equity)
-        max_dd = max(max_dd, peak - equity)
-        streak = streak + 1 if trade.gross_r_after_spread < 0 else 0
-        max_streak = max(max_streak, streak)
+    max_dd = 0.0
+    max_streak = 0
+    for segment_id in sorted({trade.segment_id for trade in valid}):
+        segment_trades = [trade for trade in valid if trade.segment_id == segment_id]
+        equity = peak = 0.0
+        streak = 0
+        for trade in segment_trades:
+            equity += trade.gross_r_after_spread
+            peak = max(peak, equity)
+            max_dd = max(max_dd, peak - equity)
+            streak = streak + 1 if trade.gross_r_after_spread < 0 else 0
+            max_streak = max(max_streak, streak)
     return {
         "closed_trades": len(valid),
-        "open_at_data_end_right_censored": len(censored),
-        "invalid_or_blocked": len(trades) - len(valid) - len(censored),
+        "independent_segments_with_closed_trades": len({trade.segment_id for trade in valid}),
+        "drawdown_and_loss_streak_reset_at_unclassified_gaps": True,
+        "open_at_data_end_right_censored": len(censored_at_data_end),
+        "open_at_unclassified_gap_right_censored": len(censored_at_gap),
+        "right_censored_total": len(censored_at_data_end) + len(censored_at_gap),
+        "invalid_or_blocked": len(trades) - len(valid) - len(censored_at_data_end) - len(censored_at_gap),
         "wins": len(wins),
         "losses": len(losses),
         "win_rate_descriptive_only": len(wins) / len(valid) if valid else None,
@@ -450,6 +591,70 @@ def utc_date(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc).date().isoformat()
 
 
+def classify_market_gap(previous_open_ms: int, next_open_ms: int) -> str:
+    """Classify only the well-defined FX/metal daily maintenance and weekend closures.
+
+    Dukascopy M5 bars use UTC timestamps. The regular maintenance break is treated
+    in America/New_York local market time to remain DST-aware. Other gaps are
+    deliberately left unclassified rather than guessed to be holidays or outages.
+    """
+    new_york = ZoneInfo("America/New_York")
+    previous_close = datetime.fromtimestamp(
+        (previous_open_ms + INTERVAL_MS) / 1000, tz=timezone.utc
+    ).astimezone(new_york)
+    next_open = datetime.fromtimestamp(
+        next_open_ms / 1000, tz=timezone.utc
+    ).astimezone(new_york)
+    market_close = datetime.min.time().replace(hour=17, minute=0)
+    market_reopen = datetime.min.time().replace(hour=18, minute=0)
+
+    if (
+        previous_close.date() == next_open.date()
+        and previous_close.weekday() < 5
+        and previous_close.time() == market_close
+        and next_open.time() == market_reopen
+    ):
+        return "SCHEDULED_DAILY_MAINTENANCE"
+    if (
+        previous_close.weekday() == 4
+        and previous_close.time() == market_close
+        and next_open.weekday() == 6
+        and next_open.time() == market_reopen
+    ):
+        return "SCHEDULED_WEEKEND_CLOSURE"
+    return "UNCLASSIFIED_GAP"
+
+
+def audit_data_gaps(bars: list[Bar]) -> tuple[list[dict], set[int]]:
+    """Return all non-contiguous intervals and segment boundaries for unknown gaps.
+
+    Scheduled daily and weekend market closures are retained as valid trading
+    session transitions. Every other gap starts a new independent strategy segment,
+    so pivots, impulses, touches and next-bar confirmations cannot bridge missing
+    or unexplained bars.
+    """
+    gaps: list[dict] = []
+    segment_break_before_indices: set[int] = set()
+    for next_index, (previous, current) in enumerate(zip(bars, bars[1:]), start=1):
+        difference = current.timestamp - previous.timestamp
+        if difference <= INTERVAL_MS:
+            continue
+        classification = classify_market_gap(previous.timestamp, current.timestamp)
+        if classification == "UNCLASSIFIED_GAP":
+            segment_break_before_indices.add(next_index)
+        gaps.append({
+            "from_utc": datetime.fromtimestamp(
+                previous.timestamp / 1000, tz=timezone.utc
+            ).isoformat(),
+            "to_utc": datetime.fromtimestamp(
+                current.timestamp / 1000, tz=timezone.utc
+            ).isoformat(),
+            "minutes": difference / 60_000,
+            "classification": classification,
+        })
+    return gaps, segment_break_before_indices
+
+
 def run_period(bid: list[Bar], all_trades: list[Trade], start: str, end: str) -> dict:
     start_ms = int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(datetime.fromisoformat(end).replace(tzinfo=timezone.utc).timestamp() * 1000)
@@ -461,7 +666,8 @@ def run_period(bid: list[Bar], all_trades: list[Trade], start: str, end: str) ->
     # counted as a completed observation in this period.
     completed_in_period = [
         trade for trade in entered_in_period
-        if bid[trade.exit_index].timestamp < end_ms and trade.outcome != "OPEN_AT_DATA_END"
+        if bid[trade.exit_index].timestamp < end_ms and
+        trade.outcome not in {"OPEN_AT_DATA_END", "OPEN_AT_UNCLASSIFIED_GAP"}
     ]
     return {
         "period_utc": {"start_inclusive": start, "end_exclusive": end},
@@ -478,7 +684,19 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tick-size", type=float, required=True,
                         help="Reference feed minimum price increment; not the user's broker specification")
+    parser.add_argument(
+        "--end-date",
+        default="2026-12-20",
+        help="Exclusive UTC end date (YYYY-MM-DD) for the historical sample",
+    )
     args = parser.parse_args()
+    try:
+        end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+    except ValueError as error:
+        parser.error(f"--end-date must be a valid YYYY-MM-DD date: {error}")
+    if end_date <= datetime(2022, 1, 1).date():
+        parser.error("--end-date must be after the fixed 2022-01-01 UTC start date")
+    end_date_text = end_date.isoformat()
     args.output.mkdir(parents=True, exist_ok=True)
 
     bid_map = read_bars(args.bid)
@@ -489,30 +707,40 @@ def main() -> None:
             f"Bid/ask timestamp coverage mismatch: bid_only={len(bid_timestamps-ask_timestamps)}, "
             f"ask_only={len(ask_timestamps-bid_timestamps)}"
         )
-    timestamps = sorted(bid_timestamps)
-    bid = [bid_map[x] for x in timestamps]
-    ask = [ask_map[x] for x in timestamps]
+    source_timestamps = sorted(bid_timestamps)
+    source_bid = [bid_map[x] for x in source_timestamps]
+    source_ask = [ask_map[x] for x in source_timestamps]
+    source_bar_count = len(source_bid)
+    bid, ask, crossed_bid_ask_exclusions = exclude_crossed_bid_ask_bars(source_bid, source_ask)
     validate_bid_ask_alignment(bid, ask)
+    timestamps = [bar.timestamp for bar in bid]
     requested_start = int(datetime(2022, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
-    requested_end = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    requested_end = int(datetime(
+        end_date.year, end_date.month, end_date.day, tzinfo=timezone.utc
+    ).timestamp() * 1000)
     if timestamps[0] < requested_start or timestamps[-1] >= requested_end:
         raise ValueError("Historical rows fall outside the requested UTC coverage window")
     if timestamps[0] > requested_start + 5 * 24 * 60 * 60 * 1000:
         raise ValueError("Historical feed starts too late; the requested 2022 coverage is incomplete")
     if timestamps[-1] < requested_end - 10 * 24 * 60 * 60 * 1000:
-        raise ValueError("Historical feed ends too early; the requested 2025 coverage is incomplete")
+        raise ValueError(
+            f"Historical feed ends too early; the requested coverage through {end_date_text} is incomplete"
+        )
     if len(bid) < 10_000:
-        raise ValueError(f"Insufficient historical M5 coverage: {len(bid)} bars")
-    # Dukascopy's bid chart is the signal reference; executable ask/bid sides are used at entry/exit.
-    setups = generate_setups(bid, args.tick_size)
-    trades = backtest(bid, ask, setups)
+        raise ValueError(f"Insufficient historical M5 coverage after quote audit: {len(bid)} bars")
+    # Only explicit scheduled daily/weekend closures remain in one sequence.
+    # Every unknown gap starts a fresh segment; no pivot or next-bar confirmation
+    # can use bars from both sides of an unexplained hole.
+    gaps, segment_break_before_indices = audit_data_gaps(bid)
+    setups = generate_setups(
+        bid, args.tick_size,
+        segment_break_before_indices=segment_break_before_indices
+    )
+    trades = backtest(
+        bid, ask, setups,
+        segment_break_before_indices=segment_break_before_indices
+    )
     spreads = [a.close - b.close for b, a in zip(bid, ask)]
-    gaps = [
-        {"from_utc": datetime.fromtimestamp(b.timestamp/1000, tz=timezone.utc).isoformat(),
-         "to_utc": datetime.fromtimestamp(a.timestamp/1000, tz=timezone.utc).isoformat(),
-         "minutes": (a.timestamp-b.timestamp)/60_000}
-        for b, a in zip(bid, bid[1:]) if a.timestamp-b.timestamp > INTERVAL_MS
-    ]
 
     report = {
         "dataset": {
@@ -520,14 +748,25 @@ def main() -> None:
             "provider": "Dukascopy historical feed via dukascopy-node@1.52.0",
             "price_sides": ["bid", "ask"],
             "timeframe": "M5",
-            "requested_coverage_utc": {"start_inclusive": "2022-01-01", "end_exclusive": "2026-01-01"},
+            "requested_coverage_utc": {"start_inclusive": "2022-01-01", "end_exclusive": end_date_text},
             "timezone": "UTC",
             "first_bar_utc": datetime.fromtimestamp(timestamps[0]/1000, tz=timezone.utc).isoformat(),
             "last_bar_utc": datetime.fromtimestamp(timestamps[-1]/1000, tz=timezone.utc).isoformat(),
             "signal_price_side": "bid",
             "bar_count_bid": len(bid),
             "bar_count_ask": len(ask),
-            "missing_or_session_gap_count": len(gaps),
+            "source_bar_count_before_crossed_quote_exclusion": source_bar_count,
+            "crossed_bid_ask_bars_excluded": len(crossed_bid_ask_exclusions),
+            "scheduled_daily_maintenance_gap_count": sum(
+                gap["classification"] == "SCHEDULED_DAILY_MAINTENANCE" for gap in gaps
+            ),
+            "scheduled_weekend_closure_gap_count": sum(
+                gap["classification"] == "SCHEDULED_WEEKEND_CLOSURE" for gap in gaps
+            ),
+            "unclassified_gap_count": sum(
+                gap["classification"] == "UNCLASSIFIED_GAP" for gap in gaps
+            ),
+            "segment_break_count": len(segment_break_before_indices),
             "bid_sha256": sha256_file(args.bid),
             "ask_sha256": sha256_file(args.ask),
             "tick_size_assumption": args.tick_size,
@@ -559,9 +798,14 @@ def main() -> None:
             "development_2022_2023": run_period(bid, trades, "2022-01-01", "2024-01-01"),
             "validation_2024": run_period(bid, trades, "2024-01-01", "2025-01-01"),
             "untouched_2025_oos": run_period(bid, trades, "2025-01-01", "2026-01-01"),
+            "untouched_2026_ytd_oos": run_period(bid, trades, "2026-01-01", end_date_text),
         },
         "data_quality_gaps": gaps[:5000],
+        "crossed_bid_ask_exclusions": crossed_bid_ask_exclusions,
         "limitations": [
+            "Any timestamp where one or more Ask OHLC values fell below the corresponding Bid value was excluded from both sides and recorded; no prices were repaired or interpolated.",
+            "Only regular New York 17:00-18:00 daily maintenance and Friday-to-Sunday weekend closures are classified as scheduled. Other gaps are unclassified and break the strategy sequence.",
+
             "Dukascopy historical data is not the user's broker feed.",
             "Bid/ask spread is represented by separate executable-side OHLC; no intrabar tick path is available.",
             "Commission, slippage, swap, historical economic-news windows and broker-specific stop rules are not included.",
@@ -582,9 +826,15 @@ def main() -> None:
         writer.writerows(asdict(x) for x in trades)
     print(json.dumps({
         "bar_count": len(bid),
+        "source_bar_count_before_crossed_quote_exclusion": source_bar_count,
+        "crossed_bid_ask_bars_excluded": len(crossed_bid_ask_exclusions),
+        "unclassified_gap_count": sum(
+            gap["classification"] == "UNCLASSIFIED_GAP" for gap in gaps
+        ),
         "setups": len(setups),
         "metrics": report["all_periods"],
         "oos_2025": report["periods"]["untouched_2025_oos"]["metrics"],
+        "oos_2026_ytd": report["periods"]["untouched_2026_ytd_oos"]["metrics"],
         "report": str(args.output / "research_report.json"),
     }, indent=2))
 
