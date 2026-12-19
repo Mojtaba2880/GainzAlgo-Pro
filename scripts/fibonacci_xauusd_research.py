@@ -418,6 +418,14 @@ def main() -> None:
     bid = [bid_map[x] for x in timestamps]
     ask = [ask_map[x] for x in timestamps]
     validate_bid_ask_alignment(bid, ask)
+    requested_start = int(datetime(2022, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    requested_end = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    if timestamps[0] < requested_start or timestamps[-1] >= requested_end:
+        raise ValueError("Historical rows fall outside the requested UTC coverage window")
+    if timestamps[0] > requested_start + 5 * 24 * 60 * 60 * 1000:
+        raise ValueError("Historical feed starts too late; the requested 2022 coverage is incomplete")
+    if timestamps[-1] < requested_end - 10 * 24 * 60 * 60 * 1000:
+        raise ValueError("Historical feed ends too early; the requested 2025 coverage is incomplete")
     if len(bid) < 10_000:
         raise ValueError(f"Insufficient historical M5 coverage: {len(bid)} bars")
     # Dukascopy's bid chart is the signal reference; executable ask/bid sides are used at entry/exit.
@@ -437,6 +445,7 @@ def main() -> None:
             "provider": "Dukascopy historical feed via dukascopy-node@1.52.0",
             "price_sides": ["bid", "ask"],
             "timeframe": "M5",
+            "requested_coverage_utc": {"start_inclusive": "2022-01-01", "end_exclusive": "2026-01-01"},
             "timezone": "UTC",
             "first_bar_utc": datetime.fromtimestamp(timestamps[0]/1000, tz=timezone.utc).isoformat(),
             "last_bar_utc": datetime.fromtimestamp(timestamps[-1]/1000, tz=timezone.utc).isoformat(),
