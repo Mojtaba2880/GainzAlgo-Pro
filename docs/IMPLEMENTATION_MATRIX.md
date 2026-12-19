@@ -1,0 +1,42 @@
+# Implementation matrix — XAUUSD Chart Analyst
+
+This file separates code that exists from features that are actually validated. A compiled module is not automatically a trading-ready method.
+
+| Requirement | Current implementation | Status / missing proof |
+|---|---|---|
+| Native Android / Persian RTL | Kotlin Activity UI, Photo Picker, local storage | Partial; physical-device UX and lifecycle testing remain |
+| D1/H4/H1/M15/M5 intake | Ordered intake, D1 optional, downstream invalidation, SHA-256 | Implemented at domain/storage level; broader device tests remain |
+| Image OCR | ML Kit Latin OCR; explicit XAUUSD/timeframe and edge-positioned price/time labels | Partial; no tested chart-image corpus, broker layouts, or robust confidence calibration |
+| Chart geometry / candle extraction | No OHLC pixel extractor | Not implemented; no candle values may be inferred from screenshots |
+| Independent XAUUSD reference | Read-only Biquote adapter for quote and closed MTF bars; strict JSON, timestamp, bid/ask, stale and UTC-boundary checks | Partial; third-party feed, not user's broker; mixed-source OHLC and live availability require runtime validation |
+| Chart/feed reconciliation | Calibrated matcher requiring an approved study, image hash, unique time matches and worst OHLC error | Framework only; no image extractor or approved calibration study/data |
+| SMC / ICT / Dow / structure | Confirmed pivots, close-only BOS/CHOCH, wick sweep/reclaim, FVG, displacement and OB candidates; common event IDs/labels | Partial; full definitions, protected structure, OTE, inducement, premium/discount and broad test corpus missing |
+| Classical Price Action | Engulfing, pin-bar, inside/outside-bar candidates | Partial; broader patterns, context and validation missing |
+| Wyckoff | Spring/upthrust and volume-conditioned SOS/SOW candidates | Partial; phase sequence, range context, and genuine volume validation missing |
+| Supply & Demand | OB candidate zones | Partial; base quality, freshness, retests and zone lifecycle missing |
+| Support & Resistance | Confirmed pivot clustering with ATR tolerance | Partial; multi-touch validation and tested clustering missing |
+| Auction Market Theory | Explicitly unavailable without TPO / volume-at-price | Not implemented |
+| Volume | Relative tick-volume context only when values exist | Partial; provider-specific tick volume is not global gold volume |
+| Volatility | ATR-like true range and median range ratio | Partial; thresholds/regime calibration missing |
+| Momentum | Return and efficiency ratio | Partial; additional tested features/regime context missing |
+| Multi-timeframe | Structural direction summary; M5 remains execution frame; no vote counting | Partial; complete cross-timeframe state and scenario logic missing |
+| Liquidity | Sweep of confirmed swing levels | Partial; external/internal pool modelling and equal-high/low pools missing |
+| Session | DST-aware London/New York opening windows and UTC Asia window | Partial; exact user strategy windows and holiday/session calendar validation missing |
+| Risk / Reward | Cost-adjusted SL/TP1/TP2, break-even trigger/stop and partial fraction calculations | Calculator implemented; not connected to a validated strategy |
+| News / fundamentals | USD high-impact calendar window; UNKNOWN blocks rather than CLEAR | Partial; calendar runtime/source validation and broader fundamental context missing |
+| Backtesting | Conservative OHLC simulator; next-bar entry; stop-first ambiguous bars; explicit spread/slippage/commission | Framework only; no strategy, validated historical dataset, execution calibration or walk-forward report |
+| Probability | Brier score and reliability bins; rejects in-sample observations | Framework only; no independent dataset, sample-size power study or calibrated model |
+| Decision gate | Typed fail-closed checks for image, OCR, extraction, feed match, news, stats, risk, both scenarios and independent review | Framework only; extraction and validated evidence not available; must remain closed |
+| Final M5 decision | No production signal generation | Not implemented |
+| APK / device | CI assembles debug APK | Build success does not prove installation, device compatibility or live-feed operation |
+
+## Non-negotiable release blockers
+
+1. Build a robust image-to-OHLC extractor and validate it against a labelled set of real XAUUSD screenshots from supported chart layouts. Until then, image-based OHLC is unavailable.
+2. Select and validate a market-data source for live quotes and historical bid/ask or defensible execution costs. Biquote is a reference feed, not the user's broker feed.
+3. Build a historical XAUUSD dataset with documented provenance, coverage, UTC timestamps, bid/ask, spread and gaps. Do not infer a 5-minute history from a spot quote.
+4. Implement and test each of the 17 requested analytical methods to operational definitions, including deduplication and explicit unavailable states.
+5. Define repeatable bullish and bearish M5 setup rules; backtest them with costs, out-of-sample and walk-forward splits. No strategy currently exists in the backtest engine.
+6. Establish sample-size requirements through a documented power study and calibrate probabilities on a separate untouched dataset.
+7. Connect all evidence to the final decision gate; run independent review, Android tests, physical-device tests and regression tests.
+8. Only then enable output of Buy / Sell / No Trade, entry trigger, SL, TP1/TP2, break-even, partial exits and invalidation. Never fabricate a win probability.
