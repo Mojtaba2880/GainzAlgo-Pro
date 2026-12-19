@@ -159,7 +159,7 @@ object DecisionValidationEngine {
         val stats = evidence.statistics
         if (stats == null || stats.strategyVersion.isBlank() || stats.datasetId.isBlank() ||
             stats.validationReportHash.isBlank() || stats.periodStartMillis <= 0L ||
-            stats.periodEndMillis <= stats.periodStartMillis ||
+            stats.periodEndMillis <= stats.periodStartMillis || stats.periodEndMillis > nowMillis + 30_000L ||
             stats.sampleSizeStudyId.isBlank() || stats.calibrationStudyId.isBlank() || stats.costModelVersion.isBlank() ||
             stats.minimumRequiredOutOfSampleTrades <= 0 ||
             stats.outOfSampleTradeCount < stats.minimumRequiredOutOfSampleTrades ||
@@ -183,13 +183,31 @@ object DecisionValidationEngine {
         ) reasons += "اعتبارسنجی آماری مستقل، خارج از نمونه و همراه با هزینه اجرا کامل نیست."
 
         val risk = evidence.riskReward
+        val riskSign = when (risk?.direction) {
+            com.moji.xauusd.market.Direction.BULLISH -> 1.0
+            com.moji.xauusd.market.Direction.BEARISH -> -1.0
+            else -> 0.0
+        }
+        fun approximatelyEqual(actual: Double, expected: Double): Boolean {
+            if (!actual.isFinite() || !expected.isFinite()) return false
+            val tolerance = 1e-8 * maxOf(1.0, kotlin.math.abs(actual), kotlin.math.abs(expected))
+            return kotlin.math.abs(actual - expected) <= tolerance
+        }
+        val expectedStopDistance = if (risk == null) Double.NaN else
+            riskSign * (risk.entryPrice - risk.stopPrice)
+        val expectedTarget1Reward = if (risk == null) Double.NaN else
+            riskSign * (risk.target1Price - risk.entryPrice)
+        val expectedTarget2Reward = if (risk == null) Double.NaN else
+            riskSign * (risk.target2Price - risk.entryPrice)
+        val expectedBreakEvenStop = if (risk == null) Double.NaN else
+            risk.entryPrice + riskSign * risk.totalRoundTripCost
         if (risk == null || !risk.valid || risk.errors.isNotEmpty() ||
             listOf(risk.entryPrice, risk.stopPrice, risk.target1Price, risk.target2Price,
                 risk.stopDistance, risk.totalRoundTripCost, risk.netRiskPerUnit,
                 risk.target1NetReward, risk.target2NetReward, risk.target1R, risk.target2R,
                 risk.riskFreeTriggerPrice, risk.netBreakEvenStopPrice, risk.partialExitFractionAtTarget1
             ).any { !it.isFinite() } ||
-            risk.direction == com.moji.xauusd.market.Direction.NEUTRAL ||
+            riskSign == 0.0 ||
             listOf(risk.entryPrice, risk.stopPrice, risk.target1Price, risk.target2Price,
                 risk.riskFreeTriggerPrice, risk.netBreakEvenStopPrice).any { it <= 0.0 } ||
             (risk.direction == com.moji.xauusd.market.Direction.BULLISH &&
@@ -198,9 +216,17 @@ object DecisionValidationEngine {
             (risk.direction == com.moji.xauusd.market.Direction.BEARISH &&
                 !(risk.stopPrice > risk.entryPrice && risk.entryPrice > risk.riskFreeTriggerPrice &&
                     risk.riskFreeTriggerPrice > risk.target1Price && risk.target1Price > risk.target2Price)) ||
-            risk.stopDistance <= 0.0 || risk.netRiskPerUnit <= 0.0 ||
+            risk.totalRoundTripCost < 0.0 ||
+            risk.stopDistance <= 0.0 || !approximatelyEqual(risk.stopDistance, expectedStopDistance) ||
+            risk.netRiskPerUnit <= 0.0 ||
+            !approximatelyEqual(risk.netRiskPerUnit, risk.stopDistance + risk.totalRoundTripCost) ||
             risk.target1NetReward <= 0.0 || risk.target2NetReward <= risk.target1NetReward ||
+            !approximatelyEqual(risk.target1NetReward, expectedTarget1Reward - risk.totalRoundTripCost) ||
+            !approximatelyEqual(risk.target2NetReward, expectedTarget2Reward - risk.totalRoundTripCost) ||
             risk.target1R <= 0.0 || risk.target2R <= risk.target1R ||
+            !approximatelyEqual(risk.target1R, risk.target1NetReward / risk.netRiskPerUnit) ||
+            !approximatelyEqual(risk.target2R, risk.target2NetReward / risk.netRiskPerUnit) ||
+            !approximatelyEqual(risk.netBreakEvenStopPrice, expectedBreakEvenStop) ||
             risk.partialExitFractionAtTarget1 !in 0.0..1.0 ||
             risk.partialExitFractionAtTarget1 == 0.0 || risk.partialExitFractionAtTarget1 == 1.0
         ) reasons += "طرح ریسک/بازده با هزینه‌های اجرا معتبر نیست."
