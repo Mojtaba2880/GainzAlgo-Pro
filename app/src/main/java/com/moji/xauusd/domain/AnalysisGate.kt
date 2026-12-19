@@ -18,7 +18,7 @@ object AnalysisGate {
             .filter { it !in records }
             .forEach { reasons += "تصویر تایم‌فریم ${it.name} دریافت نشده است." }
 
-        records.values.forEach { image ->
+        records.values.filter { it.timeframe != Timeframe.D1 }.forEach { image ->
             if (!image.horizontalLayout) reasons += "تصویر ${image.timeframe.name} افقی و عریض نیست."
             if (!image.resolutionAdequate) reasons += "وضوح تصویر ${image.timeframe.name} برای بررسی کافی نیست."
         }
