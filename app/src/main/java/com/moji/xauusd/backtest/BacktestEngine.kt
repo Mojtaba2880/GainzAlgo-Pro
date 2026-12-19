@@ -94,6 +94,11 @@ object BacktestEngine {
 
             val cost = costs.spreadPrice + 2.0 * costs.slippagePricePerSide + costs.commissionPriceEquivalentPerUnit + costs.swapPriceEquivalentPerUnit
             val risk = stopDistance + cost
+            if (!risk.isFinite() || risk <= 0.0) {
+                details += BacktestTrade(proposal.signalIndex, entryIndex, entryIndex, proposal.direction, entry, entry,
+                    TradeOutcome.INVALID, 0.0)
+                continue
+            }
             val lastIndex = minOf(candles.lastIndex, entryIndex + maxHoldingBars - 1)
             var exitIndex = lastIndex
             var exitPrice = candles[lastIndex].close
