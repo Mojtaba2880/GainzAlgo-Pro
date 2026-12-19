@@ -175,52 +175,53 @@ object FibonacciRetracementStrategy {
                     return@forEach
                 }
                 val activeTouch = pending[leg.key]
-                if (activeTouch != null) {
-                    if (index > activeTouch.touchIndex) {
-                        val confirmed = if (leg.direction == Direction.BULLISH) {
-                            candles[index].close > activeTouch.touchExtreme
+                if (activeTouch != null && index == activeTouch.touchIndex + 1) {
+                    val confirmed = if (leg.direction == Direction.BULLISH) {
+                        candles[index].close > activeTouch.touchExtreme
+                    } else {
+                        candles[index].close < activeTouch.touchExtreme
+                    }
+                    pending.remove(leg.key)
+                    if (confirmed) {
+                        // Keep only opposing pivots formed from the impulse end onward
+                        // that have not been invalidated by a later candle close.
+                        val opposingPivots = if (leg.direction == Direction.BULLISH) {
+                            confirmedHighs
                         } else {
-                            candles[index].close < activeTouch.touchExtreme
+                            confirmedLows
                         }
-                        if (confirmed) {
-                            // Keep only opposing pivots formed from the impulse end onward
-                            // that have not been invalidated by a later candle close.
-                            val opposingPivots = if (leg.direction == Direction.BULLISH) {
-                                confirmedHighs
-                            } else {
-                                confirmedLows
-                            }
-                            val obstacleLevels = opposingPivots.asSequence()
-                                .filter { it.sourceIndex >= leg.endIndex && it.confirmedAtIndex <= index }
-                                .filter { pivot ->
-                                    (pivot.confirmedAtIndex + 1..index).none { checkIndex ->
-                                        if (leg.direction == Direction.BULLISH) {
-                                            candles[checkIndex].close > pivot.price
-                                        } else {
-                                            candles[checkIndex].close < pivot.price
-                                        }
+                        val obstacleLevels = opposingPivots.asSequence()
+                            .filter { it.sourceIndex >= leg.endIndex && it.confirmedAtIndex <= index }
+                            .filter { pivot ->
+                                (pivot.confirmedAtIndex + 1..index).none { checkIndex ->
+                                    if (leg.direction == Direction.BULLISH) {
+                                        candles[checkIndex].close > pivot.price
+                                    } else {
+                                        candles[checkIndex].close < pivot.price
                                     }
                                 }
-                                .map { it.price }
-                                .toList()
-                            results += FibonacciSetup(
-                                signalIndex = index,
-                                direction = leg.direction,
-                                impulseStartIndex = leg.startIndex,
-                                impulseEndIndex = leg.endIndex,
-                                touchIndex = activeTouch.touchIndex,
-                                confirmationIndex = index,
-                                retracement = activeTouch.retracement,
-                                stopPrice = stop,
-                                targetR = config.targetR,
-                                obstacleLevels = obstacleLevels,
-                                obstacleAssessmentAvailable = obstacleLevels.isNotEmpty()
-                            )
-                            pending.remove(leg.key)
-                            consumed += leg.key
-                        }
+                            }
+                            .map { it.price }
+                            .toList()
+                        results += FibonacciSetup(
+                            signalIndex = index,
+                            direction = leg.direction,
+                            impulseStartIndex = leg.startIndex,
+                            impulseEndIndex = leg.endIndex,
+                            touchIndex = activeTouch.touchIndex,
+                            confirmationIndex = index,
+                            retracement = activeTouch.retracement,
+                            stopPrice = stop,
+                            targetR = config.targetR,
+                            obstacleLevels = obstacleLevels,
+                            obstacleAssessmentAvailable = obstacleLevels.isNotEmpty()
+                        )
+                        pending.remove(leg.key)
+                        consumed += leg.key
+                        return@forEach
                     }
-                    return@forEach
+                    // Failed next-bar confirmation invalidates this touch. The current
+                    // candle may still independently qualify as a fresh touch.
                 }
 
                 val touched = levels.firstNotNullOfOrNull { retracement ->
