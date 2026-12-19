@@ -49,6 +49,25 @@ data class FibonacciSetup(
 )
 
 object FibonacciRetracementStrategy {
+    private fun lastSwingBefore(
+        events: List<com.moji.xauusd.market.MarketEvent>,
+        sourceIndex: Int
+    ): com.moji.xauusd.market.MarketEvent? {
+        var low = 0
+        var high = events.lastIndex
+        var candidate = -1
+        while (low <= high) {
+            val middle = low + (high - low) / 2
+            if (events[middle].sourceIndex < sourceIndex) {
+                candidate = middle
+                low = middle + 1
+            } else {
+                high = middle - 1
+            }
+        }
+        return events.getOrNull(candidate)
+    }
+
     private data class Leg(
         val direction: Direction,
         val startIndex: Int,
@@ -111,7 +130,7 @@ object FibonacciRetracementStrategy {
             val legs = buildList {
                 val high = confirmedHighs.lastOrNull()
                 if (high != null) {
-                    val low = confirmedLows.lastOrNull { it.sourceIndex < high.sourceIndex }
+                    val low = lastSwingBefore(confirmedLows, high.sourceIndex)
                     if (low != null && high.price > low.price) {
                         val key = "${Direction.BULLISH.name}:${low.sourceIndex}:${high.sourceIndex}"
                         add(legCache.getOrPut(key) {
@@ -122,7 +141,7 @@ object FibonacciRetracementStrategy {
                 }
                 val low = confirmedLows.lastOrNull()
                 if (low != null) {
-                    val high = confirmedHighs.lastOrNull { it.sourceIndex < low.sourceIndex }
+                    val high = lastSwingBefore(confirmedHighs, low.sourceIndex)
                     if (high != null && high.price > low.price) {
                         val key = "${Direction.BEARISH.name}:${high.sourceIndex}:${low.sourceIndex}"
                         add(legCache.getOrPut(key) {
