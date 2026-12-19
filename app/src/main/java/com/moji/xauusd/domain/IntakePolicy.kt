@@ -1,11 +1,9 @@
 package com.moji.xauusd.domain
 
 object IntakePolicy {
-    /** D1 is optional; the remaining charts must be collected in H4 -> H1 -> M15 -> M5 order. */
+    /** D1 is optional context and can be added or replaced independently of the intraday sequence. */
     fun canAdd(timeframe: Timeframe, records: Map<Timeframe, ChartImageRecord>): Boolean {
-        if (timeframe == Timeframe.D1) {
-            return Timeframe.D1 in records || Timeframe.H4 !in records
-        }
+        if (timeframe == Timeframe.D1) return true
         if (timeframe in records) return true // replacing an earlier chart invalidates all later charts
         return when (timeframe) {
             Timeframe.D1 -> true
@@ -16,9 +14,10 @@ object IntakePolicy {
         }
     }
 
-    /** Replacing any higher timeframe, including D1, invalidates every lower-timeframe screenshot. */
+    /** D1 is independent context; replacing it must not discard any intraday chart. */
     fun retainedTimeframesAfterSave(timeframe: Timeframe, existing: Set<Timeframe>): Set<Timeframe> =
-        existing.filter { it.order <= timeframe.order }.toSet() + timeframe
+        if (timeframe == Timeframe.D1) existing + Timeframe.D1
+        else existing.filter { it.order <= timeframe.order }.toSet() + timeframe
 
     fun nextRequired(records: Map<Timeframe, ChartImageRecord>): Timeframe? =
         listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
