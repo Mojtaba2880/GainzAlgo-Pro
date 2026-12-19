@@ -121,4 +121,20 @@ class ChartTextAssessmentTest {
         assertEquals("M15", result.detectedTimeframe)
     }
 
+    @Test fun recognizesH4ChartTitleAndIntradayDateTimeAxis() {
+        val lines = listOf(
+            OcrLine("XAUUSD, H4", 20, 20, 260, 55),
+            OcrLine("بازار بسته است", 90, 78, 220, 105),
+            OcrLine("4536.63", 1440, 100, 1530, 125),
+            OcrLine("4448.98", 1440, 175, 1530, 200),
+            OcrLine("23 Sep 16:00", 200, 600, 360, 630),
+            OcrLine("1 Oct 00:00", 1200, 600, 1380, 630)
+        )
+        val result = ChartOcrInspector.assess(lines, 1536, 689)
+        assertTrue(result.accepted)
+        assertEquals("H4", result.detectedTimeframe)
+        assertEquals(2, result.timeLabels.size)
+        assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
+    }
+
 }
