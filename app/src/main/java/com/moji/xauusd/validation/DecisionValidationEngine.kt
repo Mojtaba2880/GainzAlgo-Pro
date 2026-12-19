@@ -46,8 +46,11 @@ data class StatisticalValidationEvidence(
     val executionCostsIncluded: Boolean,
     val winRate: Double?,
     val expectancyR: Double?,
+    val expectancyLowerConfidenceBoundR: Double?,
     val profitFactor: Double?,
+    val profitFactorLowerConfidenceBound: Double?,
     val maxDrawdownR: Double?,
+    val confidenceIntervalMethod: String,
     val brierScore: Double?,
     val validationReportHash: String
 )
@@ -131,9 +134,14 @@ object DecisionValidationEngine {
             !stats.executionCostsIncluded ||
             stats.validationReportHash.matches(Regex("[a-fA-F0-9]{64}")).not() ||
             stats.winRate == null || !stats.winRate.isFinite() || stats.winRate !in 0.0..1.0 ||
-            stats.expectancyR == null || !stats.expectancyR.isFinite() ||
-            stats.profitFactor == null || !stats.profitFactor.isFinite() || stats.profitFactor < 0.0 ||
+            stats.expectancyR == null || !stats.expectancyR.isFinite() || stats.expectancyR <= 0.0 ||
+            stats.expectancyLowerConfidenceBoundR == null || !stats.expectancyLowerConfidenceBoundR.isFinite() ||
+            stats.expectancyLowerConfidenceBoundR <= 0.0 ||
+            stats.profitFactor == null || !stats.profitFactor.isFinite() || stats.profitFactor <= 1.0 ||
+            stats.profitFactorLowerConfidenceBound == null || !stats.profitFactorLowerConfidenceBound.isFinite() ||
+            stats.profitFactorLowerConfidenceBound <= 1.0 ||
             stats.maxDrawdownR == null || !stats.maxDrawdownR.isFinite() || stats.maxDrawdownR < 0.0 ||
+            stats.confidenceIntervalMethod.isBlank() ||
             stats.brierScore == null || !stats.brierScore.isFinite() || stats.brierScore !in 0.0..1.0
         ) reasons += "اعتبارسنجی آماری مستقل، خارج از نمونه و همراه با هزینه اجرا کامل نیست."
 
