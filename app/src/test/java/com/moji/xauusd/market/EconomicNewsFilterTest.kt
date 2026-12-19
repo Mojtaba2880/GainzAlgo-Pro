@@ -23,6 +23,18 @@ class EconomicNewsFilterTest {
         assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
     }
 
+    @Test fun dateOnlyHighImpactUsdEventNeverMeansClear() {
+        val event = EconomicEvent("1", now - 13 * 60 * 60_000L, "USD", "high", "CPI", "date")
+        val snapshot = EconomicCalendarSnapshot(listOf(event), now, true)
+        assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
+    }
+
+    @Test fun tentativeHighImpactUsdEventNeverMeansClear() {
+        val event = EconomicEvent("1", now + 5 * 60_000L, "USD", "high", "Employment", "tentative")
+        val snapshot = EconomicCalendarSnapshot(listOf(event), now, true)
+        assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
+    }
+
     @Test fun staleCalendarNeverMeansClear() {
         val snapshot = EconomicCalendarSnapshot(emptyList(), now - 10 * 60_000L, true)
         assertEquals(NewsFilterStatus.UNKNOWN, EconomicNewsFilter.evaluate(snapshot, now).status)
