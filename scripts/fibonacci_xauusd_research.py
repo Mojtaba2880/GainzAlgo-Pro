@@ -291,22 +291,27 @@ def generate_setups(bars: list[Bar], tick_size: float,
                     # The immediately following candle failed confirmation. This touch
                     # is invalid; the current candle may independently create a new touch.
 
-            for retracement in levels:
-                level_price = (
-                    end.price - distance * retracement
-                    if direction == "BULLISH"
-                    else end.price + distance * retracement
-                )
-                intersects = candle.low <= level_price <= candle.high
-                still_before_stop = candle.low > stop if direction == "BULLISH" else candle.high < stop
-                if intersects and still_before_stop:
-                    placeholder = Setup(
-                        index, direction, start.source_index, end.source_index,
-                        index, retracement, stop, TARGET_R, ()
+            still_before_stop = candle.low > stop if direction == "BULLISH" else candle.high < stop
+            touched_levels = []
+            if still_before_stop:
+                for retracement in levels:
+                    level_price = (
+                        end.price - distance * retracement
+                        if direction == "BULLISH"
+                        else end.price + distance * retracement
                     )
-                    touch_extreme = candle.high if direction == "BULLISH" else candle.low
-                    pending[key] = (placeholder, touch_extreme)
-                    break
+                    if candle.low <= level_price <= candle.high:
+                        touched_levels.append(retracement)
+            # OHLC cannot reveal the intrabar order when one candle spans multiple
+            # enabled Fibonacci levels; discard this ambiguous touch rather than pick one.
+            if len(touched_levels) == 1:
+                retracement = touched_levels[0]
+                placeholder = Setup(
+                    index, direction, start.source_index, end.source_index,
+                    index, retracement, stop, TARGET_R, ()
+                )
+                touch_extreme = candle.high if direction == "BULLISH" else candle.low
+                pending[key] = (placeholder, touch_extreme)
 
     unique: dict[tuple[str, int, int], Setup] = {}
     for setup in setups:
