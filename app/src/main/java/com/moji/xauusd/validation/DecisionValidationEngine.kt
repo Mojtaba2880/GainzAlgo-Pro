@@ -100,7 +100,11 @@ object DecisionValidationEngine {
                 !image.sha256.matches(Regex("[a-fA-F0-9]{64}"))
             ) reasons += "کیفیت یا یکپارچگی تصویر $timeframe کافی نیست."
             val ocr = evidence.ocr[timeframe]
-            val axisLabelsValid = ocr != null && ocr.timeLabels.size >= 2
+            val axisLabelsValid = ocr != null && if (timeframe == Timeframe.D1) {
+                ocr.dateLabels.size >= 2
+            } else {
+                ocr.timeLabels.size >= 2
+            }
             if (ocr == null || !ocr.accepted || ocr.detectedSymbol != "XAUUSD" ||
                 ocr.detectedTimeframe != timeframe.name || ocr.priceLabels.size < 2 || !axisLabelsValid
             ) {
