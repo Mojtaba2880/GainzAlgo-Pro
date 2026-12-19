@@ -44,7 +44,7 @@ class BiquoteMarketDataClient(
                     .onFailure { errors += "$timeframe: ${it.message ?: "داده ناموجود"}" }
             }
             if (quote == null) errors += "قیمت bid/ask معتبر در دسترس نیست."
-            if (quote != null && (quote.stale || quote.quoteAgeSeconds > MAX_QUOTE_AGE_SECONDS || quote.marketState != "open")) {
+            if (quote != null && (quote.stale || quote.quoteAgeSeconds > MAX_QUOTE_AGE_SECONDS || !quote.marketState.equals("open", ignoreCase = true))) {
                 errors += "قیمت مرجع تازه و بازار باز نیست."
             }
             listOf("H4", "H1", "M15", "M5").forEach { timeframe ->
