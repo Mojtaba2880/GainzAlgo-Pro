@@ -70,6 +70,11 @@ class FibonacciResearchTests(unittest.TestCase):
         bars[20] = Bar(bars[20].timestamp, 100, 105, 93.5, 100)
         self.assertEqual([], generate_setups(bars, 0.001))
 
+    def test_swing_stop_breach_inside_pivot_confirmation_window_invalidates_impulse(self):
+        bars = list(self.bull)
+        bars[18] = Bar(bars[18].timestamp, 114, 115, 93.5, 114)
+        self.assertEqual([], generate_setups(bars, 0.001))
+
     def test_daily_trade_limit_is_three_per_utc_day(self):
         bid = [
             Bar(1_800_000_000_000 + i*300_000, 100, 103, 99, 102)
