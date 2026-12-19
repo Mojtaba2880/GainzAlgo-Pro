@@ -4,6 +4,7 @@ data class ProbabilityObservation(val probability: Double, val outcome: Boolean,
 data class CalibrationMetrics(
     val sampleCount: Int,
     val minimumSampleStudyId: String,
+    val calibrationStudyId: String,
     val brierScore: Double?,
     val bins: List<CalibrationBin>,
     val sampleSufficient: Boolean
@@ -23,11 +24,16 @@ object ProbabilityCalibration {
         minimumSamples: Int,
         minimumSampleStudyId: String,
         minimumSampleStudyApproved: Boolean,
+        calibrationStudyId: String,
+        calibrationStudyApproved: Boolean,
         binCount: Int = 10
     ): CalibrationMetrics {
         require(minimumSamples >= 1 && binCount >= 2)
         require(minimumSampleStudyId.isNotBlank() && minimumSampleStudyApproved) {
             "A documented and approved sample-size study is required."
+        }
+        require(calibrationStudyId.isNotBlank() && calibrationStudyApproved) {
+            "A separate documented and approved calibration study is required."
         }
         require(observations.all { it.probability.isFinite() && it.probability in 0.0..1.0 })
         require(observations.all { it.isOutOfSample }) { "Calibration accepts only explicitly out-of-sample observations." }
@@ -45,6 +51,7 @@ object ProbabilityCalibration {
         return CalibrationMetrics(
             observations.size,
             minimumSampleStudyId,
+            calibrationStudyId,
             observations.takeIf { it.isNotEmpty() }?.map { (it.probability - if (it.outcome) 1.0 else 0.0).let { error -> error * error } }?.average(),
             bins,
             sampleSufficient = enough
