@@ -1,6 +1,6 @@
 import unittest
 
-from fibonacci_xauusd_research import Bar, generate_setups, make_mid_bars
+from fibonacci_xauusd_research import Bar, Setup, backtest, generate_setups, validate_bid_ask_alignment
 
 
 class FibonacciResearchTests(unittest.TestCase):
@@ -57,13 +57,35 @@ class FibonacciResearchTests(unittest.TestCase):
     def test_mid_price_requires_exactly_aligned_bid_ask(self):
         bid = self.bull[:2]
         ask = [Bar(x.timestamp, x.open+0.02, x.high+0.02, x.low+0.02, x.close+0.02) for x in bid]
-        self.assertEqual(2, len(make_mid_bars(bid, ask)))
+        self.assertIsNone(validate_bid_ask_alignment(bid, ask))
         with self.assertRaises(ValueError):
-            make_mid_bars(bid, ask[::-1])
+            validate_bid_ask_alignment(bid, ask[::-1])
 
     def test_invalid_tick_size_is_rejected(self):
         with self.assertRaises(ValueError):
             generate_setups(self.bull, 0.0)
+
+    def test_swing_stop_breach_before_touch_invalidates_impulse(self):
+        bars = list(self.bull)
+        bars[20] = Bar(bars[20].timestamp, 100, 105, 93.5, 100)
+        self.assertEqual([], generate_setups(bars, 0.001))
+
+    def test_daily_trade_limit_is_three_per_utc_day(self):
+        bid = [
+            Bar(1_800_000_000_000 + i*300_000, 100, 103, 99, 102)
+            for i in range(25)
+        ]
+        ask = [
+            Bar(x.timestamp, x.open+0.02, x.high+0.02, x.low+0.02, x.close+0.02)
+            for x in bid
+        ]
+        setups = [
+            Setup(i, "BULLISH", 0, 1, i, 0.5, 99.0, 2.0, (110.0,))
+            for i in (0, 5, 10, 15)
+        ]
+        trades = backtest(bid, ask, setups)
+        self.assertEqual(4, len(trades))
+        self.assertEqual("INVALID_DAILY_LIMIT", trades[-1].outcome)
 
 
 if __name__ == "__main__":
