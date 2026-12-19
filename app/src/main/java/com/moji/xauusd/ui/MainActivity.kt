@@ -270,6 +270,8 @@ class MainActivity : ComponentActivity() {
             val ocr = ocrResults[timeframe]
             val ocrMessage = when {
                 ocr == null -> "بررسی نوشته‌های تصویر: در انتظار"
+                ocr.detectedTimeframe != null && ocr.detectedTimeframe != timeframe.name ->
+                    "خطای تایم‌فریم: داخل تصویر ${ocr.detectedTimeframe} خوانده شد، اما این جایگاه برای ${timeframe.name} است."
                 ocr.accepted -> "OCR: نماد ${ocr.detectedSymbol} و تایم‌فریم ${ocr.detectedTimeframe} خوانده شد؛ محورهای قیمت/زمان نیز برچسب دارند. استخراج کندل هنوز تأیید نشده است."
                 else -> "OCR: تصویر برای اعتبارسنجی کافی نیست. " + ocr.rejectionReasons.joinToString(" ")
             }
