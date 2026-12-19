@@ -118,6 +118,7 @@ object DecisionValidationEngine {
         val feed = evidence.feed
         if (feed == null || !feed.verified || feed.errors.isNotEmpty() || feed.quote == null ||
             feed.quote.symbol != "XAUUSD" || feed.quote.stale ||
+            !feed.quote.marketState.equals("open", ignoreCase = true) ||
             feed.quote.quoteAgeSeconds !in 0L..300L || feed.quote.timestampMillis <= 0L || feed.quote.source.isBlank() ||
             !feed.quote.bid.isFinite() || !feed.quote.ask.isFinite() || !feed.quote.mid.isFinite() ||
             !feed.quote.spread.isFinite() || feed.quote.bid <= 0.0 || feed.quote.ask < feed.quote.bid ||
