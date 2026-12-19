@@ -3,6 +3,12 @@ name: Android CI
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android-ci.yml"
   pull_request:
   workflow_dispatch:
 
