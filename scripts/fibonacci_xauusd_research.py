@@ -478,7 +478,19 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tick-size", type=float, required=True,
                         help="Reference feed minimum price increment; not the user's broker specification")
+    parser.add_argument(
+        "--end-date",
+        default="2026-12-20",
+        help="Exclusive UTC end date (YYYY-MM-DD) for the historical sample",
+    )
     args = parser.parse_args()
+    try:
+        end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+    except ValueError as error:
+        parser.error(f"--end-date must be a valid YYYY-MM-DD date: {error}")
+    if end_date <= datetime(2022, 1, 1).date():
+        parser.error("--end-date must be after the fixed 2022-01-01 UTC start date")
+    end_date_text = end_date.isoformat()
     args.output.mkdir(parents=True, exist_ok=True)
 
     bid_map = read_bars(args.bid)
@@ -494,13 +506,17 @@ def main() -> None:
     ask = [ask_map[x] for x in timestamps]
     validate_bid_ask_alignment(bid, ask)
     requested_start = int(datetime(2022, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
-    requested_end = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    requested_end = int(datetime(
+        end_date.year, end_date.month, end_date.day, tzinfo=timezone.utc
+    ).timestamp() * 1000)
     if timestamps[0] < requested_start or timestamps[-1] >= requested_end:
         raise ValueError("Historical rows fall outside the requested UTC coverage window")
     if timestamps[0] > requested_start + 5 * 24 * 60 * 60 * 1000:
         raise ValueError("Historical feed starts too late; the requested 2022 coverage is incomplete")
     if timestamps[-1] < requested_end - 10 * 24 * 60 * 60 * 1000:
-        raise ValueError("Historical feed ends too early; the requested 2025 coverage is incomplete")
+        raise ValueError(
+            f"Historical feed ends too early; the requested coverage through {end_date_text} is incomplete"
+        )
     if len(bid) < 10_000:
         raise ValueError(f"Insufficient historical M5 coverage: {len(bid)} bars")
     # Dukascopy's bid chart is the signal reference; executable ask/bid sides are used at entry/exit.
@@ -520,7 +536,7 @@ def main() -> None:
             "provider": "Dukascopy historical feed via dukascopy-node@1.52.0",
             "price_sides": ["bid", "ask"],
             "timeframe": "M5",
-            "requested_coverage_utc": {"start_inclusive": "2022-01-01", "end_exclusive": "2026-01-01"},
+            "requested_coverage_utc": {"start_inclusive": "2022-01-01", "end_exclusive": end_date_text},
             "timezone": "UTC",
             "first_bar_utc": datetime.fromtimestamp(timestamps[0]/1000, tz=timezone.utc).isoformat(),
             "last_bar_utc": datetime.fromtimestamp(timestamps[-1]/1000, tz=timezone.utc).isoformat(),
@@ -559,6 +575,7 @@ def main() -> None:
             "development_2022_2023": run_period(bid, trades, "2022-01-01", "2024-01-01"),
             "validation_2024": run_period(bid, trades, "2024-01-01", "2025-01-01"),
             "untouched_2025_oos": run_period(bid, trades, "2025-01-01", "2026-01-01"),
+            "untouched_2026_ytd_oos": run_period(bid, trades, "2026-01-01", end_date_text),
         },
         "data_quality_gaps": gaps[:5000],
         "limitations": [
@@ -585,6 +602,7 @@ def main() -> None:
         "setups": len(setups),
         "metrics": report["all_periods"],
         "oos_2025": report["periods"]["untouched_2025_oos"]["metrics"],
+        "oos_2026_ytd": report["periods"]["untouched_2026_ytd_oos"]["metrics"],
         "report": str(args.output / "research_report.json"),
     }, indent=2))
 
