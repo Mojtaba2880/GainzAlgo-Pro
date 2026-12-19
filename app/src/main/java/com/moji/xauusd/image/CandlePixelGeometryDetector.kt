@@ -1,11 +1,11 @@
 package com.moji.xauusd.image
 
 /**
- * Conservative geometry-only detector for high-contrast, chromatic candlestick bodies.
+ * Conservative connected-component detector for high-contrast chromatic candle geometry.
  *
- * This stage returns pixel geometry, not price, time, direction, or OHLC. It deliberately
- * rejects ambiguous/low-contrast columns. A supported-layout benchmark and calibrated
- * color/direction profile are required before these candidates can become trading inputs.
+ * It returns pixel candidates only: never OHLC, price, time, or candle direction. Components
+ * that are too wide, too small, or lack a dense body are rejected. Real-chart validation and
+ * a supported chart-style/color profile are still required before production use.
  */
 data class CandlePixelCandidate(
     val left: Int,
@@ -29,6 +29,7 @@ object CandlePixelGeometryDetector {
     private const val MIN_MAX_CHANNEL = 88
     private const val MIN_BODY_HEIGHT = 2
     private const val MAX_BODY_WIDTH = 32
+    private const val MAX_PLOT_PIXELS = 4_000_000L
 
     /**
      * pixels must be a row-major ARGB array with exactly width * height entries.
@@ -43,12 +44,20 @@ object CandlePixelGeometryDetector {
         plotRight: Int,
         plotBottom: Int
     ): CandlePixelDetectionResult {
-        if (width <= 0 || height <= 0 || pixels.size != width * height) {
+        if (width <= 0 || height <= 0 || width.toLong() * height.toLong() != pixels.size.toLong()) {
             return rejected("Pixel buffer dimensions are invalid.")
         }
         if (plotLeft < 0 || plotTop < 0 || plotRight >= width || plotBottom >= height ||
             plotLeft >= plotRight || plotTop >= plotBottom
         ) return rejected("Plot bounds are invalid or outside the image.")
+
+        val plotWidth = plotRight - plotLeft + 1
+        val plotHeight = plotBottom - plotTop + 1
+        val plotAreaLong = plotWidth.toLong() * plotHeight.toLong()
+        if (plotAreaLong > MAX_PLOT_PIXELS) {
+            return rejected("Selected plot area exceeds the safe pixel-processing limit.")
+        }
+        val plotArea = plotAreaLong.toInt()
 
         fun isCandleColor(argb: Int): Boolean {
             val alpha = (argb ushr 24) and 0xff
@@ -61,85 +70,104 @@ object CandlePixelGeometryDetector {
             return maximum >= MIN_MAX_CHANNEL && maximum - minimum >= MIN_CHANNEL_SPREAD
         }
 
-        val activeColumns = BooleanArray(plotRight - plotLeft + 1)
-        for (x in plotLeft..plotRight) {
-            var count = 0
-            for (y in plotTop..plotBottom) {
-                if (isCandleColor(pixels[y * width + x]) && ++count >= MIN_BODY_HEIGHT) break
-            }
-            activeColumns[x - plotLeft] = count >= MIN_BODY_HEIGHT
-        }
-
-        val groups = mutableListOf<IntRange>()
-        var start = -1
-        for (index in activeColumns.indices) {
-            if (activeColumns[index] && start < 0) start = index
-            val atEnd = index == activeColumns.lastIndex
-            if (start >= 0 && (!activeColumns[index] || atEnd)) {
-                val end = if (activeColumns[index] && atEnd) index else index - 1
-                groups += (start + plotLeft)..(end + plotLeft)
-                start = -1
-            }
-        }
-
+        // Eight-connected components avoid merging two candles merely because their
+        // horizontal pixel columns touch while their colored pixels occupy separate rows.
+        val visited = ByteArray(plotArea)
+        val queue = IntArray(plotArea)
         val candidates = mutableListOf<CandlePixelCandidate>()
-        var rejectedGroups = 0
-        groups.forEach { group ->
-            val groupWidth = group.last - group.first + 1
-            if (groupWidth !in 2..MAX_BODY_WIDTH) {
-                rejectedGroups++
-                return@forEach
+        var rejectedComponents = 0
+
+        for (seed in 0 until plotArea) {
+            if (visited[seed].toInt() != 0) continue
+            val seedX = plotLeft + seed % plotWidth
+            val seedY = plotTop + seed / plotWidth
+            if (!isCandleColor(pixels[seedY * width + seedX])) {
+                visited[seed] = 1
+                continue
             }
-            val rowCounts = IntArray(plotBottom - plotTop + 1)
-            val colorCounts = HashMap<Int, Int>()
-            var highY = plotBottom
-            var lowY = plotTop
+
+            var head = 0
+            var tail = 0
+            queue[tail++] = seed
+            visited[seed] = 1
+            var left = seedX
+            var right = seedX
+            var highY = seedY
+            var lowY = seedY
             var total = 0
-            for (x in group) {
-                for (y in plotTop..plotBottom) {
-                    val color = pixels[y * width + x]
-                    if (!isCandleColor(color)) continue
-                    rowCounts[y - plotTop]++
-                    colorCounts[color and 0x00ffffff] = (colorCounts[color and 0x00ffffff] ?: 0) + 1
-                    highY = minOf(highY, y)
-                    lowY = maxOf(lowY, y)
-                    total++
+            val rowCounts = IntArray(plotHeight)
+            val colorCounts = HashMap<Int, Int>()
+
+            while (head < tail) {
+                val local = queue[head++]
+                val x = plotLeft + local % plotWidth
+                val y = plotTop + local / plotWidth
+                val color = pixels[y * width + x]
+                total++
+                left = minOf(left, x)
+                right = maxOf(right, x)
+                highY = minOf(highY, y)
+                lowY = maxOf(lowY, y)
+                rowCounts[y - plotTop]++
+                val rgb = color and 0x00ffffff
+                colorCounts[rgb] = (colorCounts[rgb] ?: 0) + 1
+
+                for (dy in -1..1) {
+                    val ny = y + dy
+                    if (ny !in plotTop..plotBottom) continue
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        if (nx !in plotLeft..plotRight) continue
+                        val neighbor = (ny - plotTop) * plotWidth + (nx - plotLeft)
+                        if (visited[neighbor].toInt() != 0) continue
+                        visited[neighbor] = 1
+                        if (isCandleColor(pixels[ny * width + nx])) {
+                            queue[tail++] = neighbor
+                        }
+                    }
                 }
             }
-            val rowThreshold = maxOf(2, kotlin.math.ceil(groupWidth * 0.45).toInt())
+
+            val componentWidth = right - left + 1
+            if (componentWidth !in 2..MAX_BODY_WIDTH) {
+                rejectedComponents++
+                continue
+            }
+
+            val rowThreshold = maxOf(2, kotlin.math.ceil(componentWidth * 0.45).toInt())
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= rowThreshold }
             if (bodyRows.isEmpty()) {
-                rejectedGroups++
-                return@forEach
+                rejectedComponents++
+                continue
             }
-            // Choose the densest contiguous body run; isolated wick pixels remain outside it.
-            val runs = mutableListOf<IntRange>()
+
+            val bodyRuns = mutableListOf<IntRange>()
             var runStart = -1
             bodyRows.forEachIndexed { index, row ->
                 if (runStart < 0) runStart = row
                 val next = bodyRows.getOrNull(index + 1)
                 if (next == null || next > row + 1) {
-                    runs += runStart..row
+                    bodyRuns += runStart..row
                     runStart = -1
                 }
             }
-            val body = runs.maxByOrNull { it.last - it.first + 1 } ?: run {
-                rejectedGroups++
-                return@forEach
-            }
-            if (body.last - body.first + 1 < MIN_BODY_HEIGHT || highY > body.first + plotTop ||
-                lowY < body.last + plotTop
+            val body = bodyRuns.maxByOrNull { it.last - it.first + 1 }
+            if (body == null || body.last - body.first + 1 < MIN_BODY_HEIGHT ||
+                highY > body.first + plotTop || lowY < body.last + plotTop
             ) {
-                rejectedGroups++
-                return@forEach
+                rejectedComponents++
+                continue
             }
-            val dominant = colorCounts.maxByOrNull { it.value }?.key ?: run {
-                rejectedGroups++
-                return@forEach
+
+            val dominant = colorCounts.maxByOrNull { it.value }?.key
+            if (dominant == null) {
+                rejectedComponents++
+                continue
             }
             candidates += CandlePixelCandidate(
-                left = group.first,
-                right = group.last,
+                left = left,
+                right = right,
                 highY = highY,
                 lowY = lowY,
                 bodyTopY = body.first + plotTop,
@@ -151,13 +179,13 @@ object CandlePixelGeometryDetector {
 
         val ordered = candidates.sortedBy { it.left }
         if (ordered.isEmpty()) return CandlePixelDetectionResult(
-            emptyList(), rejectedGroups,
+            emptyList(), rejectedComponents,
             "No unambiguous chromatic candle bodies were detected in the selected plot area."
         )
         if (ordered.zipWithNext().any { (a, b) -> a.right >= b.left }) {
-            return rejected("Detected candle geometry overlaps; no candidates are accepted.")
+            return rejected("Detected candle components overlap; no candidates are accepted.")
         }
-        return CandlePixelDetectionResult(ordered, rejectedGroups, null)
+        return CandlePixelDetectionResult(ordered, rejectedComponents, null)
     }
 
     private fun rejected(reason: String) = CandlePixelDetectionResult(emptyList(), 0, reason)
