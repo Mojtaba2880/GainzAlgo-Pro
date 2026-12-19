@@ -40,4 +40,23 @@ class CandleSeriesValidatorTest {
         }
         CandleSeriesValidator.normalizeNewestFirst(bad, interval, now, "M5")
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsCandleCloseTimestampOverflow() {
+        val lastAligned = Long.MAX_VALUE - (Long.MAX_VALUE % interval)
+        val nearLimit = (0 until 50).map { index ->
+            val timestamp = lastAligned - (49L - index) * interval
+            Candle(timestamp, 2000.0, 2001.0, 1999.0, 2000.5)
+        }
+        CandleSeriesValidator.normalizeNewestFirst(
+            nearLimit, interval, Long.MAX_VALUE, "M5"
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeFutureSkewConfiguration() {
+        CandleSeriesValidator.normalizeNewestFirst(
+            chronological, interval, now, "M5", maximumFutureSkewMillis = -1L
+        )
+    }
 }
