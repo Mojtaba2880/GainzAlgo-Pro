@@ -27,6 +27,9 @@ import com.moji.xauusd.image.ChartTextAssessment
 import com.moji.xauusd.market.BiquoteMarketDataClient
 import com.moji.xauusd.market.MarketFeedSnapshot
 import com.moji.xauusd.market.TechnicalFeatureEngine
+import com.moji.xauusd.market.TemporalAnalysisConfig
+import com.moji.xauusd.market.TemporalAnalysisEngine
+import com.moji.xauusd.market.TemporalAnalysisResult
 import com.moji.xauusd.market.MultiTimeframeEngine
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
@@ -104,6 +107,28 @@ class MainActivity : ComponentActivity() {
         }
         val m5 = snapshot.candlesByTimeframe["M5"] ?: return
         val context = TechnicalFeatureEngine.analyze(m5)
+        val temporalText = when (val temporal = TemporalAnalysisEngine.analyze(
+            m5, TemporalAnalysisConfig.xauusdM5Reference()
+        )) {
+            is TemporalAnalysisResult.Valid -> {
+                val time = temporal.snapshot
+                val sessionText = time.sessions.joinToString(" | ") { session ->
+                    val opening = session.openingRanges.lastOrNull()?.let {
+                        if (it.complete) "opening range ${it.low}–${it.high}"
+                        else "opening range incomplete (${it.observedBars}/${it.expectedBars})"
+                    } ?: "opening range unavailable"
+                    "${session.displayName}: ${session.barCount} bars / ${session.tradingDays} days; ${opening}"
+                }.ifBlank { "No reference session bars in the returned sample." }
+                val qualifiedHours = time.hourOfDay.count { it.sufficientlySampled }
+                val qualifiedWeekdays = time.dayOfWeek.count { it.sufficientlySampled }
+                "Temporal analysis (${time.bucketZone}): ${time.barCount} M5 bars; " +
+                    "gaps=${time.cadence.gaps}, estimated missing bars=${time.cadence.estimatedMissingBars}, " +
+                    "irregular intervals=${time.cadence.irregularIntervals}; " +
+                    "qualified hour buckets=${qualifiedHours}, weekday buckets=${qualifiedWeekdays}. " +
+                    sessionText + " — descriptive reference only; not a timing signal."
+            }
+            is TemporalAnalysisResult.Rejected -> "Temporal analysis unavailable: ${temporal.reasons.joinToString("; ")}"
+        }
         val counts = context.structure.events.groupingBy { it.type }.eachCount()
         referenceAnalysisText = listOf(
             "جهت ساختار M5: ${context.structure.direction}",
@@ -111,6 +136,7 @@ class MainActivity : ComponentActivity() {
             "ATR(14): ${context.atr ?: "ناموجود"} · نسبت نوسان: ${context.volatilityRatio ?: "ناموجود"}",
             "بازده مومنتوم ۱۰ کندلی: ${context.momentumReturn ?: "ناموجود"} · Efficiency: ${context.efficiencyRatio ?: "ناموجود"}",
             "سشن: ${context.session} · الگوهای Price Action: ${context.priceAction.joinToString()}",
+            temporalText,
             "رویدادهای ساختار: " + counts.entries.joinToString("، ") { "${it.key}: ${it.value}" },
             "حجم: ${context.volume.note}",
             "خبر USD: ${snapshot.newsFilter?.status ?: "UNKNOWN"}",
