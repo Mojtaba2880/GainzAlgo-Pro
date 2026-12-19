@@ -11,6 +11,7 @@ import argparse
 from bisect import bisect_left
 import csv
 import hashlib
+import heapq
 import json
 import math
 import statistics
@@ -212,15 +213,36 @@ def generate_setups(bars: list[Bar], tick_size: float,
     known_low_sources: list[int] = []
     high_cursor = 0
     low_cursor = 0
+    active_high_heap: list[tuple[float, int, int]] = []
+    active_low_heap: list[tuple[float, int, int]] = []
+    active_highs: dict[tuple[int, int], Pivot] = {}
+    active_lows: dict[tuple[int, int], Pivot] = {}
 
     for index, candle in enumerate(bars):
+        # A close through a confirmed opposing pivot invalidates that level.
+        # Heaps make expiry incremental instead of rescanning every prior candle.
+        while active_high_heap and candle.close > active_high_heap[0][0]:
+            _, source_index, confirmed_index = heapq.heappop(active_high_heap)
+            active_highs.pop((source_index, confirmed_index), None)
+        while active_low_heap and candle.close < -active_low_heap[0][0]:
+            _, source_index, confirmed_index = heapq.heappop(active_low_heap)
+            active_lows.pop((source_index, confirmed_index), None)
+
         while high_cursor < len(highs) and highs[high_cursor].confirmed_index <= index:
-            known_highs.append(highs[high_cursor])
-            known_high_sources.append(highs[high_cursor].source_index)
+            pivot = highs[high_cursor]
+            known_highs.append(pivot)
+            known_high_sources.append(pivot.source_index)
+            key = (pivot.source_index, pivot.confirmed_index)
+            active_highs[key] = pivot
+            heapq.heappush(active_high_heap, (pivot.price, *key))
             high_cursor += 1
         while low_cursor < len(lows) and lows[low_cursor].confirmed_index <= index:
-            known_lows.append(lows[low_cursor])
-            known_low_sources.append(lows[low_cursor].source_index)
+            pivot = lows[low_cursor]
+            known_lows.append(pivot)
+            known_low_sources.append(pivot.source_index)
+            key = (pivot.source_index, pivot.confirmed_index)
+            active_lows[key] = pivot
+            heapq.heappush(active_low_heap, (-pivot.price, *key))
             low_cursor += 1
         legs: list[tuple[str, Pivot, Pivot]] = []
 
@@ -280,7 +302,7 @@ def generate_setups(bars: list[Bar], tick_size: float,
                             direction,
                             index,
                             bars,
-                            known_highs if direction == "BULLISH" else known_lows,
+                            list(active_highs.values()) if direction == "BULLISH" else list(active_lows.values()),
                         )
                         setups.append(Setup(
                             index, direction, start.source_index, end.source_index,
