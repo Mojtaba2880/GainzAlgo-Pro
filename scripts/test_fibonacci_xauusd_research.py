@@ -29,6 +29,7 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual(22, setup.signal_index)
         self.assertAlmostEqual(0.50, setup.retracement)
         self.assertAlmostEqual(93.999, setup.stop_price)
+        self.assertIn(121.0, setup.obstacle_levels)
         self.assertEqual(2.0, setup.target_r)
 
     def test_bearish_setup_is_mirrored(self):
@@ -45,6 +46,7 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual("BEARISH", setup.direction)
         self.assertEqual(22, setup.signal_index)
         self.assertAlmostEqual(206.001, setup.stop_price)
+        self.assertIn(179.0, setup.obstacle_levels)
 
     def test_touch_without_later_close_beyond_extreme_is_not_a_setup(self):
         bars = self.bull[:21] + [
