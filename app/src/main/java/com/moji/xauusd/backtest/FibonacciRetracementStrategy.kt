@@ -183,11 +183,26 @@ object FibonacciRetracementStrategy {
                             candles[index].close < activeTouch.touchExtreme
                         }
                         if (confirmed) {
-                            val obstacleLevels = if (leg.direction == Direction.BULLISH) {
-                                confirmedHighs.map { it.price }
+                            // Keep only opposing pivots formed from the impulse end onward
+                            // that have not been invalidated by a later candle close.
+                            val opposingPivots = if (leg.direction == Direction.BULLISH) {
+                                confirmedHighs
                             } else {
-                                confirmedLows.map { it.price }
+                                confirmedLows
                             }
+                            val obstacleLevels = opposingPivots.asSequence()
+                                .filter { it.sourceIndex >= leg.endIndex && it.confirmedAtIndex <= index }
+                                .filter { pivot ->
+                                    (pivot.confirmedAtIndex + 1..index).none { checkIndex ->
+                                        if (leg.direction == Direction.BULLISH) {
+                                            candles[checkIndex].close > pivot.price
+                                        } else {
+                                            candles[checkIndex].close < pivot.price
+                                        }
+                                    }
+                                }
+                                .map { it.price }
+                                .toList()
                             results += FibonacciSetup(
                                 signalIndex = index,
                                 direction = leg.direction,
