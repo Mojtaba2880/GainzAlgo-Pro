@@ -163,15 +163,17 @@ def _active_obstacle_levels(
     bars: list[Bar],
     confirmed_pivots: list[Pivot],
 ) -> tuple[float, ...]:
-    """Return only post-impulse opposing pivots that remain unbroken at signal time.
+    """Return all confirmed opposing pivots still active at signal time.
 
-    A high pivot ceases to be resistance after a later candle closes above it;
-    a low pivot ceases to be support after a later candle closes below it.
-    Wick probes alone do not invalidate the level.
+    Do not discard a level merely because it predates the impulse: an older,
+    unbroken swing can still be resistance/support in the projected path.
+    A high pivot ceases to be resistance after a later close above it; a low
+    pivot ceases to be support after a later close below it. Wick probes alone
+    do not invalidate the level.
     """
     active: list[float] = []
     for pivot in confirmed_pivots:
-        if pivot.source_index < impulse_end_index or pivot.confirmed_index > signal_index:
+        if pivot.confirmed_index > signal_index:
             continue
         if direction == "BULLISH":
             broken = any(
