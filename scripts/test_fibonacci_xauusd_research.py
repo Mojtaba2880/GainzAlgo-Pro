@@ -51,7 +51,7 @@ class FibonacciResearchTests(unittest.TestCase):
     def test_confirmation_must_be_the_immediately_following_candle(self):
         bars = self.bull[:21] + [
             Bar(self.bull[21].timestamp, 108, 109, 106.5, 107.5),
-            Bar(self.bull[22].timestamp, 107, 107.5, 106, 107),
+            Bar(self.bull[22].timestamp, 100, 102, 99, 100),
             Bar(self.bull[23].timestamp, 108, 111, 107, 110),
         ]
         self.assertEqual([], generate_setups(bars, 0.001))
