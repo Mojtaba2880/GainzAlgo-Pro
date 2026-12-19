@@ -158,7 +158,6 @@ def _last_swing_before(pivots: list[Pivot], source_indexes: list[int], target: i
 
 def _active_obstacle_levels(
     direction: str,
-    impulse_end_index: int,
     signal_index: int,
     bars: list[Bar],
     confirmed_pivots: list[Pivot],
@@ -279,7 +278,6 @@ def generate_setups(bars: list[Bar], tick_size: float,
                         # can obstruct the executable path; already broken levels are stale.
                         obstacles = _active_obstacle_levels(
                             direction,
-                            end.source_index,
                             index,
                             bars,
                             known_highs if direction == "BULLISH" else known_lows,
