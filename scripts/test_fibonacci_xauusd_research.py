@@ -1,0 +1,70 @@
+import unittest
+
+from fibonacci_xauusd_research import Bar, generate_setups, make_mid_bars
+
+
+class FibonacciResearchTests(unittest.TestCase):
+    def setUp(self):
+        rows = [
+            (105,106,104,105),(103,104,102,103),(101,102,100,101),
+            (99,100,98,99),(97,98,96,97),(95,96,94,95),
+            (97,98,96,97),(99,100,98,99),(101,102,100,101),
+            (103,104,102,103),(105,106,104,105),(108,109,107,108),
+            (111,112,110,111),(114,115,113,114),(117,118,116,117),
+            (120,121,119,120),(118,119,117,118),(116,117,115,116),
+            (114,115,113,114),(112,113,111,112),(110,111,109,110),
+            (108,109,106.5,107.5),(109.5,112,109,111),(111,113,110,112),
+        ]
+        self.bull = [
+            Bar(1_800_000_000_000 + i * 300_000, *row)
+            for i, row in enumerate(rows)
+        ]
+
+    def test_bullish_setup_waits_for_confirmed_pivot_and_later_touch_break(self):
+        setups = generate_setups(self.bull, 0.001)
+        self.assertEqual(1, len(setups))
+        setup = setups[0]
+        self.assertEqual("BULLISH", setup.direction)
+        self.assertEqual(21, setup.touch_index)
+        self.assertEqual(22, setup.signal_index)
+        self.assertAlmostEqual(0.50, setup.retracement)
+        self.assertAlmostEqual(93.999, setup.stop_price)
+        self.assertEqual(2.0, setup.target_r)
+
+    def test_bearish_setup_is_mirrored(self):
+        mirrored = [
+            Bar(
+                x.timestamp,
+                300-x.open,
+                300-x.low,
+                300-x.high,
+                300-x.close,
+            ) for x in self.bull
+        ]
+        setup = generate_setups(mirrored, 0.001)[0]
+        self.assertEqual("BEARISH", setup.direction)
+        self.assertEqual(22, setup.signal_index)
+        self.assertAlmostEqual(206.001, setup.stop_price)
+
+    def test_touch_without_later_close_beyond_extreme_is_not_a_setup(self):
+        bars = self.bull[:21] + [
+            Bar(self.bull[21].timestamp, 108, 109, 106.5, 107.5),
+            Bar(self.bull[22].timestamp, 108, 108.5, 106, 107),
+            Bar(self.bull[23].timestamp, 107, 108, 106, 107),
+        ]
+        self.assertEqual([], generate_setups(bars, 0.001))
+
+    def test_mid_price_requires_exactly_aligned_bid_ask(self):
+        bid = self.bull[:2]
+        ask = [Bar(x.timestamp, x.open+0.02, x.high+0.02, x.low+0.02, x.close+0.02) for x in bid]
+        self.assertEqual(2, len(make_mid_bars(bid, ask)))
+        with self.assertRaises(ValueError):
+            make_mid_bars(bid, ask[::-1])
+
+    def test_invalid_tick_size_is_rejected(self):
+        with self.assertRaises(ValueError):
+            generate_setups(self.bull, 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
