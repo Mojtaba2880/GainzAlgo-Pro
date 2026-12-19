@@ -30,6 +30,21 @@ class ChartTextAssessmentTest {
         assertTrue(ok.timeAxisAnchors.all { it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER })
     }
 
+    @Test fun marksSinglePriceTokenInsideMixedOcrLineAsEstimatedNotExact() {
+        val result = ChartOcrInspector.assess(
+            listOf(
+                OcrLine("XAUUSD M5", 20, 20, 260, 55),
+                OcrLine("BUY 2345.10", 1440, 250, 1580, 280),
+                OcrLine("2346.20", 1440, 400, 1530, 430),
+                OcrLine("09:30", 300, 850, 360, 880),
+                OcrLine("09:35", 500, 850, 560, 880)
+            ), 1600, 900
+        )
+        assertEquals(AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE, result.priceAxisAnchors[0].positionMethod)
+        assertTrue(result.priceAxisAnchors[0].xCenterPx > 1440)
+        assertEquals(AxisAnchorPositionMethod.OCR_LINE_CENTER, result.priceAxisAnchors[1].positionMethod)
+    }
+
     @Test fun normalizesThousandsSeparatorsAndExplicitSlashSymbol() {
         val result = ChartOcrInspector.assess(
             listOf(
