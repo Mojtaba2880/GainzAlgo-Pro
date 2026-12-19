@@ -7,7 +7,8 @@ data class TradeProposal(
     val signalIndex: Int,
     val direction: Direction,
     val stopPrice: Double,
-    val targetPrice: Double
+    val targetPrice: Double,
+    val targetRMultiple: Double? = null
 )
 
 data class ExecutionCosts(
@@ -69,6 +70,9 @@ object BacktestEngine {
         val ordered = proposals.sortedBy { it.signalIndex }
         require(ordered.all { it.signalIndex in 0 until candles.lastIndex })
         require(ordered.all { it.direction != Direction.NEUTRAL })
+        require(ordered.all { proposal ->
+            proposal.targetRMultiple == null || proposal.targetRMultiple.isFinite() && proposal.targetRMultiple > 0.0
+        }) { "A dynamic target R multiple must be finite and positive." }
         require(ordered.all { it.signalIndex in costs.swapPriceEquivalentPerUnitBySignalIndex }) {
             "A per-trade swap amount is required for every signal index."
         }
@@ -84,12 +88,17 @@ object BacktestEngine {
                 Direction.BEARISH -> proposal.stopPrice - entry
                 Direction.NEUTRAL -> 0.0
             }
+            val resolvedTarget = proposal.targetRMultiple?.let { multiple ->
+                entry + (if (proposal.direction == Direction.BULLISH) 1.0 else -1.0) * stopDistance * multiple
+            } ?: proposal.targetPrice
             val rewardDistance = when (proposal.direction) {
-                Direction.BULLISH -> proposal.targetPrice - entry
-                Direction.BEARISH -> entry - proposal.targetPrice
+                Direction.BULLISH -> resolvedTarget - entry
+                Direction.BEARISH -> entry - resolvedTarget
                 Direction.NEUTRAL -> 0.0
             }
-            if (!stopDistance.isFinite() || !rewardDistance.isFinite() || stopDistance <= 0.0 || rewardDistance <= 0.0) {
+            if (!stopDistance.isFinite() || !resolvedTarget.isFinite() || !rewardDistance.isFinite() ||
+                stopDistance <= 0.0 || rewardDistance <= 0.0
+            ) {
                 details += BacktestTrade(proposal.signalIndex, entryIndex, entryIndex, proposal.direction, entry, entry,
                     TradeOutcome.INVALID, 0.0)
                 continue
@@ -110,7 +119,7 @@ object BacktestEngine {
             for (i in entryIndex..lastIndex) {
                 val bar = candles[i]
                 val stopHit = if (proposal.direction == Direction.BULLISH) bar.low <= proposal.stopPrice else bar.high >= proposal.stopPrice
-                val targetHit = if (proposal.direction == Direction.BULLISH) bar.high >= proposal.targetPrice else bar.low <= proposal.targetPrice
+                val targetHit = if (proposal.direction == Direction.BULLISH) bar.high >= resolvedTarget else bar.low <= resolvedTarget
                 if (stopHit) {
                     exitIndex = i
                     // A gap through the stop receives the worse opening price.
@@ -120,7 +129,7 @@ object BacktestEngine {
                 }
                 if (targetHit) {
                     exitIndex = i
-                    exitPrice = proposal.targetPrice
+                    exitPrice = resolvedTarget
                     outcome = TradeOutcome.WIN
                     break
                 }
