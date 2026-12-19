@@ -62,6 +62,16 @@ This replaces the earlier 27.60% score from the narrower 25-row draft scorecard.
 
 PR #4 contains additional unmerged safeguards for visible-candle cardinality and screenshot/feed reconciliation. Those changes are deliberately excluded from this `main` baseline until merged after full validation. Their existence does not establish that a pixel-to-OHLC detector is implemented.
 
+## PR #4 feature-branch snapshot — 2026-12-20
+
+This is a separate, non-merged working-branch calculation; it does not replace the `main` baseline above.
+
+- PR #4 branch head inspected: `2ef69c8df52221629332f84b4c9f820b2efd4643`.
+- The only score adjustment against the 29-row baseline is `Session, temporal and seasonality analysis` (weight 4): main has session windows only and is scored at factor 0.25 (1.00 earned). PR #4 adds an implemented descriptive temporal engine with explicit bar-open/bar-close convention, cadence and gap audit, DST-aware IANA-zone sessions, session overlap, opening-range completeness, hour/weekday distributions, and regression tests. This branch is scored conservatively at factor 0.50 (2.00 earned) because it is implemented but not fully operationally validated; no predictive timing edge is claimed.
+- All other row factors remain unchanged. The feature-branch working calculation is therefore **24.45 / 100 = 24.45%** (23.45 main baseline + 1.00 temporal-analysis point).
+- Android CI run #333 succeeded for earlier PR #4 commit `899ddbd515333754bb029e90b5e34906fdd5861f`, including unit tests, debug APK assembly and API 36 emulator smoke test. The current head `2ef69c8df52221629332f84b4c9f820b2efd4643` adds the temporal-note interpolation fix and its regression test; GitHub currently reports no workflow run or commit status for this head. The current-head follow-up test is therefore pending, not passed.
+- This branch score does not award any points for pixel-to-OHLC extraction: the detector and labelled real-chart validation corpus still do not exist. PR #4 remains an open draft and is not included in the merged-main score.
+
 ## Material blockers
 
 1. A labelled real-chart corpus and a validated image-to-OHLC extractor do not exist.
