@@ -29,6 +29,11 @@ object ChartFeedMatcher {
         require(calibration.maximumPriceDifference.isFinite() && calibration.maximumPriceDifference >= 0.0)
         require(calibration.maximumTimestampDifferenceMillis >= 0L)
         require(calibration.minimumOverlappingCandles >= 2)
+        require(extracted.all { it.isValid() } && reference.all { it.isValid() })
+        require(extracted.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis })
+        require(reference.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis })
+        require(imageSha256.matches(Regex("[a-fA-F0-9]{64}")))
+        require(provider.isNotBlank())
         val usedReferenceTimes = mutableSetOf<Long>()
         val overlaps = extracted.mapNotNull { image ->
             val nearest = reference.asSequence()
@@ -55,7 +60,7 @@ object ChartFeedMatcher {
             timeframe, imageSha256, provider, matched, worstOhlcDifference,
             calibration.maximumPriceDifference, maxTimeDifference,
             calibration.maximumTimestampDifferenceMillis,
-            verified = calibration.calibrationApproved && enough && imageSha256.isNotBlank() && provider.isNotBlank()
+            verified = calibration.calibrationApproved && enough
         )
     }
 }
