@@ -156,7 +156,7 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertIsNone(summary["expectancy_gross_R_after_spread"])
 
     def test_2026_ytd_oos_period_counts_only_closed_trades_and_right_censors_open(self):
-        start = int(datetime(2026, 12, 19, 23, 45, tzinfo=timezone.utc).timestamp() * 1000)
+        start = int(datetime(2026, 12, 19, 23, 25, tzinfo=timezone.utc).timestamp() * 1000)
         bid = [
             Bar(start + i * 300_000, 2000.0, 2002.0, 1998.0, 2000.0 + i * 0.1)
             for i in range(5)
