@@ -5,13 +5,13 @@ Native Android application for XAUUSD chart intake and evidence-based M5 analysi
 ## Scope
 - XAUUSD only.
 - M5 is the only execution timeframe.
-- D1 is optional; required intake order is H4 → H1 → M15 → M5.
+- The D1 screenshot showing the closed-market panel is always ignored; analysis uses H4 → H1 → M15 → M5.
 - Higher timeframes are contextual only.
 - No broker order execution.
 - No fabricated prices, candle values, win probabilities or trade signals.
 
 ## Current code
-- Persian RTL Android UI, Photo Picker, private image storage, SHA-256, ordered intake and downstream invalidation.
+- Persian RTL Android UI, Photo Picker, private image storage, SHA-256, ordered H4 → H1 → M15 → M5 intake, with D1 excluded and unable to invalidate analysis images.
 - On-device OCR for chart title/timeframe and labels located near price/time axes. It does **not** extract OHLC candles.
 - Read-only Biquote XAUUSD reference quote and multi-timeframe bars. This is not the user's broker feed; its documentation describes mixed-source OHLC.
 - Initial closed-bar market-structure and OHLC context features.
