@@ -4,7 +4,6 @@ import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 
 data class EconomicEvent(
@@ -41,12 +40,10 @@ object EconomicNewsFilter {
         if (snapshot.fetchedAtMillis > nowMillis + 30_000L || nowMillis - snapshot.fetchedAtMillis > 5 * 60_000L) {
             return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("دادهٔ تقویم اقتصادی کهنه یا زمان‌دار نیست."), null)
         }
-        val today = Instant.ofEpochMilli(nowMillis).atZone(ZoneOffset.UTC).toLocalDate()
         val relevant = snapshot.events.filter { it.currency == "USD" && it.importance.equals("high", true) }
         val untimedToday = relevant.firstOrNull { event ->
             event.timeMillis == null && event.timeMode != "exact" &&
-                event.id.isNotBlank() && snapshot.events.any { it.id == event.id } &&
-                event.name.isNotBlank() && event.timeMillis == null
+                event.id.isNotBlank() && event.name.isNotBlank()
         }
         if (untimedToday != null) {
             return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("رویداد مهم USD زمان دقیق ندارد: ${untimedToday.name}."), untimedToday)
