@@ -31,7 +31,7 @@ data class CalibratedTimeAxisCandidate internal constructor(
 
     fun pixelXAt(epochMillis: Long): Double? {
         if (epochMillis < minimumEpochMillis || epochMillis > maximumEpochMillis) return null
-        val x = (epochMillis - epochMillisAtPixelZero) / millisPerPixel
+        val x = (epochMillis.toDouble() - epochMillisAtPixelZero) / millisPerPixel
         return x.takeIf { it.isFinite() && it >= minimumPixelX && it <= maximumPixelX }
     }
 }
@@ -95,8 +95,10 @@ object TimeAxisCalibrator {
         if (errors.isNotEmpty()) return TimeAxisCalibrationResult.Rejected(errors.distinct())
 
         val ordered = parsed.sortedBy { it.first.xCenterPx }
-        val timeDeltas = ordered.zipWithNext { a, b -> b.second.toEpochMilli() - a.second.toEpochMilli() }
-        if (timeDeltas.any { it <= 0L }) {
+        val timeDeltas = ordered.zipWithNext { a, b ->
+            runCatching { Math.subtractExact(b.second.toEpochMilli(), a.second.toEpochMilli()) }.getOrNull()
+        }
+        if (timeDeltas.any { it == null || it <= 0L }) {
             return TimeAxisCalibrationResult.Rejected(listOf("Date-time labels must increase strictly from left to right."))
         }
         val meanX = ordered.map { it.first.xCenterPx.toDouble() }.average()
