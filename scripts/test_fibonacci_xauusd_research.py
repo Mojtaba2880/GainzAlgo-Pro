@@ -48,6 +48,14 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertAlmostEqual(206.001, setup.stop_price)
         self.assertIn(179.0, setup.obstacle_levels)
 
+    def test_confirmation_must_be_the_immediately_following_candle(self):
+        bars = self.bull[:21] + [
+            Bar(self.bull[21].timestamp, 108, 109, 106.5, 107.5),
+            Bar(self.bull[22].timestamp, 107, 107.5, 106, 107),
+            Bar(self.bull[23].timestamp, 108, 111, 107, 110),
+        ]
+        self.assertEqual([], generate_setups(bars, 0.001))
+
     def test_touch_without_later_close_beyond_extreme_is_not_a_setup(self):
         bars = self.bull[:21] + [
             Bar(self.bull[21].timestamp, 108, 109, 106.5, 107.5),
