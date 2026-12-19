@@ -306,7 +306,10 @@ object TemporalAnalysisEngine {
             val expectedTimes = (0 until expectedBars).map { index ->
                 start + index * config.expectedBarDurationMillis
             }
-            val complete = expectedTimes.all { it in present }
+            // Coverage must be exact: off-grid or duplicate-count extra bars inside the
+            // opening window make the range incomplete even when all expected timestamps exist.
+            val complete = observed.size == expectedBars && present.size == expectedBars &&
+                expectedTimes.all { it in present }
             val high = observed.maxOfOrNull { it.candle.high }.takeIf { complete }
             val low = observed.minOfOrNull { it.candle.low }.takeIf { complete }
             OpeningRangeSummary(
