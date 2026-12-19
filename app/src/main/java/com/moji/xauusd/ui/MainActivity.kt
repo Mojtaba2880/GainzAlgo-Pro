@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
         val feedText = when {
             marketRefreshing -> "در حال دریافت قیمت و کندل‌های مرجع…"
             snapshot == null -> "هنوز فید بازار دریافت نشده است."
-            quote != null -> "منبع: ${quote.source} · Bid: ${quote.bid} · Ask: ${quote.ask} · Spread: ${quote.spread} · سن قیمت: ${quote.quoteAgeSeconds} ثانیه · وضعیت: ${quote.marketState}\nکندل‌های بسته: " + snapshot.candlesByTimeframe.map { "${it.key}: ${it.value.size}" }.joinToString(" | ") + "\nتقویم USD: " + (snapshot.newsFilter?.status?.name ?: "UNKNOWN") + (snapshot.newsFilter?.reasons?.joinToString("؛ ") ?: "تقویم دریافت نشده") + if (snapshot.verified) "\nساختار پاسخ فید معتبر است؛ تطبیق با تصویر هنوز انجام نشده." else "\n" + snapshot.errors.joinToString("؛ ")
+            quote != null -> "فید مرجع Biquote است و لزوماً با قیمت بروکر نمودار شما یکی نیست.\nمنبع quote: ${quote.source} · Bid: ${quote.bid} · Ask: ${quote.ask} · Spread: ${quote.spread} · سن قیمت: ${quote.quoteAgeSeconds} ثانیه · وضعیت: ${quote.marketState}\nکندل‌های بسته: " + snapshot.candlesByTimeframe.map { "${it.key}: ${it.value.size}" }.joinToString(" | ") + "\nتقویم USD: " + (snapshot.newsFilter?.status?.name ?: "UNKNOWN") + (snapshot.newsFilter?.reasons?.joinToString("؛ ") ?: "تقویم دریافت نشده") + if (snapshot.verified) "\nساختار پاسخ فید معتبر است؛ تطبیق با تصویر هنوز انجام نشده." else "\n" + snapshot.errors.joinToString("؛ ")
             else -> snapshot.errors.joinToString("؛ ").ifBlank { "فید بازار فعلاً در دسترس نیست." }
         }
         content.addView(text(feedText, 12, if (snapshot?.verified == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 6))
