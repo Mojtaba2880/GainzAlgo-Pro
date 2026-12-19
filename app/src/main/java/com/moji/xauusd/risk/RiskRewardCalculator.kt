@@ -18,6 +18,11 @@ data class RiskRewardInput(
 )
 
 data class RiskRewardPlan(
+    val direction: Direction,
+    val entryPrice: Double,
+    val stopPrice: Double,
+    val target1Price: Double,
+    val target2Price: Double,
     val valid: Boolean,
     val stopDistance: Double,
     val totalRoundTripCost: Double,
@@ -68,6 +73,7 @@ object RiskRewardCalculator {
         val trigger = input.entryPrice + sign * stopDistance * input.riskFreeTriggerR
         val breakEvenStop = input.entryPrice + sign * cost
         return RiskRewardPlan(
+            input.direction, input.entryPrice, input.stopPrice, input.target1Price, input.target2Price,
             errors.isEmpty(), stopDistance, cost, netRisk, netReward1, netReward2,
             if (netRisk > 0.0) netReward1 / netRisk else 0.0,
             if (netRisk > 0.0) netReward2 / netRisk else 0.0,
