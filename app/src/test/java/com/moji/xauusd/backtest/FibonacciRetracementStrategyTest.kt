@@ -51,7 +51,8 @@ class FibonacciRetracementStrategyTest {
         assertEquals(22, setup.signalIndex)
         assertEquals(93.99, setup.stopPrice, 0.000001)
         assertEquals(2.0, setup.targetR, 0.000001)
-        assertFalse("No prior opposing swing exists in this small fixture", setup.obstacleAssessmentAvailable)
+        assertTrue(setup.obstacleAssessmentAvailable)
+        assertTrue(setup.obstacleLevels.any { kotlin.math.abs(it - 121.0) < 0.000001 })
     }
 
     @Test fun bearishSetupMirrorsBullishConfirmationRules() {
