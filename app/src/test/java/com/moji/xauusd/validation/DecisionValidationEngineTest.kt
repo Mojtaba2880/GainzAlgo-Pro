@@ -61,7 +61,7 @@ class DecisionValidationEngineTest {
             CandleExtractionEvidence(tf, hash, candles(tf), true, "extractor-v1", "candle-study-001", true)
         }
         val matches = required.associateWith { tf ->
-            ChartFeedMatch(tf, hash, "reference-provider", "feed-study-001", true, 0.0, 0.1, 0L, 0L, true)
+            ChartFeedMatch(tf, hash, "reference-provider", "feed-study-001", true, 0.0, 0.1, 0L, 0L, true, 50, 50, 1.0, 1.0)
         }
         val feedBars = required.associate { tf ->
             val key = when (tf) {
