@@ -24,10 +24,10 @@ This file separates code that exists from features that are actually validated. 
 | Session | DST-aware London/New York opening windows and UTC Asia window | Partial; exact user strategy windows and holiday/session calendar validation missing |
 | Risk / Reward | Exact entry/SL/TP1/TP2 prices, cost-adjusted break-even trigger/stop, partial fraction, explicit swap amount | Calculator implemented; not connected to a validated strategy |
 | News / fundamentals | USD high-impact calendar window; UNKNOWN blocks rather than CLEAR | Partial; calendar runtime/source validation and broader fundamental context missing |
-| Backtesting | Conservative OHLC simulator; next-bar entry; stop-first ambiguous bars; explicit spread/slippage/commission and per-trade swap | Framework only; no strategy, validated historical dataset, execution calibration or walk-forward report |
+| Backtesting | Conservative OHLC simulator; next-bar entry; stop-first ambiguous bars; explicit costs; causal Fibonacci M5 setup engine with 5/5 pivots, 38.2/50 retracement, later touch-candle break, one-tick-beyond-swing stop, dynamic 2R target and prior opposing-pivot obstacle gate | Strategy code and synthetic unit tests exist; no broker-verified tick size, historical bid/ask backtest, strong S/R model, calibrated costs or empirical walk-forward report |
 | Probability | Brier score and reliability bins; requires OOS rows and approved sample-size/calibration studies; deterministic bootstrap confidence intervals | Framework only; no independent dataset, sample-size power study or calibrated model |
 | Decision gate | Typed fail-closed checks for image, OCR, extraction, feed match, news, stats, risk, both scenarios and independent review | Framework only; extraction and validated evidence not available; must remain closed |
-| Final M5 decision | No production signal generation | Not implemented |
+| Final M5 decision | Fibonacci engine emits research proposals only; no production signal generation | Not implemented; obstacle pivots are a conservative proxy, news/cost/risk/daily-limit/independent-review gates are not fully connected |
 | APK / device | CI unit tests, debug APK assembly and API 36 emulator smoke test | Physical Galaxy M33 test and live-feed runtime validation remain separate release checks |
 
 ## Non-negotiable release blockers
