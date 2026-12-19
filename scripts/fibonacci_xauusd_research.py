@@ -23,7 +23,6 @@ from typing import Iterable
 INTERVAL_MS = 300_000
 LEFT_RIGHT_BARS = 5
 TARGET_R = 2.0
-MAX_HOLDING_BARS = 48
 MAX_TRADES_PER_UTC_DAY = 3
 MAX_BARS_AFTER_PIVOT_CONFIRMATION = 2**31 - 1
 DEFAULT_RETRACEMENTS = (0.382, 0.50)
@@ -352,10 +351,12 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
                                 entry, setup.stop_price, target, entry, "INVALID_OBSTACLE", 0.0, True))
             continue
 
-        last_index = min(len(bid) - 1, entry_index + MAX_HOLDING_BARS - 1)
+        # No time-based exit exists in the user's rules. Keep the position open until
+        # SL/TP or the end of available data; right-censored positions are not closed trades.
+        last_index = len(bid) - 1
         exit_index = last_index
         exit_price = bid[last_index].close if long else ask[last_index].close
-        outcome = "TIMEOUT"
+        outcome = "OPEN_AT_DATA_END"
         for i in range(entry_index, last_index + 1):
             stop_hit = bid[i].low <= setup.stop_price if long else ask[i].high >= setup.stop_price
             target_hit = bid[i].high >= target if long else ask[i].low <= target
@@ -371,16 +372,16 @@ def backtest(bid: list[Bar], ask: list[Bar], setups: list[Setup]) -> list[Trade]
                 break
         gross = (exit_price - entry) if long else (entry - exit_price)
         gross_r = gross / stop_distance
-        normalized = "WIN" if gross_r > 0 else "LOSS" if gross_r < 0 else outcome
         trades.append(Trade(setup.signal_index, entry_index, exit_index, setup.direction,
-                            entry, setup.stop_price, target, exit_price, normalized, gross_r))
+                            entry, setup.stop_price, target, exit_price, outcome, gross_r))
         daily_counts[day] = daily_counts.get(day, 0) + 1
         available_from = exit_index + 1
     return trades
 
 
 def metrics(trades: list[Trade]) -> dict:
-    valid = [x for x in trades if x.outcome in {"WIN", "LOSS", "TIMEOUT"}]
+    valid = [x for x in trades if x.outcome in {"WIN", "LOSS"}]
+    censored = [x for x in trades if x.outcome == "OPEN_AT_DATA_END"]
     wins = [x for x in valid if x.gross_r_after_spread > 0]
     losses = [x for x in valid if x.gross_r_after_spread < 0]
     gross_profit = sum(x.gross_r_after_spread for x in wins)
@@ -394,8 +395,9 @@ def metrics(trades: list[Trade]) -> dict:
         streak = streak + 1 if trade.gross_r_after_spread < 0 else 0
         max_streak = max(max_streak, streak)
     return {
-        "trades_including_timeouts": len(valid),
-        "invalid_or_blocked": len(trades) - len(valid),
+        "closed_trades": len(valid),
+        "open_at_data_end_right_censored": len(censored),
+        "invalid_or_blocked": len(trades) - len(valid) - len(censored),
         "wins": len(wins),
         "losses": len(losses),
         "win_rate_descriptive_only": len(wins) / len(valid) if valid else None,
@@ -423,7 +425,7 @@ def run_period(bid: list[Bar], all_trades: list[Trade], start: str, end: str) ->
     # counted as a completed observation in this period.
     completed_in_period = [
         trade for trade in entered_in_period
-        if bid[trade.exit_index].timestamp < end_ms
+        if bid[trade.exit_index].timestamp < end_ms and trade.outcome != "OPEN_AT_DATA_END"
     ]
     return {
         "period_utc": {"start_inclusive": start, "end_exclusive": end},
@@ -511,7 +513,7 @@ def main() -> None:
             "first_target_milestone_R": 1.0,
             "final_target_R": TARGET_R,
             "partial_exit_note": "TP1 is recorded as a 1R milestone only; no partial fraction was specified in the user's rules, so the simulator does not invent one.",
-            "maximum_holding_bars": MAX_HOLDING_BARS,
+            "time_exit": "none; positions remain open until SL/TP or right-censored at the end of available data",
             "obstacle_filter": "prior confirmed opposing swing pivots; absence of evidence invalidates setup",
         },
         "all_periods": metrics(trades),
@@ -526,6 +528,7 @@ def main() -> None:
             "Bid/ask spread is represented by separate executable-side OHLC; no intrabar tick path is available.",
             "Commission, slippage, swap, historical economic-news windows and broker-specific stop rules are not included.",
             "TP1 at 1R is a milestone only; partial-exit fraction and break-even transition are not simulated because no fraction/rule was specified.",
+            "No time-based exit is specified; positions still open at the end of the dataset are right-censored and excluded from closed-trade performance metrics.",
             "Prior swing pivots are only a conservative obstacle proxy, not a validated strong support/resistance model.",
             "No statistical power study, independent probability calibration or independent research review is supplied.",
             "Metrics are descriptive research results, not expected future performance or a win probability.",
