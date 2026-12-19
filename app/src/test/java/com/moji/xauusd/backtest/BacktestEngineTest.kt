@@ -1,0 +1,46 @@
+package com.moji.xauusd.backtest
+
+import com.moji.xauusd.market.Candle
+import com.moji.xauusd.market.Direction
+import org.junit.Assert.*
+import org.junit.Test
+
+class BacktestEngineTest {
+    private fun bars(vararg values: Double) = values.mapIndexed { i, close ->
+        Candle(i * 300_000L + 1, close, close + 1.0, close - 1.0, close)
+    }
+    private val costs = ExecutionCosts(0.2, 0.1, 0.0)
+
+    @Test fun signalEntersOnlyOnFollowingBarAndCountsTarget() {
+        val result = BacktestEngine.run(
+            bars(100.0, 100.0, 101.0, 102.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 98.0, 102.0)), costs
+        )
+        assertEquals(1, result.trades)
+        assertEquals(1, result.wins)
+        assertEquals(1, result.tradesDetail.single().entryIndex)
+    }
+
+    @Test fun sameBarStopAndTargetUsesPessimisticStopFirst() {
+        val result = BacktestEngine.run(
+            bars(100.0, 100.0, 100.0, 100.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 99.0, 101.0)), costs
+        )
+        assertEquals(1, result.losses)
+        assertEquals(TradeOutcome.LOSS, result.tradesDetail.single().outcome)
+    }
+
+    @Test fun invalidRiskRewardProposalIsNotCountedAsAValidTrade() {
+        val result = BacktestEngine.run(
+            bars(100.0, 100.0, 100.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 101.0, 102.0)), costs
+        )
+        assertEquals(0, result.wins)
+        assertEquals(TradeOutcome.INVALID, result.tradesDetail.single().outcome)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun refusesUnspecifiedOrInvalidCosts() {
+        BacktestEngine.run(bars(100.0, 100.0, 100.0), emptyList(), ExecutionCosts(-1.0, 0.0, 0.0))
+    }
+}
