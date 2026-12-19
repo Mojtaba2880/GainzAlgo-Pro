@@ -58,7 +58,11 @@ object ScreenshotCandleSeriesMapper {
         }
 
         for (index in 1 until mapped.size) {
-            val delta = mapped[index].timestampEpochMillis - mapped[index - 1].timestampEpochMillis
+            val delta = runCatching {
+                Math.subtractExact(mapped[index].timestampEpochMillis, mapped[index - 1].timestampEpochMillis)
+            }.getOrElse {
+                return Result.failure(IllegalArgumentException("Visible candle timestamp difference overflows at index $index."))
+            }
             if (delta != expectedBarDurationMillis) {
                 return Result.failure(IllegalArgumentException(
                     "Visible candle interval at index $index is not exactly the declared timeframe; series rejected."
