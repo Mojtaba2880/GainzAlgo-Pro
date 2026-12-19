@@ -44,7 +44,7 @@ data class MarketContext(
  * or a trade probability. Missing volume-at-price remains explicitly unavailable.
  */
 object TechnicalFeatureEngine {
-    fun analyze(candles: List<Candle>, tickVolumeSource: String? = null): MarketContext {
+    fun analyze(candles: List<Candle>, tickVolumeSource: String? = null, volumeSourceVerified: Boolean = false): MarketContext {
         val structure = MarketStructureEngine.analyze(candles)
         require(structure.dataValid) { structure.validationErrors.joinToString("; ") }
         val atr = atr(candles, 14)
@@ -53,11 +53,11 @@ object TechnicalFeatureEngine {
         val efficiency = efficiencyRatio(candles, 10)
         val session = sessionWindow(candles.last().epochMillis)
         val patterns = priceAction(candles)
-        val wyckoff = wyckoffCandidates(candles)
+        val hasVolume = volumeSourceVerified && !tickVolumeSource.isNullOrBlank() && candles.all { it.tickVolume != null }
+        val wyckoff = wyckoffCandidates(candles, hasVolume)
         val sr = supportResistance(structure.events, atr ?: 0.0)
         val zones = structure.events.filter { it.type == EventType.ORDER_BLOCK_CANDIDATE }
             .map { PriceZone(it.lowerBound, it.upperBound, it.price, 1, "order-block-candidate") }
-        val hasVolume = candles.all { it.tickVolume != null }
         val relativeVolume = if (hasVolume) {
             val values = candles.takeLast(21).mapNotNull { it.tickVolume }
             if (values.size >= 11) {
@@ -67,7 +67,6 @@ object TechnicalFeatureEngine {
         } else null
         val notes = buildList {
             if (!hasVolume) add("حجم معتبر در تمام کندل‌ها موجود نیست؛ تحلیل حجم غیرفعال است.")
-            if (hasVolume && tickVolumeSource.isNullOrBlank()) add("نوع/منبع tick volume مشخص نشده؛ حجم فقط داده خام است و در نتیجه‌گیری استفاده نمی‌شود.")
             add("Auction Market Theory بدون دادهٔ توزیع حجم در قیمت یا TPO واقعی قابل محاسبه نیست.")
             add("Wyckoff و Price Action فقط candidate هستند و به‌تنهایی سیگنال محسوب نمی‌شوند.")
         }
@@ -147,7 +146,7 @@ object TechnicalFeatureEngine {
         }
     }
 
-    private fun wyckoffCandidates(candles: List<Candle>): List<WyckoffCandidate> {
+    private fun wyckoffCandidates(candles: List<Candle>, volumeVerified: Boolean): List<WyckoffCandidate> {
         if (candles.size < 22) return emptyList()
         val current = candles.last()
         val range = candles.subList(candles.size - 21, candles.lastIndex)
@@ -156,7 +155,7 @@ object TechnicalFeatureEngine {
         return buildList {
             if (current.low < priorLow && current.close > priorLow) add(WyckoffCandidate.SPRING)
             if (current.high > priorHigh && current.close < priorHigh) add(WyckoffCandidate.UPTHRUST)
-            val volumes = candles.takeLast(21).mapNotNull { it.tickVolume }
+            val volumes = if (volumeVerified) candles.takeLast(21).mapNotNull { it.tickVolume } else emptyList()
             if (volumes.size == 21) {
                 val baseline = volumes.dropLast(1).sorted()[10]
                 if (baseline > 0.0 && current.close > priorHigh && current.tickVolume!! > baseline * 1.5) add(WyckoffCandidate.SOS_CANDIDATE)
