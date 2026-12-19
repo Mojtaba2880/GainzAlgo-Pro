@@ -106,6 +106,8 @@ data class ChartFeedMatch(
     val verified: Boolean,
     val overlapCount: Int,
     val extractedCount: Int,
+    /** Worst per-candle OHLC price deviation across the exact matched screenshot candles. */
+    val priceDifference: Double,
     val overlapRatio: Double,
     val minimumOverlapRatio: Double,
     /** Exact, chronological timestamps shared by the screenshot-derived candles and reference feed. */
@@ -226,20 +228,53 @@ object DecisionValidationEngine {
             // Aggregate overlap counts are insufficient: prove the exact one-to-one timestamp
             // mapping for every candle visible in this screenshot. Extra feed history is never
             // part of the screenshot-derived sequence.
+            val alignedReferenceBars = extracted?.candles?.map { screenshotCandle ->
+                referenceBarsForMatch
+                    ?.filter { it.epochMillis == screenshotCandle.epochMillis }
+                    ?.singleOrNull()
+            }
             val exactTimestampOverlap = extractedTimestamps != null &&
                 match != null &&
                 referenceBarsForMatch != null &&
                 extractedTimestamps.isNotEmpty() &&
                 extractedTimestamps.distinct().size == extractedTimestamps.size &&
                 match.matchedCandleTimestampsMillis == extractedTimestamps &&
-                extractedTimestamps.all { timestamp ->
-                    referenceBarsForMatch.count { it.epochMillis == timestamp } == 1
+                alignedReferenceBars != null &&
+                alignedReferenceBars.size == extractedTimestamps.size &&
+                alignedReferenceBars.all { it != null }
+
+            // Matching timestamps alone is not enough: verify every extracted candle's
+            // OHLC against the one and only reference bar at that timestamp. priceDifference
+            // records the worst per-field deviation across the entire visible screenshot set.
+            val calculatedWorstOhlcDifference = if (
+                exactTimestampOverlap && extracted != null && alignedReferenceBars != null
+            ) {
+                extracted.candles.indices.maxOf { index ->
+                    val screenshotCandle = extracted.candles[index]
+                    val referenceCandle = alignedReferenceBars[index]!!
+                    maxOf(
+                        kotlin.math.abs(screenshotCandle.open - referenceCandle.open),
+                        kotlin.math.abs(screenshotCandle.high - referenceCandle.high),
+                        kotlin.math.abs(screenshotCandle.low - referenceCandle.low),
+                        kotlin.math.abs(screenshotCandle.close - referenceCandle.close)
+                    )
                 }
+            } else {
+                Double.POSITIVE_INFINITY
+            }
+            val reportedOhlcDifferenceIsConsistent = match != null &&
+                calculatedWorstOhlcDifference.isFinite() &&
+                match.priceDifference.isFinite() &&
+                kotlin.math.abs(match.priceDifference - calculatedWorstOhlcDifference) <=
+                    1e-9 * maxOf(1.0, calculatedWorstOhlcDifference, match.priceDifference)
+
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
                 match.imageSha256 != image.sha256 || match.provider.isBlank() || match.calibrationStudyId.isBlank() ||
                 !match.priceDifference.isFinite() || !match.allowedPriceDifference.isFinite() ||
                 match.allowedPriceDifference < 0.0 || match.priceDifference < 0.0 ||
                 match.priceDifference > match.allowedPriceDifference ||
+                !reportedOhlcDifferenceIsConsistent ||
+                calculatedWorstOhlcDifference > match.allowedPriceDifference ||
                 match.timestampDifferenceMillis < 0L ||
                 match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis ||
                 visibleCount == null || match.overlapCount != visibleCount.visibleCandleCount ||
@@ -248,7 +283,7 @@ object DecisionValidationEngine {
                 !match.overlapRatio.isFinite() || match.overlapRatio != 1.0 ||
                 !match.minimumOverlapRatio.isFinite() ||
                 match.minimumOverlapRatio !in 0.0..1.0 || match.overlapRatio !in match.minimumOverlapRatio..1.0
-            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست یا تعداد کندل‌های آن با تعداد قابل‌مشاهده در تصویر برابر نیست."
+            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست یا تعداد/قیمت کندل‌های آن با کندل‌های قابل‌مشاهده در تصویر برابر نیست."
         }
         val feedTimeframes = buildList {
             if (Timeframe.D1 in evidence.images) add("D1" to 86_400_000L)
