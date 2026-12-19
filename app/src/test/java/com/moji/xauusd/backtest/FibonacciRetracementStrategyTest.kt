@@ -55,6 +55,33 @@ class FibonacciRetracementStrategyTest {
         assertTrue(setup.obstacleLevels.any { kotlin.math.abs(it - 121.0) < 0.000001 })
     }
 
+    @Test fun keepsPreImpulseConfirmedResistanceWhileItRemainsUnbroken() {
+        val prelude = listOf(
+            doubleArrayOf(110.0,111.0,109.0,110.0),
+            doubleArrayOf(114.0,115.0,113.0,114.0),
+            doubleArrayOf(118.0,119.0,117.0,118.0),
+            doubleArrayOf(122.0,123.0,121.0,122.0),
+            doubleArrayOf(126.0,127.0,125.0,126.0),
+            doubleArrayOf(129.0,132.0,128.0,130.0),
+            doubleArrayOf(125.0,128.0,123.0,125.0),
+            doubleArrayOf(120.0,123.0,118.0,120.0),
+            doubleArrayOf(115.0,118.0,113.0,115.0),
+            doubleArrayOf(110.0,113.0,108.0,110.0),
+            doubleArrayOf(105.0,108.0,103.0,105.0),
+            doubleArrayOf(100.0,103.0,98.0,100.0)
+        )
+        val result = FibonacciRetracementStrategy.generate(
+            series(prelude + bullishFixture()), minimumTickSize = 0.01
+        )
+
+        assertTrue(
+            result.any { setup ->
+                setup.direction == Direction.BULLISH &&
+                    setup.obstacleLevels.any { kotlin.math.abs(it - 132.0) < 0.000001 }
+            }
+        )
+    }
+
     @Test fun bearishSetupMirrorsBullishConfirmationRules() {
         val bearishRows = bullishFixture().map { row ->
             doubleArrayOf(300.0-row[0], 300.0-row[2], 300.0-row[1], 300.0-row[3])
