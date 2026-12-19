@@ -202,9 +202,11 @@ object ImageOnlyScenarioEngine {
             .filter { it.type == EventType.SWING_LOW && it.price < currentPrice }
             .map { it.price }.distinct().sortedDescending().take(2)
 
-        val bullActivation = m5Structure.latestConfirmedSwingHigh
+        // A trigger must still be ahead of the visible last close. A broken or already
+        // crossed swing is not presented as a future activation level.
+        val bullActivation = swingHighsAbove.firstOrNull()
         val bullInvalidation = m5Structure.latestConfirmedSwingLow
-        val bearActivation = m5Structure.latestConfirmedSwingLow
+        val bearActivation = swingLowsBelow.firstOrNull()
         val bearInvalidation = m5Structure.latestConfirmedSwingHigh
 
         val assessment = ImageOnlyScenarioAssessment(
@@ -218,7 +220,7 @@ object ImageOnlyScenarioEngine {
                 targetCandidates = swingHighsAbove,
                 activationCondition = bullActivation?.let {
                     "تأیید صعود فقط پس از بسته‌شدن کندل M5 بالای سطح ساختاری ${formatPrice(it)}."
-                } ?: "تا زمان تشکیل و تأیید سقف ساختاری در دادهٔ قابل‌مشاهده، شرط ورود صعودی مشخص نیست.",
+                } ?: "در دادهٔ فعلی سطح شکست صعودیِ بالاتر از قیمت آخر قابل‌مشاهده نیست؛ ورود تعقیبی صادر نمی‌شود.",
                 invalidationCondition = bullInvalidation?.let {
                     "بسته‌شدن M5 پایین ${formatPrice(it)} سناریوی صعودی را باطل می‌کند."
                 } ?: "کف ابطال از تصویر فعلی قابل‌استخراج نیست."
@@ -232,7 +234,7 @@ object ImageOnlyScenarioEngine {
                 targetCandidates = swingLowsBelow,
                 activationCondition = bearActivation?.let {
                     "تأیید نزول فقط پس از بسته‌شدن کندل M5 پایین سطح ساختاری ${formatPrice(it)}."
-                } ?: "تا زمان تشکیل و تأیید کف ساختاری در دادهٔ قابل‌مشاهده، شرط ورود نزولی مشخص نیست.",
+                } ?: "در دادهٔ فعلی سطح شکست نزولیِ پایین‌تر از قیمت آخر قابل‌مشاهده نیست؛ ورود تعقیبی صادر نمی‌شود.",
                 invalidationCondition = bearInvalidation?.let {
                     "بسته‌شدن M5 بالای ${formatPrice(it)} سناریوی نزولی را باطل می‌کند."
                 } ?: "سقف ابطال از تصویر فعلی قابل‌استخراج نیست."
