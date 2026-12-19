@@ -35,8 +35,19 @@ class BacktestEngineTest {
             bars(100.0, 100.0, 100.0),
             listOf(TradeProposal(0, Direction.BULLISH, 101.0, 102.0)), costs
         )
+        assertEquals(0, result.trades)
         assertEquals(0, result.wins)
         assertEquals(TradeOutcome.INVALID, result.tradesDetail.single().outcome)
+    }
+
+    @Test fun targetHitCanStillBeNetLossAfterExplicitCosts() {
+        val result = BacktestEngine.run(
+            bars(100.0, 100.0, 100.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 90.0, 101.0)),
+            ExecutionCosts(2.0, 0.0, 0.0)
+        )
+        assertEquals(TradeOutcome.LOSS, result.tradesDetail.single().outcome)
+        assertEquals(1, result.losses)
     }
 
     @Test(expected = IllegalArgumentException::class)
