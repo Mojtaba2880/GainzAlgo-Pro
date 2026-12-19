@@ -259,7 +259,7 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual(1, period["open_at_period_end_excluded"])
         self.assertEqual(2.0, period["metrics"]["expectancy_gross_R_after_spread"])
 
-    def test_backtest_right_censors_open_position_at_unknown_gap_and_blocks_later_entries(self):
+    def test_backtest_right_censors_open_position_at_gap_and_restarts_independent_segment(self):
         bid = [
             Bar(1_800_000_000_000 + i * 300_000, 100, 101, 99, 100)
             for i in range(10)
@@ -279,15 +279,33 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual(4, trades[0].exit_index)
         self.assertTrue(math.isnan(trades[0].exit_price))
         self.assertTrue(math.isnan(trades[0].gross_r_after_spread))
-        self.assertEqual("BLOCKED_PORTFOLIO_STATE_UNKNOWN", trades[1].outcome)
+        self.assertEqual("OPEN_AT_DATA_END", trades[1].outcome)
+        self.assertEqual(0, trades[0].segment_id)
+        self.assertEqual(1, trades[1].segment_id)
 
         from fibonacci_xauusd_research import metrics
         summary = metrics(trades)
         self.assertEqual(0, summary["closed_trades"])
         self.assertEqual(1, summary["open_at_unclassified_gap_right_censored"])
-        self.assertEqual(1, summary["right_censored_total"])
-        self.assertEqual(1, summary["blocked_after_unknown_portfolio_state"])
-        self.assertEqual(1, summary["invalid_or_blocked"])
+        self.assertEqual(1, summary["open_at_data_end_right_censored"])
+        self.assertEqual(2, summary["right_censored_total"])
+        self.assertEqual(0, summary["invalid_or_blocked"])
+
+    def test_drawdown_and_loss_streak_reset_between_independent_segments(self):
+        from fibonacci_xauusd_research import metrics
+        trades = [
+            Trade(0, 1, 1, "BULLISH", 100.0, 99.0, 102.0, 105.0, "WIN", 5.0,
+                  segment_id=0),
+            Trade(2, 3, 3, "BULLISH", 100.0, 99.0, 102.0, 99.0, "LOSS", -1.0,
+                  segment_id=1),
+        ]
+
+        summary = metrics(trades)
+        self.assertEqual(2, summary["closed_trades"])
+        self.assertEqual(2, summary["independent_segments_with_closed_trades"])
+        self.assertTrue(summary["drawdown_and_loss_streak_reset_at_unclassified_gaps"])
+        self.assertEqual(1.0, summary["max_drawdown_gross_R"])
+        self.assertEqual(1, summary["max_consecutive_losses"])
 
     def test_daily_trade_limit_is_three_per_utc_day(self):
         bid = [
