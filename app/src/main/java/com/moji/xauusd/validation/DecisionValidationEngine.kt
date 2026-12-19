@@ -64,6 +64,7 @@ data class DecisionEvidence(
     val news: NewsFilterResult?,
     val statistics: StatisticalValidationEvidence?,
     val riskReward: RiskRewardPlan?,
+    val executionTimeframe: Timeframe,
     val bullishScenarioEvaluated: Boolean,
     val bearishScenarioEvaluated: Boolean,
     val independentReviewPassed: Boolean
@@ -77,6 +78,7 @@ object DecisionValidationEngine {
 
     fun evaluate(evidence: DecisionEvidence, nowMillis: Long = System.currentTimeMillis()): DecisionValidationResult {
         val reasons = mutableListOf<String>()
+        if (evidence.executionTimeframe != Timeframe.M5) reasons += "تایم ورود فقط باید M5 باشد."
         val requiredWithOptionalDaily = if (Timeframe.D1 in evidence.images) listOf(Timeframe.D1) + required else required
         requiredWithOptionalDaily.forEach { timeframe ->
             val image = evidence.images[timeframe]
@@ -95,7 +97,9 @@ object DecisionValidationEngine {
                 !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 50 ||
                 extracted.candles.any { !it.isValid() } ||
                 !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
-                extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L }
+                extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L } ||
+                extracted.candles.lastOrNull()?.let { nowMillis - (it.epochMillis + intervalMillis(timeframe)) > 2L * intervalMillis(timeframe) } != false ||
+                extracted.candles.lastOrNull()?.let { it.epochMillis + intervalMillis(timeframe) > nowMillis + 30_000L } != false
             ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
             val match = evidence.feedMatches[timeframe]
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
@@ -114,7 +118,10 @@ object DecisionValidationEngine {
             feed.fetchedAtMillis > nowMillis + 30_000L || nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
             feed.quote.timestampMillis > nowMillis + 30_000L ||
             nowMillis - feed.quote.timestampMillis > 300_000L ||
-            listOf("H4", "H1", "M15", "M5").any { (feed.candlesByTimeframe[it]?.size ?: 0) < 50 }
+            listOf("H4", "H1", "M15", "M5").any { (feed.candlesByTimeframe[it]?.size ?: 0) < 50 } ||
+            listOf("H4" to 14_400_000L, "H1" to 3_600_000L, "M15" to 900_000L, "M5" to 300_000L).any { (tf, interval) ->
+                feed.candlesByTimeframe[tf]?.lastOrNull()?.let { nowMillis - (it.epochMillis + interval) > 2L * interval || it.epochMillis + interval > nowMillis + 30_000L } != false
+            }
         ) reasons += "فید مستقل XAUUSD تازه و معتبر نیست."
 
         if (evidence.news?.status != NewsFilterStatus.CLEAR || feed?.newsFilter?.status != NewsFilterStatus.CLEAR) {
