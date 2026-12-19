@@ -1,0 +1,146 @@
+package com.moji.xauusd.image
+
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+data class CalibratedTimeAxisCandidate internal constructor(
+    val zoneId: String,
+    val millisPerPixel: Double,
+    val epochMillisAtPixelZero: Double,
+    val minimumPixelX: Int,
+    val maximumPixelX: Int,
+    val minimumEpochMillis: Long,
+    val maximumEpochMillis: Long,
+    val anchorCount: Int,
+    val maximumResidualPixels: Double,
+    val rootMeanSquareResidualPixels: Double
+) {
+    /** No extrapolation beyond the observed date-time labels is permitted. */
+    fun epochMillisAt(pixelX: Double): Long? {
+        if (!pixelX.isFinite() || pixelX < minimumPixelX || pixelX > maximumPixelX) return null
+        val value = epochMillisAtPixelZero + millisPerPixel * pixelX
+        if (!value.isFinite() || value < Long.MIN_VALUE.toDouble() || value > Long.MAX_VALUE.toDouble()) return null
+        return value.toLong()
+    }
+
+    fun pixelXAt(epochMillis: Long): Double? {
+        if (epochMillis < minimumEpochMillis || epochMillis > maximumEpochMillis) return null
+        val x = (epochMillis - epochMillisAtPixelZero) / millisPerPixel
+        return x.takeIf { it.isFinite() && it >= minimumPixelX && it <= maximumPixelX }
+    }
+}
+
+sealed interface TimeAxisCalibrationResult {
+    data class Candidate(val calibration: CalibratedTimeAxisCandidate) : TimeAxisCalibrationResult
+    data class Rejected(val reasons: List<String>) : TimeAxisCalibrationResult
+}
+
+/**
+ * Calibrates x-pixels against exact OCR date+clock anchors. A timezone must be supplied
+ * explicitly; date-only labels, clock-only labels, estimated token positions, ambiguous
+ * dates, and extrapolation are rejected. This is a geometric candidate, not proof that
+ * every candle is closed or that the chart's timestamp convention is bar-open/bar-close.
+ */
+object TimeAxisCalibrator {
+    private val formatters = listOf(
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d MMM uuuu HH:mm").toFormatter(Locale.ENGLISH),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d uuuu HH:mm").toFormatter(Locale.ENGLISH),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("uuuu-MM-dd HH:mm").toFormatter(Locale.ENGLISH),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("uuuu/MM/dd HH:mm").toFormatter(Locale.ENGLISH),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d MMM uuuu HH:mm:ss").toFormatter(Locale.ENGLISH),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d uuuu HH:mm:ss").toFormatter(Locale.ENGLISH)
+    )
+
+    fun fit(
+        anchors: List<TimeAxisAnchor>,
+        imageWidthPx: Int,
+        imageHeightPx: Int,
+        zoneId: ZoneId,
+        maxResidualPixels: Double
+    ): TimeAxisCalibrationResult {
+        val errors = mutableListOf<String>()
+        if (imageWidthPx <= 0 || imageHeightPx <= 0) errors += "Image dimensions must be positive."
+        if (anchors.size < 2) errors += "At least two exact date-time anchors are required."
+        if (!maxResidualPixels.isFinite() || maxResidualPixels <= 0.0) {
+            errors += "A finite, positive time-axis residual limit must be supplied explicitly."
+        }
+        if (anchors.any { it.kind != TimeAxisLabelKind.DATE_TIME }) {
+            errors += "Date-only and clock-only labels cannot calibrate an absolute time axis."
+        }
+        if (anchors.any { it.positionMethod != AxisAnchorPositionMethod.OCR_LINE_CENTER }) {
+            errors += "Estimated OCR token coordinates are not admissible for time-axis calibration."
+        }
+        if (anchors.any {
+                it.xCenterPx !in 0 until imageWidthPx || it.yCenterPx !in 0 until imageHeightPx
+            }) errors += "A time-axis anchor lies outside the decoded image."
+        if (anchors.map { it.yCenterPx }.distinct().size > 1) {
+            errors += "Time-axis anchors must belong to one consistent horizontal axis row."
+        }
+        if (anchors.map { it.xCenterPx }.distinct().size != anchors.size) {
+            errors += "Each time-axis anchor must have a unique x-coordinate."
+        }
+        val parsed = anchors.mapNotNull { anchor ->
+            parse(anchor.label, zoneId)?.let { anchor to it }
+        }
+        if (parsed.size != anchors.size) errors += "Every time-axis label must contain an unambiguous full date and clock time."
+        if (parsed.map { it.second }.distinct().size != parsed.size) {
+            errors += "Time-axis anchors must represent unique instants."
+        }
+        if (errors.isNotEmpty()) return TimeAxisCalibrationResult.Rejected(errors.distinct())
+
+        val ordered = parsed.sortedBy { it.first.xCenterPx }
+        val timeDeltas = ordered.zipWithNext { a, b -> b.second.toEpochMilli() - a.second.toEpochMilli() }
+        if (timeDeltas.any { it <= 0L }) {
+            return TimeAxisCalibrationResult.Rejected(listOf("Date-time labels must increase strictly from left to right."))
+        }
+        val meanX = ordered.map { it.first.xCenterPx.toDouble() }.average()
+        val meanTime = ordered.map { it.second.toEpochMilli().toDouble() }.average()
+        val varianceX = ordered.sumOf { (it.first.xCenterPx - meanX) * (it.first.xCenterPx - meanX) }
+        if (!varianceX.isFinite() || varianceX <= 0.0) {
+            return TimeAxisCalibrationResult.Rejected(listOf("Time-axis anchor geometry is degenerate."))
+        }
+        val slope = ordered.sumOf {
+            (it.first.xCenterPx - meanX) * (it.second.toEpochMilli().toDouble() - meanTime)
+        } / varianceX
+        val intercept = meanTime - slope * meanX
+        if (!slope.isFinite() || slope <= 0.0 || !intercept.isFinite()) {
+            return TimeAxisCalibrationResult.Rejected(listOf("A stable increasing time-axis fit could not be calculated."))
+        }
+        val residuals = ordered.map { (anchor, instant) ->
+            abs((instant.toEpochMilli().toDouble() - intercept) / slope - anchor.xCenterPx)
+        }
+        val maxResidual = residuals.maxOrNull() ?: Double.POSITIVE_INFINITY
+        val rms = sqrt(residuals.sumOf { it * it } / residuals.size)
+        if (!maxResidual.isFinite() || !rms.isFinite() || maxResidual > maxResidualPixels) {
+            return TimeAxisCalibrationResult.Rejected(listOf("The time-axis fit exceeds the supplied pixel-residual limit."))
+        }
+        return TimeAxisCalibrationResult.Candidate(
+            CalibratedTimeAxisCandidate(
+                zoneId = zoneId.id,
+                millisPerPixel = slope,
+                epochMillisAtPixelZero = intercept,
+                minimumPixelX = ordered.first().first.xCenterPx,
+                maximumPixelX = ordered.last().first.xCenterPx,
+                minimumEpochMillis = ordered.first().second.toEpochMilli(),
+                maximumEpochMillis = ordered.last().second.toEpochMilli(),
+                anchorCount = ordered.size,
+                maximumResidualPixels = maxResidual,
+                rootMeanSquareResidualPixels = rms
+            )
+        )
+    }
+
+    private fun parse(label: String, zoneId: ZoneId): Instant? {
+        for (formatter in formatters) {
+            val local = runCatching { LocalDateTime.parse(label.trim(), formatter) }.getOrNull() ?: continue
+            return runCatching { local.atZone(zoneId).toInstant() }.getOrNull()
+        }
+        return null
+    }
+}
