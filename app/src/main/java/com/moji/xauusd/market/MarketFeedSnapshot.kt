@@ -18,5 +18,6 @@ data class MarketFeedSnapshot(
     val candlesByTimeframe: Map<String, List<Candle>>,
     val fetchedAtMillis: Long,
     val verified: Boolean,
-    val errors: List<String>
+    val errors: List<String>,
+    val newsFilter: NewsFilterResult? = null
 )
