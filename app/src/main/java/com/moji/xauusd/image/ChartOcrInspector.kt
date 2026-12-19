@@ -7,6 +7,14 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 
+internal data class OcrLine(
+    val text: String,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+)
+
 data class ChartTextAssessment(
     val rawText: String,
     val detectedSymbol: String?,
@@ -17,7 +25,10 @@ data class ChartTextAssessment(
     val rejectionReasons: List<String>
 )
 
-/** On-device OCR. Missing labels are rejected rather than inferred from the requested upload slot. */
+/**
+ * Conservative on-device OCR. Only text positioned at chart edges can qualify as axis labels.
+ * This is metadata screening, not candle/OHLC extraction or image-to-price calibration.
+ */
 object ChartOcrInspector {
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -29,16 +40,20 @@ object ChartOcrInspector {
             }
         recognizer.process(image)
             .addOnSuccessListener { result ->
-                val lines = result.textBlocks.flatMap { it.lines }.map { it.text.trim() }.filter { it.isNotEmpty() }
-                callback(Result.success(assess(lines)))
+                val lines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+                    val box = line.boundingBox ?: return@mapNotNull null
+                    OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
+                }.filter { it.text.isNotEmpty() }
+                callback(Result.success(assess(lines, image.width, image.height)))
             }
             .addOnFailureListener { callback(Result.failure(it)) }
             .addOnCompleteListener { recognizer.close() }
     }
 
-    internal fun assess(lines: List<String>): ChartTextAssessment {
-        val text = lines.joinToString("\n")
-        val normalized = text.uppercase().replace(" ", "").replace("-", "")
+    internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): ChartTextAssessment {
+        require(imageWidth > 0 && imageHeight > 0)
+        val rawText = lines.joinToString("\n") { it.text }
+        val normalized = rawText.uppercase().replace(" ", "").replace("-", "")
         val symbol = if (Regex("XAUUSD").containsMatchIn(normalized)) "XAUUSD" else null
         val timeframePatterns = listOf(
             "M5" to Regex("(?i)(?:^|\\W)M\\s*5(?:\\W|$)|(?:^|\\W)5\\s*(?:MIN|M)(?:UTE)?(?:\\W|$)"),
@@ -47,17 +62,25 @@ object ChartOcrInspector {
             "H4" to Regex("(?i)(?:^|\\W)H\\s*4(?:\\W|$)|(?:^|\\W)4\\s*(?:H|HR)(?:\\W|$)"),
             "D1" to Regex("(?i)(?:^|\\W)D\\s*1(?:\\W|$)|(?:^|\\W)1\\s*(?:D|DAY)(?:\\W|$)")
         )
-        val timeframe = timeframePatterns.firstOrNull { (_, pattern) -> lines.any(pattern::containsMatchIn) }?.first
+        val timeframe = timeframePatterns.firstOrNull { (_, pattern) -> lines.any { pattern.containsMatchIn(it.text) } }?.first
+
         val priceRegex = Regex("(?<![A-Za-z])\\d{1,5}\\.\\d{1,5}(?![A-Za-z])")
         val timeRegex = Regex("(?<!\\d)(?:[01]?\\d|2[0-3]):[0-5]\\d(?!\\d)")
-        val prices = lines.flatMap { priceRegex.findAll(it).map { m -> m.value }.toList() }.distinct()
-        val times = lines.flatMap { timeRegex.findAll(it).map { m -> m.value }.toList() }.distinct()
+        val priceLines = lines.filter { line ->
+            val nearSideAxis = line.left <= imageWidth * 0.10 || line.right >= imageWidth * 0.90
+            val insidePriceScale = line.top >= imageHeight * 0.08 && line.bottom <= imageHeight * 0.88
+            nearSideAxis && insidePriceScale
+        }
+        val timeAxisLines = lines.filter { it.top >= imageHeight * 0.82 }
+        val prices = priceLines.flatMap { priceRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
+        val times = timeAxisLines.flatMap { timeRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
+
         val reasons = buildList {
             if (symbol == null) add("برچسب دقیق XAUUSD در تصویر خوانده نشد.")
             if (timeframe == null) add("تایم‌فریم از نوشتهٔ تصویر قابل تشخیص نیست.")
-            if (prices.size < 2) add("حداقل دو برچسب قیمت خوانا از محور قیمت پیدا نشد.")
-            if (times.size < 2) add("حداقل دو برچسب زمان خوانا از محور زمان پیدا نشد.")
+            if (prices.size < 2) add("حداقل دو برچسب قیمت در حاشیهٔ محور قیمت پیدا نشد.")
+            if (times.size < 2) add("حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
         }
-        return ChartTextAssessment(text, symbol, timeframe, prices, times, reasons.isEmpty(), reasons)
+        return ChartTextAssessment(rawText, symbol, timeframe, prices, times, reasons.isEmpty(), reasons)
     }
 }
