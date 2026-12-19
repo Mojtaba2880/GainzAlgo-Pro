@@ -29,8 +29,8 @@ class ScreenshotOhlcPixelMapperTest {
         val candles = result.getOrThrow()
         assertEquals(2399.3, candles[0].open, 1e-8)
         assertEquals(2399.7, candles[0].close, 1e-8)
-        assertEquals(2399.1, candles[0].high, 1e-8)
-        assertEquals(2399.9, candles[0].low, 1e-8)
+        assertEquals(2399.9, candles[0].high, 1e-8)
+        assertEquals(2399.1, candles[0].low, 1e-8)
         assertEquals(2399.4, candles[1].open, 1e-8)
         assertEquals(2399.0, candles[1].close, 1e-8)
     }
