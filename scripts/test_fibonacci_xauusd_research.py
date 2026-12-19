@@ -1,6 +1,9 @@
 import unittest
+from datetime import datetime, timezone
 
-from fibonacci_xauusd_research import Bar, Setup, backtest, generate_setups, validate_bid_ask_alignment
+from fibonacci_xauusd_research import (
+    Bar, Setup, Trade, backtest, generate_setups, run_period, validate_bid_ask_alignment
+)
 
 
 class FibonacciResearchTests(unittest.TestCase):
@@ -151,6 +154,23 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual(0, summary["closed_trades"])
         self.assertEqual(1, summary["open_at_data_end_right_censored"])
         self.assertIsNone(summary["expectancy_gross_R_after_spread"])
+
+    def test_2026_ytd_oos_period_counts_only_closed_trades_and_right_censors_open(self):
+        start = int(datetime(2026, 12, 19, 23, 45, tzinfo=timezone.utc).timestamp() * 1000)
+        bid = [
+            Bar(start + i * 300_000, 2000.0, 2002.0, 1998.0, 2000.0 + i * 0.1)
+            for i in range(5)
+        ]
+        trades = [
+            Trade(0, 1, 2, "BULLISH", 2000.0, 1998.0, 2004.0, 2004.0, "WIN", 2.0),
+            Trade(2, 3, 4, "BULLISH", 2000.0, 1998.0, 2004.0, 2000.4,
+                  "OPEN_AT_DATA_END", float("nan")),
+        ]
+
+        period = run_period(bid, trades, "2026-01-01", "2026-12-20")
+        self.assertEqual(1, period["metrics"]["closed_trades"])
+        self.assertEqual(1, period["open_at_period_end_excluded"])
+        self.assertEqual(2.0, period["metrics"]["expectancy_gross_R_after_spread"])
 
     def test_daily_trade_limit_is_three_per_utc_day(self):
         bid = [
