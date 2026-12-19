@@ -106,7 +106,7 @@ class DecisionValidationEngineTest {
             validationReportHash = "b".repeat(64)
         )
         val risk = RiskRewardPlan(Direction.BULLISH, 2000.0, 1998.0, 2004.0, 2006.0,
-            true, 2.0, 0.4, 2.4, 3.6, 5.6, 1.5, 2.33, 2002.0, 2000.4, 0.5, emptyList())
+            true, 2.0, 0.4, 2.4, 3.6, 5.6, 3.6 / 2.4, 5.6 / 2.4, 2002.0, 2000.4, 0.5, emptyList())
         val evidence = DecisionEvidence(
             images, ocr, extracted, feed, matches, news, stats, risk,
             executionTimeframe = Timeframe.M5,
