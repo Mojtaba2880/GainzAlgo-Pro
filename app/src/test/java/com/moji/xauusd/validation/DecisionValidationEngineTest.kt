@@ -32,6 +32,7 @@ class DecisionValidationEngineTest {
     private fun emptyEvidence(executionTimeframe: Timeframe = Timeframe.M5) = DecisionEvidence(
         emptyMap(), emptyMap(), emptyMap(), null, emptyMap(), null, null, null,
         executionTimeframe = executionTimeframe,
+        selectedScenarioDirection = null,
         bullishScenarioEvaluated = false, bearishScenarioEvaluated = false,
         independentReviewPassed = false
     )
@@ -109,6 +110,7 @@ class DecisionValidationEngineTest {
         val evidence = DecisionEvidence(
             images, ocr, extracted, feed, matches, news, stats, risk,
             executionTimeframe = Timeframe.M5,
+            selectedScenarioDirection = Direction.BULLISH,
             bullishScenarioEvaluated = true,
             bearishScenarioEvaluated = true,
             independentReviewPassed = true
