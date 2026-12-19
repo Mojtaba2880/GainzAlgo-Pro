@@ -1,0 +1,150 @@
+package com.moji.xauusd.storage
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.moji.xauusd.domain.ChartImageRecord
+import com.moji.xauusd.domain.Timeframe
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+
+class ChartSessionStore(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("chart_session_v1", Context.MODE_PRIVATE)
+    private val root = File(appContext.filesDir, "chart_sessions/current")
+
+    @Synchronized
+    fun records(): Map<Timeframe, ChartImageRecord> {
+        val json = runCatching { JSONObject(prefs.getString(KEY_RECORDS, "{}") ?: "{}") }.getOrNull()
+            ?: JSONObject()
+        return Timeframe.entries.mapNotNull { timeframe ->
+            val item = json.optJSONObject(timeframe.name) ?: return@mapNotNull null
+            runCatching {
+                timeframe to ChartImageRecord(
+                    timeframe = timeframe,
+                    relativePath = item.getString("relativePath"),
+                    sha256 = item.getString("sha256"),
+                    widthPx = item.getInt("widthPx"),
+                    heightPx = item.getInt("heightPx"),
+                    savedAtEpochMs = item.getLong("savedAtEpochMs"),
+                    horizontalLayout = item.getBoolean("horizontalLayout"),
+                    resolutionAdequate = item.getBoolean("resolutionAdequate"),
+                    declaredSymbol = item.optString("declaredSymbol", "UNVERIFIED")
+                )
+            }.getOrNull()
+        }.toMap()
+    }
+
+    @Synchronized
+    @Throws(IOException::class)
+    fun saveImage(uri: Uri, timeframe: Timeframe): ChartImageRecord {
+        if (!root.exists() && !root.mkdirs()) throw IOException("ذخیره‌سازی داخلی در دسترس نیست.")
+        val destination = File(root, "${timeframe.name.lowercase()}.image")
+        val temp = File(root, "${timeframe.name.lowercase()}.tmp")
+        val digest = MessageDigest.getInstance("SHA-256")
+        var totalBytes = 0L
+
+        try {
+            val input = appContext.contentResolver.openInputStream(uri)
+                ?: throw IOException("خواندن تصویر انتخاب‌شده ممکن نیست.")
+            input.use { stream ->
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > MAX_IMAGE_BYTES) throw IOException("حجم تصویر بیشتر از ۲۰ مگابایت است.")
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (totalBytes == 0L) throw IOException("فایل تصویر خالی است.")
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(temp.absolutePath, bounds)
+            val width = bounds.outWidth
+            val height = bounds.outHeight
+            if (width <= 0 || height <= 0) throw IOException("فایل انتخاب‌شده تصویر قابل‌خواندن نیست.")
+            val backup = File(root, "${timeframe.name.lowercase()}.backup")
+            backup.delete()
+            val hadOriginal = destination.exists()
+            if (hadOriginal && !destination.renameTo(backup)) {
+                throw IOException("آماده‌سازی جایگزینی تصویر قبلی ناموفق بود.")
+            }
+            if (!temp.renameTo(destination)) {
+                if (hadOriginal) backup.renameTo(destination)
+                throw IOException("ثبت فایل تصویر ناموفق بود.")
+            }
+
+            val existing = records()
+            val laterTimeframes = existing.keys.filter { it.order > timeframe.order }
+            val updated = existing.filterKeys { it.order <= timeframe.order }.toMutableMap()
+
+            val record = ChartImageRecord(
+                timeframe = timeframe,
+                relativePath = destination.relativeTo(appContext.filesDir).path,
+                sha256 = digest.digest().joinToString("") { "%02x".format(it) },
+                widthPx = width,
+                heightPx = height,
+                savedAtEpochMs = System.currentTimeMillis(),
+                horizontalLayout = width >= (height * 1.25f),
+                resolutionAdequate = width >= 1200 && height >= 500
+            )
+            updated[timeframe] = record
+            try {
+                writeRecords(updated)
+            } catch (error: Exception) {
+                destination.delete()
+                if (hadOriginal) backup.renameTo(destination)
+                throw error
+            }
+            laterTimeframes.forEach { later -> File(root, "${later.name.lowercase()}.image").delete() }
+            backup.delete()
+            return record
+        } catch (error: Exception) {
+            temp.delete()
+            if (error is IOException) throw error
+            throw IOException("ذخیره تصویر انجام نشد: ${error.message ?: "خطای ناشناخته"}", error)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    fun imageFile(record: ChartImageRecord): File = File(appContext.filesDir, record.relativePath)
+
+    @Synchronized
+    fun clearAll() {
+        root.deleteRecursively()
+        prefs.edit().remove(KEY_RECORDS).apply()
+    }
+
+    private fun writeRecords(records: Map<Timeframe, ChartImageRecord>) {
+        val json = JSONObject()
+        records.forEach { (timeframe, record) ->
+            json.put(timeframe.name, JSONObject().apply {
+                put("relativePath", record.relativePath)
+                put("sha256", record.sha256)
+                put("widthPx", record.widthPx)
+                put("heightPx", record.heightPx)
+                put("savedAtEpochMs", record.savedAtEpochMs)
+                put("horizontalLayout", record.horizontalLayout)
+                put("resolutionAdequate", record.resolutionAdequate)
+                put("declaredSymbol", record.declaredSymbol)
+            })
+        }
+        if (!prefs.edit().putString(KEY_RECORDS, json.toString()).commit()) {
+            throw IOException("ثبت فهرست تصاویر در حافظهٔ داخلی ناموفق بود.")
+        }
+    }
+
+    companion object {
+        private const val KEY_RECORDS = "records_json"
+        private const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
+    }
+}
