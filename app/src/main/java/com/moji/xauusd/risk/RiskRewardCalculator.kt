@@ -12,6 +12,7 @@ data class RiskRewardInput(
     val spreadPrice: Double,
     val slippagePricePerSide: Double,
     val commissionPriceEquivalentPerUnit: Double,
+    val swapPriceEquivalentPerUnit: Double,
     val riskFreeTriggerR: Double,
     val partialExitFractionAtTarget1: Double
 )
@@ -37,7 +38,7 @@ object RiskRewardCalculator {
         val values = listOf(
             input.entryPrice, input.stopPrice, input.target1Price, input.target2Price,
             input.spreadPrice, input.slippagePricePerSide,
-            input.commissionPriceEquivalentPerUnit, input.riskFreeTriggerR,
+            input.commissionPriceEquivalentPerUnit, input.swapPriceEquivalentPerUnit, input.riskFreeTriggerR,
             input.partialExitFractionAtTarget1
         )
         if (values.any { !it.isFinite() }) errors += "همه مقادیر باید عدد متناهی باشند."
@@ -55,7 +56,7 @@ object RiskRewardCalculator {
         val reward2 = sign * (input.target2Price - input.entryPrice)
         if (stopDistance <= 0.0) errors += "حد ضرر در سمت نامعتبر قرار دارد."
         if (reward1 <= 0.0 || reward2 <= reward1) errors += "اهداف سود باید در جهت معامله و TP2 دورتر از TP1 باشند."
-        val cost = input.spreadPrice + 2.0 * input.slippagePricePerSide + input.commissionPriceEquivalentPerUnit
+        val cost = input.spreadPrice + 2.0 * input.slippagePricePerSide + input.commissionPriceEquivalentPerUnit + input.swapPriceEquivalentPerUnit
         val netRisk = stopDistance + cost
         val netReward1 = reward1 - cost
         val netReward2 = reward2 - cost
