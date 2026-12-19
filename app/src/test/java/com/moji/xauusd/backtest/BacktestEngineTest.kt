@@ -64,6 +64,30 @@ class BacktestEngineTest {
         }
     }
 
+    @Test fun dynamicTwoRTargetUsesActualNextBarOpen() {
+        val candles = listOf(
+            Candle(1, 100.0, 101.0, 99.0, 100.0),
+            Candle(300_001, 101.0, 104.0, 100.5, 103.0),
+            Candle(600_001, 103.0, 105.5, 102.0, 105.0)
+        )
+        val result = BacktestEngine.run(
+            candles,
+            listOf(TradeProposal(0, Direction.BULLISH, 99.0, Double.NaN, targetRMultiple = 2.0)),
+            ExecutionCosts(0.0, 0.0, 0.0, mapOf(0 to 0.0))
+        )
+        assertEquals(1, result.wins)
+        assertEquals(105.0, result.tradesDetail.single().exitPrice, 0.000001)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonPositiveDynamicTargetMultiple() {
+        BacktestEngine.run(
+            bars(100.0, 100.0, 101.0),
+            listOf(TradeProposal(0, Direction.BULLISH, 98.0, Double.NaN, targetRMultiple = 0.0)),
+            costs
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesUnspecifiedOrInvalidCosts() {
         BacktestEngine.run(bars(100.0, 100.0, 100.0), emptyList(), ExecutionCosts(-1.0, 0.0, 0.0, emptyMap()))
