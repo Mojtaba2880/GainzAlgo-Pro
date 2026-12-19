@@ -24,9 +24,9 @@ object OutOfSampleStatisticsEngine {
     fun evaluate(
         netRMultiples: List<Double>,
         explicitlyOutOfSample: Boolean,
-        bootstrapResamples: Int = 10_000,
-        confidenceLevel: Double = 0.95,
-        seed: Long = 31L
+        bootstrapResamples: Int,
+        confidenceLevel: Double,
+        seed: Long
     ): OutOfSampleStatistics {
         require(explicitlyOutOfSample) { "Confidence intervals require an explicitly out-of-sample dataset." }
         require(netRMultiples.size >= 2 && netRMultiples.all { it.isFinite() })
