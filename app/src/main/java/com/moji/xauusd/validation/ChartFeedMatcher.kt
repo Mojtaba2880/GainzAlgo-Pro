@@ -6,7 +6,7 @@ import kotlin.math.abs
 
 data class FeedMatchCalibration(
     val studyId: String,
-    val maximumMeanAbsolutePriceDifference: Double,
+    val maximumPriceDifference: Double,
     val maximumTimestampDifferenceMillis: Long,
     val minimumOverlappingCandles: Int,
     val calibrationApproved: Boolean
@@ -29,24 +29,30 @@ object ChartFeedMatcher {
         require(calibration.maximumMeanAbsolutePriceDifference.isFinite() && calibration.maximumMeanAbsolutePriceDifference >= 0.0)
         require(calibration.maximumTimestampDifferenceMillis >= 0L)
         require(calibration.minimumOverlappingCandles >= 2)
-        val byTime = reference.associateBy { it.epochMillis }
+        val usedReferenceTimes = mutableSetOf<Long>()
         val overlaps = extracted.mapNotNull { image ->
-            val market = byTime[image.epochMillis] ?: return@mapNotNull null
-            image to market
+            val nearest = reference.asSequence()
+                .filter { it.epochMillis !in usedReferenceTimes }
+                .minByOrNull { abs(it.epochMillis - image.epochMillis) }
+                ?: return@mapNotNull null
+            val timeDifference = abs(nearest.epochMillis - image.epochMillis)
+            if (timeDifference > calibration.maximumTimestampDifferenceMillis) return@mapNotNull null
+            usedReferenceTimes += nearest.epochMillis
+            Triple(image, nearest, timeDifference)
         }
-        val meanDifference = overlaps.takeIf { it.isNotEmpty() }?.map { (image, market) ->
-            (abs(image.open - market.open) + abs(image.high - market.high) +
-                abs(image.low - market.low) + abs(image.close - market.close)) / 4.0
-        }?.average() ?: Double.POSITIVE_INFINITY
-        val maxTimeDifference = extracted.mapNotNull { image ->
-            reference.minOfOrNull { abs(it.epochMillis - image.epochMillis) }
-        }.maxOrNull() ?: Long.MAX_VALUE
+        val worstOhlcDifference = overlaps.maxOfOrNull { (image, market, _) ->
+            maxOf(
+                abs(image.open - market.open), abs(image.high - market.high),
+                abs(image.low - market.low), abs(image.close - market.close)
+            )
+        } ?: Double.POSITIVE_INFINITY
+        val maxTimeDifference = overlaps.maxOfOrNull { it.third } ?: Long.MAX_VALUE
         val enough = overlaps.size >= calibration.minimumOverlappingCandles
         val matched = calibration.calibrationApproved && enough &&
             meanDifference <= calibration.maximumMeanAbsolutePriceDifference &&
             maxTimeDifference <= calibration.maximumTimestampDifferenceMillis
         return ChartFeedMatch(
-            timeframe, imageSha256, provider, matched, meanDifference,
+            timeframe, imageSha256, provider, matched, worstOhlcDifference,
             calibration.maximumMeanAbsolutePriceDifference, maxTimeDifference,
             calibration.maximumTimestampDifferenceMillis,
             verified = calibration.calibrationApproved && enough && imageSha256.isNotBlank() && provider.isNotBlank()
