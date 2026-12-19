@@ -132,11 +132,10 @@ object ChartOcrInspector {
 
     internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int, headerCandidates: List<OcrLine> = lines): ChartTextAssessment {
         require(imageWidth > 0 && imageHeight > 0)
-        val rawText = lines.joinToString("\n") { it.text }
-        // Platform overlays such as «بازار بسته است» are not chart metadata and must
-        // never affect symbol/timeframe detection, axis parsing, or intake acceptance.
-        val ignoredStatusLines = lines.filter { isMarketStatusOverlay(it.text) }.map { it.text }
+        // Remove platform UI overlays before retaining or interpreting any OCR text.
+        // They are not chart evidence and are intentionally absent from the assessment.
         val chartLines = lines.filterNot { isMarketStatusOverlay(it.text) }
+        val rawText = chartLines.joinToString("\n") { it.text }
         val headerLines = (headerCandidates + chartLines.filter { it.top <= imageHeight * 0.18 })
             .filterNot { isMarketStatusOverlay(it.text) }
             .distinctBy { Triple(it.text, it.left, it.top) }
@@ -313,7 +312,7 @@ object ChartOcrInspector {
             timeLabels = times,
             accepted = reasons.isEmpty(),
             rejectionReasons = reasons,
-            ignoredUiStatusLines = ignoredStatusLines,
+            ignoredUiStatusLines = emptyList(),
             dateLabels = dates,
             imageWidthPx = imageWidth,
             imageHeightPx = imageHeight,
