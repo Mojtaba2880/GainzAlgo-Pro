@@ -19,6 +19,15 @@ class ChartTextAssessmentTest {
         assertEquals("M5", ok.detectedTimeframe)
         assertEquals(2, ok.priceLabels.size)
         assertEquals(2, ok.timeLabels.size)
+        assertEquals(1600, ok.imageWidthPx)
+        assertEquals(900, ok.imageHeightPx)
+        assertEquals(listOf(2345.10, 2346.20), ok.priceAxisAnchors.map { it.value })
+        assertEquals(listOf("2345.10", "2346.20"), ok.priceAxisAnchors.map { it.label })
+        assertEquals(listOf(265, 415), ok.priceAxisAnchors.map { it.yCenterPx })
+        assertTrue(ok.priceAxisAnchors.all { it.side == PriceAxisSide.RIGHT })
+        assertEquals(listOf(330, 530), ok.timeAxisAnchors.map { it.xCenterPx })
+        assertTrue(ok.timeAxisAnchors.all { it.kind == TimeAxisLabelKind.CLOCK })
+        assertTrue(ok.timeAxisAnchors.all { it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER })
     }
 
     @Test fun normalizesThousandsSeparatorsAndExplicitSlashSymbol() {
@@ -34,6 +43,48 @@ class ChartTextAssessmentTest {
         )
         assertTrue(result.accepted)
         assertEquals(listOf("2345.10", "2346.20"), result.priceLabels)
+    }
+
+    @Test fun retainsLeftAndRightPriceAxisCoordinatesAndMarksMultiTokenEstimates() {
+        val result = ChartOcrInspector.assess(
+            listOf(
+                OcrLine("XAUUSD M5", 20, 20, 260, 55),
+                OcrLine("2345.10", 10, 250, 90, 280),
+                OcrLine("2346.20", 1450, 400, 1530, 430),
+                OcrLine("09:30 09:35", 300, 850, 560, 880),
+                OcrLine("09:40", 650, 850, 710, 880)
+            ),
+            1600, 900
+        )
+
+        assertEquals(listOf(PriceAxisSide.LEFT, PriceAxisSide.RIGHT), result.priceAxisAnchors.map { it.side })
+        assertEquals(listOf(265, 415), result.priceAxisAnchors.map { it.yCenterPx })
+        assertEquals(listOf(AxisAnchorPositionMethod.OCR_LINE_CENTER, AxisAnchorPositionMethod.OCR_LINE_CENTER),
+            result.priceAxisAnchors.map { it.positionMethod })
+        val estimatedTimes = result.timeAxisAnchors.take(2)
+        assertEquals(listOf("09:30", "09:35"), estimatedTimes.map { it.label })
+        assertTrue(estimatedTimes.all { it.positionMethod == AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE })
+        assertTrue(estimatedTimes[0].xCenterPx < estimatedTimes[1].xCenterPx)
+        assertEquals(AxisAnchorPositionMethod.OCR_LINE_CENTER, result.timeAxisAnchors.last().positionMethod)
+    }
+
+    @Test fun createsCompositeDateTimeAnchorsForIntradayAxes() {
+        val result = ChartOcrInspector.assess(
+            listOf(
+                OcrLine("XAUUSD, H1", 20, 20, 260, 55),
+                OcrLine("3899.50", 1440, 250, 1530, 280),
+                OcrLine("3846.09", 1440, 400, 1530, 430),
+                OcrLine("13 Nov 10:00", 200, 600, 360, 630),
+                OcrLine("16 Nov 18:00", 1200, 600, 1380, 630)
+            ),
+            1536, 689
+        )
+
+        assertEquals(2, result.timeAxisAnchors.size)
+        assertEquals(listOf("13 Nov 10:00", "16 Nov 18:00"), result.timeAxisAnchors.map { it.label })
+        assertTrue(result.timeAxisAnchors.all { it.kind == TimeAxisLabelKind.DATE_TIME })
+        assertEquals(listOf("10:00", "18:00"), result.timeLabels)
+        assertEquals(listOf("13 Nov", "16 Nov"), result.dateLabels)
     }
 
     @Test fun refusesNumbersThatAreNotLocatedOnChartAxes() {
