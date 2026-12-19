@@ -55,8 +55,7 @@ object FibonacciRetracementStrategy {
         val endIndex: Int,
         val startPrice: Double,
         val endPrice: Double,
-        val confirmedAt: Int,
-        val obstacleLevels: List<Double>
+        val confirmedAt: Int
     ) {
         val key get() = "${direction.name}:$startIndex:$endIndex"
         val distance get() = kotlin.math.abs(endPrice - startPrice)
@@ -117,8 +116,7 @@ object FibonacciRetracementStrategy {
                         val key = "${Direction.BULLISH.name}:${low.sourceIndex}:${high.sourceIndex}"
                         add(legCache.getOrPut(key) {
                             Leg(Direction.BULLISH, low.sourceIndex, high.sourceIndex,
-                                low.price, high.price, high.confirmedAtIndex,
-                                confirmedHighs.filter { it.sourceIndex < low.sourceIndex }.map { it.price })
+                                low.price, high.price, high.confirmedAtIndex)
                         })
                     }
                 }
@@ -129,8 +127,7 @@ object FibonacciRetracementStrategy {
                         val key = "${Direction.BEARISH.name}:${high.sourceIndex}:${low.sourceIndex}"
                         add(legCache.getOrPut(key) {
                             Leg(Direction.BEARISH, high.sourceIndex, low.sourceIndex,
-                                high.price, low.price, low.confirmedAtIndex,
-                                confirmedLows.filter { it.sourceIndex < high.sourceIndex }.map { it.price })
+                                high.price, low.price, low.confirmedAtIndex)
                         })
                     }
                 }
@@ -167,6 +164,11 @@ object FibonacciRetracementStrategy {
                             candles[index].close < activeTouch.touchExtreme
                         }
                         if (confirmed) {
+                            val obstacleLevels = if (leg.direction == Direction.BULLISH) {
+                                confirmedHighs.filter { it.sourceIndex < leg.startIndex }.map { it.price }
+                            } else {
+                                confirmedLows.filter { it.sourceIndex < leg.startIndex }.map { it.price }
+                            }
                             results += FibonacciSetup(
                                 signalIndex = index,
                                 direction = leg.direction,
@@ -177,8 +179,8 @@ object FibonacciRetracementStrategy {
                                 retracement = activeTouch.retracement,
                                 stopPrice = stop,
                                 targetR = config.targetR,
-                                obstacleLevels = leg.obstacleLevels,
-                                obstacleAssessmentAvailable = leg.obstacleLevels.isNotEmpty()
+                                obstacleLevels = obstacleLevels,
+                                obstacleAssessmentAvailable = obstacleLevels.isNotEmpty()
                             )
                             pending.remove(leg.key)
                             consumed += leg.key
