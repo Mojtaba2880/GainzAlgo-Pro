@@ -263,8 +263,8 @@ object TemporalAnalysisEngine {
         }
 
         val notes = buildList {
-            add("Candle timestamps are interpreted as \${config.timestampConvention}.")
-            add("Hour and weekday buckets use \${config.bucketZone.id}.")
+            add("Candle timestamps are interpreted as ${config.timestampConvention}.")
+            add("Hour and weekday buckets use ${config.bucketZone.id}.")
             add("Tokyo/London/New York windows are configurable reference windows, not a broker holiday calendar or exact trading schedule.")
             add("Time gaps and irregular intervals are reported; no return or temporal pattern is interpolated across a gap.")
             add("Hour/weekday buckets are sufficiently sampled only after both the configured bar count and independent-day count are met; results remain descriptive, not predictive.")
