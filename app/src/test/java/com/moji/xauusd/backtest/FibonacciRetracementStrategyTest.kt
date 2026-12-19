@@ -87,7 +87,7 @@ class FibonacciRetracementStrategyTest {
     @Test fun confirmationMustBeTheImmediatelyFollowingCandle() {
         val rows = bullishFixture().take(21).toMutableList().apply {
             add(doubleArrayOf(108.0,109.0,106.5,107.5))
-            add(doubleArrayOf(107.0,107.5,106.0,107.0))
+            add(doubleArrayOf(100.0,102.0,99.0,100.0))
             add(doubleArrayOf(108.0,111.0,107.0,110.0))
         }
         assertTrue(FibonacciRetracementStrategy.generate(series(rows), minimumTickSize = 0.01).isEmpty())
