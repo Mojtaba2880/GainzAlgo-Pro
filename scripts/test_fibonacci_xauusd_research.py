@@ -1,8 +1,10 @@
 import unittest
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fibonacci_xauusd_research import (
-    Bar, Setup, Trade, backtest, generate_setups, run_period, validate_bid_ask_alignment
+    Bar, Setup, Trade, audit_data_gaps, backtest, classify_market_gap,
+    exclude_crossed_bid_ask_bars, generate_setups, run_period, validate_bid_ask_alignment
 )
 
 
@@ -112,6 +114,76 @@ class FibonacciResearchTests(unittest.TestCase):
             any(
                 setup.direction == "BULLISH" and 132.0 in setup.obstacle_levels
                 for setup in setups
+            )
+        )
+
+    def test_crossed_bid_ask_bar_is_excluded_from_both_sides_without_repair(self):
+        start = 1_800_000_000_000
+        bid = [
+            Bar(start + i * 300_000, 2000.0, 2002.0, 1998.0, 2000.0)
+            for i in range(3)
+        ]
+        ask = [
+            Bar(bar.timestamp, bar.open + 0.2, bar.high + 0.2,
+                bar.low + 0.2, bar.close + 0.2)
+            for bar in bid
+        ]
+        ask[1] = ask[1].__class__(
+            ask[1].timestamp, ask[1].open, ask[1].high,
+            bid[1].low - 0.1, bid[1].close - 0.05
+        )
+
+        clean_bid, clean_ask, excluded = exclude_crossed_bid_ask_bars(bid, ask)
+        self.assertEqual([start, start + 600_000], [bar.timestamp for bar in clean_bid])
+        self.assertEqual([bar.timestamp for bar in clean_bid], [bar.timestamp for bar in clean_ask])
+        self.assertEqual(1, len(excluded))
+        self.assertEqual(start + 300_000, excluded[0]["timestamp_ms"])
+        self.assertIn("low", excluded[0]["inverted_fields"])
+        self.assertIn("close", excluded[0]["inverted_fields"])
+        validate_bid_ask_alignment(clean_bid, clean_ask)
+
+    def test_gap_audit_classifies_only_regular_daily_and_weekend_closures(self):
+        zone = ZoneInfo("America/New_York")
+        def to_ms(value):
+            return int(value.replace(tzinfo=zone).timestamp() * 1000)
+
+        daily_before = to_ms(datetime(2026, 1, 5, 16, 55))
+        daily_after = to_ms(datetime(2026, 1, 5, 18, 0))
+        weekend_before = to_ms(datetime(2026, 1, 9, 16, 55))
+        weekend_after = to_ms(datetime(2026, 1, 11, 18, 0))
+        unknown_before = to_ms(datetime(2026, 1, 6, 11, 55))
+        unknown_after = to_ms(datetime(2026, 1, 6, 12, 5))
+
+        self.assertEqual(
+            "SCHEDULED_DAILY_MAINTENANCE",
+            classify_market_gap(daily_before, daily_after)
+        )
+        self.assertEqual(
+            "SCHEDULED_WEEKEND_CLOSURE",
+            classify_market_gap(weekend_before, weekend_after)
+        )
+        self.assertEqual(
+            "UNCLASSIFIED_GAP",
+            classify_market_gap(unknown_before, unknown_after)
+        )
+
+        bars = [
+            Bar(daily_before, 2000.0, 2001.0, 1999.0, 2000.0),
+            Bar(daily_after, 2000.0, 2001.0, 1999.0, 2000.0),
+            Bar(unknown_before, 2000.0, 2001.0, 1999.0, 2000.0),
+            Bar(unknown_after, 2000.0, 2001.0, 1999.0, 2000.0),
+        ]
+        gaps, breaks = audit_data_gaps(bars)
+        self.assertEqual(2, len(gaps))
+        self.assertEqual({"UNCLASSIFIED_GAP"}, {g["classification"] for g in gaps if g["classification"] == "UNCLASSIFIED_GAP"})
+        self.assertEqual({3}, breaks)
+
+    def test_fibonacci_setup_cannot_use_confirmation_across_unclassified_gap(self):
+        self.assertEqual(
+            [],
+            generate_setups(
+                self.bull, 0.001,
+                segment_break_before_indices={22}
             )
         )
 
