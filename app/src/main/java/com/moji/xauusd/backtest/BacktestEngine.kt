@@ -8,7 +8,9 @@ data class TradeProposal(
     val direction: Direction,
     val stopPrice: Double,
     val targetPrice: Double,
-    val targetRMultiple: Double? = null
+    val targetRMultiple: Double? = null,
+    val blockingLevels: List<Double> = emptyList(),
+    val obstacleAssessmentAvailable: Boolean = true
 )
 
 data class ExecutionCosts(
@@ -71,8 +73,9 @@ object BacktestEngine {
         require(ordered.all { it.signalIndex in 0 until candles.lastIndex })
         require(ordered.all { it.direction != Direction.NEUTRAL })
         require(ordered.all { proposal ->
-            proposal.targetRMultiple == null || proposal.targetRMultiple.isFinite() && proposal.targetRMultiple > 0.0
-        }) { "A dynamic target R multiple must be finite and positive." }
+            (proposal.targetRMultiple == null || proposal.targetRMultiple.isFinite() && proposal.targetRMultiple > 0.0) &&
+                proposal.blockingLevels.all { it.isFinite() && it > 0.0 }
+        }) { "A dynamic target R multiple and all blocking levels must be finite and positive." }
         require(ordered.all { it.signalIndex in costs.swapPriceEquivalentPerUnitBySignalIndex }) {
             "A per-trade swap amount is required for every signal index."
         }
@@ -96,7 +99,12 @@ object BacktestEngine {
                 Direction.BEARISH -> entry - resolvedTarget
                 Direction.NEUTRAL -> 0.0
             }
-            if (!stopDistance.isFinite() || !resolvedTarget.isFinite() || !rewardDistance.isFinite() ||
+            val obstacleInPath = proposal.blockingLevels.any { level ->
+                if (proposal.direction == Direction.BULLISH) level > entry && level < resolvedTarget
+                else level < entry && level > resolvedTarget
+            }
+            if (!proposal.obstacleAssessmentAvailable || obstacleInPath ||
+                !stopDistance.isFinite() || !resolvedTarget.isFinite() || !rewardDistance.isFinite() ||
                 stopDistance <= 0.0 || rewardDistance <= 0.0
             ) {
                 details += BacktestTrade(proposal.signalIndex, entryIndex, entryIndex, proposal.direction, entry, entry,
