@@ -5,7 +5,7 @@ import org.junit.Test
 
 class CandleSeriesValidatorTest {
     private val interval = 300_000L
-    private val now = 3_000_000L
+    private val now = 30_000_000L
     private val chronological = (0 until 50).map { index ->
         val openTime = now - interval - (49 - index) * interval
         Candle(openTime, 2000.0, 2001.0, 1999.0, 2000.5)
