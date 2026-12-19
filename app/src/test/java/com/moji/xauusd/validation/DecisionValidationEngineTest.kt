@@ -166,6 +166,33 @@ class DecisionValidationEngineTest {
         val result = DecisionValidationEngine.evaluate(evidence, now)
         assertTrue(result.reasons.joinToString(), result.mayIssueSignal)
 
+        // A screenshot may visibly contain fewer than 50 candles. The reference feed
+        // can retain its separate history, but the screenshot-derived series must stay
+        // exactly at the visible count and must not be padded from that feed.
+        val threeVisibleCandles = required.associateWith { tf ->
+            val original = extracted.getValue(tf)
+            original.copy(
+                candles = original.candles.takeLast(3),
+                visibleCandleCountEvidence = visibleCandleEvidence(tf, 3)
+            )
+        }
+        val threeVisibleMatches = required.associateWith { tf ->
+            val timestamps = threeVisibleCandles.getValue(tf).candles.map { it.epochMillis }
+            matches.getValue(tf).copy(
+                overlapCount = 3,
+                extractedCount = 3,
+                matchedCandleTimestampsMillis = timestamps
+            )
+        }
+        val fewVisibleBars = evidence.copy(
+            extraction = threeVisibleCandles,
+            feedMatches = threeVisibleMatches
+        )
+        val acceptedFewVisibleBars = DecisionValidationEngine.evaluate(fewVisibleBars, now)
+        assertTrue(acceptedFewVisibleBars.reasons.joinToString(), acceptedFewVisibleBars.mayIssueSignal)
+        assertEquals(3, fewVisibleBars.extraction.getValue(Timeframe.M5).candles.size)
+        assertEquals(50, fewVisibleBars.feed!!.candlesByTimeframe.getValue("M5").size)
+
         // A 33rd extracted bar is rejected when only 32 candle detections are visible.
         val validM5Extraction = extracted.getValue(Timeframe.M5)
         val tooManyExtractedBars = evidence.copy(
