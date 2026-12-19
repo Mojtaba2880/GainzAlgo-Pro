@@ -4,31 +4,33 @@
 - مخزن: Mojtaba2880/GainzAlgo-Pro
 - شاخهٔ اصلی: `main`
 - نسخهٔ توسعه: 0.2.0 (versionCode 2)
-- آخرین commit اصلی هنگام ثبت این گزارش: `52ce3a24bf83e8bc2604794f9563a3e7fe154ca6`
-- آخرین commit کد Kotlin/Python روی main: `54825c1413a56d1b27d84b68552e1aa00dd42ac6`
-- اصلاح fail-closed برای الزام جهت منتخب/هماهنگی جهت و کنترل سرریز timestamp در PR شمارهٔ 2 قرار دارد؛ هنوز در main ادغام نشده: https://github.com/Mojtaba2880/GainzAlgo-Pro/pull/2
+- آخرین commit اصلی در زمان ثبت این گزارش: `884807d0209563f75e5b99f29f1f8d705312e206`
+- آخرین commit کد Kotlin روی main: `d1ee2be9827bf2d88791460b629d6602fdd1c6eb`
+- اصلاح دروازهٔ نهایی تصمیم در PR شمارهٔ 2 با موفقیت ادغام شده است: https://github.com/Mojtaba2880/GainzAlgo-Pro/pull/2
+- این اصلاح جهت سناریوی منتخب را اجباری می‌کند، با جهت طرح Risk/Reward تطبیق می‌دهد و محاسبات زمان بسته‌شدن آخرین کندل را در برابر سرریز عددی محافظت می‌کند.
 
 ## شواهد CI اندروید — main
-- اجرای GitHub Actions: [run266](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50526181598)
+- اجرای GitHub Actions پس از ادغام PR2: [run268](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50526835081)
 - Unit tests: PASS
 - Assemble debug APK: PASS
 - Upload debug APK: PASS
 - Android Emulator instrumentation smoke test (API 35): PASS
 - کل workflow: completed / success.
-- علت ناپایداری قبلی شبیه‌ساز، نداشتن مجوز KVM و fallback به CPU software emulation بود. workflow اکنون روی Ubuntu 24.04 دسترسی KVM را پیش از راه‌اندازی emulator تنظیم و بررسی می‌کند؛ در run266 کل آزمون emulator موفق شد.
-- این آزمون، نصب/اجرای واقعی روی Galaxy M33 5G / Android 16 نیست.
+- CI روی Ubuntu 24.04 پیش از اجرای emulator، مجوز خواندن/نوشتن KVM را تنظیم و بررسی می‌کند. در run266 و run268 شبیه‌ساز با شتاب سخت‌افزاری بوت شد و آزمون instrumentation با موفقیت پایان یافت.
+- PR2 نیز پیش از ادغام، در [run267](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50526446066) همهٔ تست‌ها و emulator smoke test را با موفقیت گذراند.
+- API 35 emulator check یک آزمون پایه است؛ تست فیزیکی Galaxy M33 5G / Android 16 و شبیه‌ساز API 36 هنوز انجام نشده‌اند.
 
 ## خروجی قابل تأیید CI — فقط نسخهٔ توسعه
 - Artifact name: `xauusd-chart-analyst-debug`
-- Artifact ID: `17325176280`
-- اندازهٔ آرشیو ZIP: 23,146,596 bytes
+- Artifact ID: `17324584030`
+- اندازهٔ آرشیو ZIP: 23,146,995 bytes
 - فایل داخل آرشیو: `app-debug.apk`
 - اندازهٔ APK: 47,170,908 bytes
-- SHA-256 APK: `5c4720e4b3f983537ece46e768beb8e48f27fda42ded25e6b6c6ea27c1d2839a`
-- ZIP با موفقیت تست و استخراج شد؛ این تأیید فقط سلامت آرشیو و وجود فایل APK را ثابت می‌کند، نه نصب روی گوشی فیزیکی.
+- SHA-256 APK: `c11c71b0ff7ed5256d8e5b87e106de6417fb2518f06c41271ce41ea31f0f8c3d`
+- ZIP با موفقیت integrity-check و APK از آن استخراج شد. این شواهد، نصب و اجرای روی گوشی فیزیکی یا آمادگی انتشار را ثابت نمی‌کند.
 - این debug APK خروجی توسعه است و نسخهٔ نهایی قابل تحویل نیست.
 
-## پژوهش تاریخی استراتژی — workflow 41
+## پژوهش تاریخی استراتژی — workflow 41 (2022–2025)
 - نتیجهٔ بازتولیدپذیر: [Historical research run41](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50515828854)
 - Artifact ID: `17320708632`; شامل Bid/Ask CSV، `research_report.json` و `trades.csv`.
 - 283,676 کندل Bid و 283,676 کندل Ask؛ اولین کندل 2022-01-02 23:00 UTC و آخرین کندل 2025-12-31 21:55 UTC.
@@ -39,6 +41,7 @@
 - OOS 2025: 18 معامله، Expectancy +0.33333R، PF 1.60؛ نمونهٔ 18 معامله‌ای برای اثبات مزیت یا احتمال موفقیت کافی نیست.
 - نتیجه همچنان `RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE_SIGNALS` است. توسعه و اعتبارسنجی منفی‌اند و نتیجهٔ کل نیز اندکی منفی است.
 - دادهٔ تاریخی Dukascopy، دادهٔ بروکر کاربر نیست؛ commission، slippage، swap، خبر تاریخی و قواعد اجرایی بروکر لحاظ نشده‌اند. 1,039 فاصلهٔ زمانی بیش از کندل پنج‌دقیقه‌ای وجود دارد که هنوز به تعطیلی برنامه‌ریزی‌شدهٔ بازار در برابر دادهٔ واقعاً مفقود تفکیک نشده‌اند.
+- توسعهٔ جداگانه برای افزودن 2026 YTD به‌عنوان بازهٔ untouched OOS در PR شمارهٔ 3 در حال اعتبارسنجی است؛ نتیجهٔ آن هنوز تأیید نشده است: https://github.com/Mojtaba2880/GainzAlgo-Pro/pull/3
 
 ## محدودیت‌های انتشار
 - استخراج OHLC از پیکسل‌های کندل نمودار پیاده‌سازی نشده است؛ OCR فقط متن و برچسب‌های محورها را می‌خواند.
@@ -47,6 +50,7 @@
 - درصد برداشت جزئی در TP1 از راهنمای کاربر مشخص نشده و جعل نشده است.
 - مطالعهٔ توان آماری، walk-forward کامل، کالیبراسیون مستقل احتمال و ارزیابی خارج از نمونهٔ مستقل تکمیل نشده‌اند.
 - تمام ۱۷ روش تحلیلی هنوز به معیار عملیاتی کامل، آزمون جامع و اتصال نهایی به decision gate نرسیده‌اند.
-- Decision gate باید تا فراهم‌شدن همهٔ شواهد موردنیاز fail-closed بماند؛ هیچ Buy/Sell/No Trade تولیدی یا احتمال موفقیت معتبر فعال نیست.
+- Decision gate با شروط fail-closed سخت‌گیرانه‌تر شده، اما دادهٔ لازم برای عبور معتبر از آن موجود نیست و مسیر خروجی production به آن متصل نشده است.
+- تست فیزیکی Galaxy M33 5G / Android 16، emulator API 36، نسخهٔ Release و آزمون‌های نهایی دستگاه هنوز انجام نشده‌اند.
 
 بنابراین پروژه هنوز ۱۰۰٪ تکمیل نشده است. APK این گزارش صرفاً artefact توسعه‌ای CI است و به‌عنوان فایل نصب نهایی تحویل داده نمی‌شود.
