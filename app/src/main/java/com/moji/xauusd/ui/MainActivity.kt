@@ -49,7 +49,10 @@ class MainActivity : ComponentActivity() {
         if (uri == null || timeframe == null) return@registerForActivityResult
         runCatching { store.saveImage(uri, timeframe) }
             .onSuccess { record ->
-                ocrResults.keys.filter { it.order >= record.timeframe.order }.toList().forEach(ocrResults::remove)
+                ocrResults.keys.filter { key ->
+                    key == record.timeframe ||
+                        (record.timeframe != Timeframe.D1 && key != Timeframe.D1 && key.order > record.timeframe.order)
+                }.toList().forEach(ocrResults::remove)
                 Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
                 render()
                 inspectRecord(record)
