@@ -266,27 +266,30 @@ def generate_setups(bars: list[Bar], tick_size: float,
             active = pending.get(key)
             if active is not None:
                 setup, touch_extreme = active
-                confirmed = (
-                    index > setup.touch_index
-                    and (candle.close > touch_extreme if direction == "BULLISH" else candle.close < touch_extreme)
-                )
-                if confirmed:
-                    # Only live opposing structure formed from the impulse end onward
-                    # can obstruct the executable path; already broken levels are stale.
-                    obstacles = _active_obstacle_levels(
-                        direction,
-                        end.source_index,
-                        index,
-                        bars,
-                        known_highs if direction == "BULLISH" else known_lows,
+                if index == setup.touch_index + 1:
+                    confirmed = (
+                        candle.close > touch_extreme
+                        if direction == "BULLISH" else candle.close < touch_extreme
                     )
-                    setups.append(Setup(
-                        index, direction, start.source_index, end.source_index,
-                        setup.touch_index, setup.retracement, stop, TARGET_R, obstacles
-                    ))
                     pending.pop(key, None)
-                    consumed.add(key)
-                continue
+                    if confirmed:
+                        # Only live opposing structure formed from the impulse end onward
+                        # can obstruct the executable path; already broken levels are stale.
+                        obstacles = _active_obstacle_levels(
+                            direction,
+                            end.source_index,
+                            index,
+                            bars,
+                            known_highs if direction == "BULLISH" else known_lows,
+                        )
+                        setups.append(Setup(
+                            index, direction, start.source_index, end.source_index,
+                            setup.touch_index, setup.retracement, stop, TARGET_R, obstacles
+                        ))
+                        consumed.add(key)
+                        continue
+                    # The immediately following candle failed confirmation. This touch
+                    # is invalid; the current candle may independently create a new touch.
 
             for retracement in levels:
                 level_price = (
