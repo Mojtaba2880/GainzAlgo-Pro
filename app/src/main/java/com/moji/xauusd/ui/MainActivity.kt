@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
         content.addView(text("تصاویر را به ترتیب D1 (اختیاری)، H4، H1، M15 و در آخر M5 اضافه کن. نوشتهٔ «بازار بسته است» روی تصویر نادیده گرفته می‌شود.", 14, Color.DKGRAY, top = 14))
 
         val caution = text(
-            "نسخه توسعه ۰٫۲٫۰: دریافت تصویر، کنترل ترتیب و OCR اولیهٔ نوشته‌های نمودار فعال است؛ استخراج OHLC از پیکسل کندل‌ها و تطبیق عددی با فید مستقل هنوز پیاده‌سازی و اعتبارسنجی نشده است. بنابراین این نسخه سیگنال خرید/فروش یا درصد موفقیت صادر نمی‌کند.",
+            "نسخه توسعه ۰٫۲٫۰: دریافت تصاویر، کنترل ترتیب و OCR اولیه فعال است. استخراج واقعی OHLC از پیکسل کندل‌ها هنوز تکمیل و اعتبارسنجی نشده؛ بنابراین سناریو و درصد ساختگی صادر نمی‌شود. برنامه برای تحلیل به بروکر یا قیمت زنده نیاز ندارد.",
             14, Color.rgb(125, 73, 16), top = 14
         ).apply {
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -164,32 +164,15 @@ class MainActivity : ComponentActivity() {
             content.addView(timeframeCard(timeframe, records[timeframe], records))
         }
 
-        content.addView(sectionTitle("فید مستقل XAUUSD", top = 20))
-        val snapshot = marketSnapshot
-        val quote = snapshot?.quote
-        val feedText = when {
-            marketRefreshing -> "در حال دریافت قیمت و کندل‌های مرجع…"
-            snapshot == null -> "هنوز فید بازار دریافت نشده است."
-            quote != null -> "فید مرجع Biquote است؛ لزوماً با بروکر نمودار شما یکی نیست و کندل‌ها ممکن است از چند منبع بالادستی تجمیع شده باشند.\nمنبع quote: ${quote.source} · Bid: ${quote.bid} · Ask: ${quote.ask} · Spread: ${quote.spread} · سن قیمت: ${quote.quoteAgeSeconds} ثانیه · وضعیت: ${quote.marketState}\nتاریخچهٔ کندل‌های فید مرجع (مستقل از تعداد کندل‌های قابل‌مشاهدهٔ عکس): " + snapshot.candlesByTimeframe.map { "${it.key}: ${it.value.size}" }.joinToString(" | ") + "\nتقویم USD: " + (snapshot.newsFilter?.status?.name ?: "UNKNOWN") + (snapshot.newsFilter?.reasons?.joinToString("؛ ") ?: "تقویم دریافت نشده") + if (snapshot.verified) "\nساختار پاسخ فید معتبر است؛ تطبیق با تصویر هنوز انجام نشده." else "\n" + snapshot.errors.joinToString("؛ ")
-            else -> snapshot.errors.joinToString("؛ ").ifBlank { "فید بازار فعلاً در دسترس نیست." }
-        }
-        content.addView(text(feedText, 12, if (snapshot?.verified == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 6))
-        content.addView(Button(this).apply {
-            text = if (marketRefreshing) "در حال دریافت…" else "دریافت / تازه‌سازی داده بازار"
-            isAllCaps = false
-            isEnabled = !marketRefreshing
-            setOnClickListener { refreshMarketFeed() }
-        }, layoutParams(top = 8))
-        content.addView(Button(this).apply {
-            text = "تحلیل زمینه‌ای داده مرجع (بدون سیگنال)"
-            isAllCaps = false
-            isEnabled = snapshot?.verified == true && !marketRefreshing
-            setOnClickListener { analyzeReferenceData() }
-        }, layoutParams(top = 6))
-        referenceAnalysisText?.let {
-            content.addView(sectionTitle("نتیجهٔ زمینه‌ای فید مرجع", top = 10))
-            content.addView(text(it, 12, Color.DKGRAY, top = 5))
-        }
+        content.addView(sectionTitle("تحلیل فقط از روی تصاویر", top = 20))
+        content.addView(text(
+            "ورودی تحلیل فقط تصاویر نمودار D1 (اختیاری)، H4، H1، M15 و M5 است. اتصال بروکر، قیمت زنده و فید بیرونی در این برنامه لازم نیست و استفاده نمی‌شود؛ تمام سطوح باید از خود تصاویر استخراج شوند.",
+            14, Color.DKGRAY, top = 6
+        ))
+        content.addView(text(
+            "درصدهای خروجی، قدرت شواهد سناریوهای صعودی، نزولی و عدم معامله را نشان می‌دهند. این امتیازها تا پیش از کالیبراسیون مستقل، احتمال واقعی برد یا رسیدن قیمت به هدف نیستند.",
+            14, Color.DKGRAY, top = 6
+        ))
 
         val gate = AnalysisGate.evaluate(records)
         content.addView(sectionTitle("وضعیت تحلیل", top = 20))
