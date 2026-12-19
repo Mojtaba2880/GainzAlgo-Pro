@@ -167,7 +167,7 @@ def generate_setups(bars: list[Bar], tick_size: float,
     pending: dict[str, tuple[Setup, float]] = {}
     consumed: set[str] = set()
     setups: list[Setup] = []
-    leg_cache: dict[str, tuple[str, Pivot, Pivot, tuple[float, ...]]] = {}
+    leg_cache: dict[str, tuple[str, Pivot, Pivot]] = {}
     known_highs: list[Pivot] = []
     known_lows: list[Pivot] = []
     high_cursor = 0
@@ -189,19 +189,17 @@ def generate_setups(bars: list[Bar], tick_size: float,
             if prior_low and latest_high.price > prior_low.price:
                 key = f"BULLISH:{prior_low.source_index}:{latest_high.source_index}"
                 if key not in leg_cache:
-                    obstacles = tuple(x.price for x in known_highs if x.source_index < prior_low.source_index)
-                    leg_cache[key] = ("BULLISH", prior_low, latest_high, obstacles)
+                    leg_cache[key] = ("BULLISH", prior_low, latest_high)
                 legs.append(leg_cache[key])
         if latest_low:
             prior_high = next((x for x in reversed(known_highs) if x.source_index < latest_low.source_index), None)
             if prior_high and prior_high.price > latest_low.price:
                 key = f"BEARISH:{prior_high.source_index}:{latest_low.source_index}"
                 if key not in leg_cache:
-                    obstacles = tuple(x.price for x in known_lows if x.source_index < prior_high.source_index)
-                    leg_cache[key] = ("BEARISH", prior_high, latest_low, obstacles)
+                    leg_cache[key] = ("BEARISH", prior_high, latest_low)
                 legs.append(leg_cache[key])
 
-        for direction, start, end, obstacles in legs:
+        for direction, start, end in legs:
             key = f"{direction}:{start.source_index}:{end.source_index}"
             confirmed_at = end.confirmed_index
             if (
@@ -232,6 +230,10 @@ def generate_setups(bars: list[Bar], tick_size: float,
                     and (candle.close > touch_extreme if direction == "BULLISH" else candle.close < touch_extreme)
                 )
                 if confirmed:
+                    obstacles = tuple(
+                        x.price for x in (known_highs if direction == "BULLISH" else known_lows)
+                        if x.source_index < start.source_index
+                    )
                     setups.append(Setup(
                         index, direction, start.source_index, end.source_index,
                         setup.touch_index, setup.retracement, stop, TARGET_R, obstacles
@@ -251,7 +253,7 @@ def generate_setups(bars: list[Bar], tick_size: float,
                 if intersects and still_before_stop:
                     placeholder = Setup(
                         index, direction, start.source_index, end.source_index,
-                        index, retracement, stop, TARGET_R, obstacles
+                        index, retracement, stop, TARGET_R, ()
                     )
                     touch_extreme = candle.high if direction == "BULLISH" else candle.low
                     pending[key] = (placeholder, touch_extreme)
