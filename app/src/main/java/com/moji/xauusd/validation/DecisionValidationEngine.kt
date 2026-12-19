@@ -55,7 +55,11 @@ data class ImagePixelBounds(
     val right: Int,
     val bottom: Int
 ) {
-    fun hasArea(): Boolean = left < right && top < bottom
+    // Bounds are inclusive: a one-pixel-wide wick or one-pixel-high body is valid.
+    fun hasArea(): Boolean = left <= right && top <= bottom
+
+    // The main chart plot itself must span a two-dimensional region.
+    fun hasPositiveArea(): Boolean = left < right && top < bottom
 
     fun isInside(other: ImagePixelBounds): Boolean =
         hasArea() && other.hasArea() &&
@@ -202,7 +206,7 @@ object DecisionValidationEngine {
                 visibleCount.plotBounds.left >= 0 && visibleCount.plotBounds.top >= 0 &&
                 visibleCount.plotBounds.right < image.widthPx &&
                 visibleCount.plotBounds.bottom < image.heightPx &&
-                visibleCount.plotBounds.hasArea() &&
+                visibleCount.plotBounds.hasPositiveArea() &&
                 visibleCount.candleBounds.all { it.isInside(visibleCount.plotBounds) } &&
                 visibleCount.candleBounds.zipWithNext().all { (left, right) ->
                     left.left < right.left && left.right < right.left
