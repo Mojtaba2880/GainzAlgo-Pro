@@ -14,11 +14,11 @@ data class ExecutionCosts(
     val spreadPrice: Double,
     val slippagePricePerSide: Double,
     val commissionPriceEquivalentPerUnit: Double,
-    val swapPriceEquivalentPerUnit: Double
+    val swapPriceEquivalentPerUnitBySignalIndex: Map<Int, Double>
 ) {
     fun isValid() =
         listOf(spreadPrice, slippagePricePerSide, commissionPriceEquivalentPerUnit).all { it.isFinite() && it >= 0.0 } &&
-            swapPriceEquivalentPerUnit.isFinite()
+            swapPriceEquivalentPerUnitBySignalIndex.values.all { it.isFinite() }
 }
 
 enum class TradeOutcome { WIN, LOSS, TIMEOUT, INVALID }
@@ -50,7 +50,7 @@ data class BacktestMetrics(
  * Generic, non-optimizing OHLC execution simulator.
  * Signals are created at candle close and can only enter at the following candle open.
  * If stop and target are both touched in one bar, stop is assumed first (pessimistic).
- * Costs are explicit; no spread/slippage/commission is silently guessed.
+ * Spread, slippage, commission and per-trade swap are explicit; no execution cost is silently guessed.
  */
 object BacktestEngine {
     fun run(
@@ -59,7 +59,7 @@ object BacktestEngine {
         costs: ExecutionCosts,
         maxHoldingBars: Int = 48
     ): BacktestMetrics {
-        require(costs.isValid()) { "Execution costs must be finite and non-negative." }
+        require(costs.isValid()) { "Spread, slippage and commission must be non-negative; per-trade swap must be finite." }
         require(maxHoldingBars >= 1)
         require(candles.size >= 3)
         require(candles.all { it.isValid() })
@@ -69,6 +69,9 @@ object BacktestEngine {
         val ordered = proposals.sortedBy { it.signalIndex }
         require(ordered.all { it.signalIndex in 0 until candles.lastIndex })
         require(ordered.all { it.direction != Direction.NEUTRAL })
+        require(ordered.all { it.signalIndex in costs.swapPriceEquivalentPerUnitBySignalIndex }) {
+            "A per-trade swap amount is required for every signal index."
+        }
         val details = mutableListOf<BacktestTrade>()
         var availableFrom = 1
 
@@ -92,7 +95,7 @@ object BacktestEngine {
                 continue
             }
 
-            val cost = costs.spreadPrice + 2.0 * costs.slippagePricePerSide + costs.commissionPriceEquivalentPerUnit + costs.swapPriceEquivalentPerUnit
+            val cost = costs.spreadPrice + 2.0 * costs.slippagePricePerSide + costs.commissionPriceEquivalentPerUnit + costs.swapPriceEquivalentPerUnitBySignalIndex.getValue(proposal.signalIndex)
             val risk = stopDistance + cost
             if (!risk.isFinite() || risk <= 0.0) {
                 details += BacktestTrade(proposal.signalIndex, entryIndex, entryIndex, proposal.direction, entry, entry,
