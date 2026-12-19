@@ -15,6 +15,7 @@ data class CandleExtractionEvidence(
     val candles: List<Candle>,
     val verified: Boolean,
     val extractionVersion: String,
+    val calibrationThresholdStudyId: String,
     val calibrationThresholdStudyPassed: Boolean
 )
 
@@ -22,6 +23,7 @@ data class ChartFeedMatch(
     val timeframe: Timeframe,
     val imageSha256: String,
     val provider: String,
+    val calibrationStudyId: String,
     val matched: Boolean,
     val priceDifference: Double,
     val allowedPriceDifference: Double,
@@ -98,7 +100,7 @@ object DecisionValidationEngine {
             val extracted = evidence.extraction[timeframe]
             if (extracted == null || !extracted.verified || extracted.timeframe != timeframe ||
                 extracted.sourceImageSha256 != image.sha256 || extracted.extractionVersion.isBlank() ||
-                !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 50 ||
+                extracted.calibrationThresholdStudyId.isBlank() || !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 50 ||
                 extracted.candles.any { !it.isValid() } ||
                 !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
                 extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L } ||
@@ -107,7 +109,7 @@ object DecisionValidationEngine {
             ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
             val match = evidence.feedMatches[timeframe]
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
-                match.imageSha256 != image.sha256 || match.provider.isBlank() ||
+                match.imageSha256 != image.sha256 || match.provider.isBlank() || match.calibrationStudyId.isBlank() ||
                 !match.priceDifference.isFinite() || !match.allowedPriceDifference.isFinite() ||
                 match.allowedPriceDifference < 0.0 || match.priceDifference < 0.0 ||
                 match.priceDifference > match.allowedPriceDifference ||
