@@ -48,6 +48,14 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertAlmostEqual(206.001, setup.stop_price)
         self.assertIn(179.0, setup.obstacle_levels)
 
+    def test_same_candle_touch_of_multiple_fib_levels_is_rejected_as_ambiguous(self):
+        bars = self.bull[:21] + [
+            Bar(self.bull[21].timestamp, 108, 112, 106.5, 107.5),
+            Bar(self.bull[22].timestamp, 112, 114, 111, 113),
+            Bar(self.bull[23].timestamp, 113, 114, 112, 113),
+        ]
+        self.assertEqual([], generate_setups(bars, 0.001))
+
     def test_confirmation_must_be_the_immediately_following_candle(self):
         bars = self.bull[:21] + [
             Bar(self.bull[21].timestamp, 108, 109, 106.5, 107.5),
