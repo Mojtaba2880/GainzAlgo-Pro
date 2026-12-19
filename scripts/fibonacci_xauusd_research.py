@@ -180,7 +180,7 @@ def generate_setups(bars: list[Bar], tick_size: float,
         while low_cursor < len(lows) and lows[low_cursor].confirmed_index <= index:
             known_lows.append(lows[low_cursor])
             low_cursor += 1
-        legs: list[tuple[str, Pivot, Pivot, tuple[float, ...]]] = []
+        legs: list[tuple[str, Pivot, Pivot]] = []
 
         latest_high = known_highs[-1] if known_highs else None
         latest_low = known_lows[-1] if known_lows else None
