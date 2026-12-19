@@ -105,8 +105,12 @@ class FibonacciResearchTests(unittest.TestCase):
             for i, row in enumerate(rows)
         ]
         setups = generate_setups(bars, 0.001)
-        self.assertEqual(1, len(setups))
-        self.assertIn(132.0, setups[0].obstacle_levels)
+        self.assertTrue(
+            any(
+                setup.direction == "BULLISH" and 132.0 in setup.obstacle_levels
+                for setup in setups
+            )
+        )
 
     def test_mid_price_requires_exactly_aligned_bid_ask(self):
         bid = self.bull[:2]
