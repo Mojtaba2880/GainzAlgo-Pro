@@ -24,7 +24,12 @@ class ProbabilityCalibrationTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInSampleCalibrationRows() {
         ProbabilityCalibration.evaluate(
-            listOf(ProbabilityObservation(0.8, true, false))
+            listOf(ProbabilityObservation(0.8, true, false)),
+            minimumSamples = 1,
+            minimumSampleStudyId = "power-study-001",
+            minimumSampleStudyApproved = true,
+            calibrationStudyId = "calibration-study-001",
+            calibrationStudyApproved = true
         )
     }
 
