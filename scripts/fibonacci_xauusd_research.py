@@ -444,10 +444,19 @@ def backtest(
         raise ValueError("Execution gap indexes must be valid candle indexes after the first bar")
     trades: list[Trade] = []
     available_from = 1
+    portfolio_state_unknown = False
     daily_counts: dict[str, int] = {}
     for setup in sorted(setups, key=lambda x: x.signal_index):
         entry_index = setup.signal_index + 1
-        if entry_index < available_from or entry_index >= len(bid):
+        if entry_index < available_from:
+            if portfolio_state_unknown:
+                trades.append(Trade(
+                    setup.signal_index, entry_index, entry_index, setup.direction,
+                    0.0, setup.stop_price, 0.0, math.nan,
+                    "BLOCKED_PORTFOLIO_STATE_UNKNOWN", 0.0
+                ))
+            continue
+        if entry_index >= len(bid):
             continue
         if entry_index in gap_breaks:
             trades.append(Trade(
@@ -517,6 +526,7 @@ def backtest(
             # The position may still be open after an unobserved gap; the remaining
             # single-account sequence is not safe to simulate without a known exit.
             available_from = len(bid)
+            portfolio_state_unknown = outcome == "OPEN_AT_UNCLASSIFIED_GAP"
             continue
 
         gross = (exit_price - entry) if long else (entry - exit_price)
@@ -549,6 +559,9 @@ def metrics(trades: list[Trade]) -> dict:
         "open_at_data_end_right_censored": len(censored_at_data_end),
         "open_at_unclassified_gap_right_censored": len(censored_at_gap),
         "right_censored_total": len(censored_at_data_end) + len(censored_at_gap),
+        "blocked_after_unknown_portfolio_state": sum(
+            x.outcome == "BLOCKED_PORTFOLIO_STATE_UNKNOWN" for x in trades
+        ),
         "invalid_or_blocked": len(trades) - len(valid) - len(censored_at_data_end) - len(censored_at_gap),
         "wins": len(wins),
         "losses": len(losses),
