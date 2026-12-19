@@ -24,7 +24,8 @@ data class ChartTextAssessment(
     val timeLabels: List<String>,
     val accepted: Boolean,
     val rejectionReasons: List<String>,
-    val ignoredUiStatusLines: List<String> = emptyList()
+    val ignoredUiStatusLines: List<String> = emptyList(),
+    val dateLabels: List<String> = emptyList()
 )
 
 /**
@@ -100,6 +101,7 @@ object ChartOcrInspector {
 
         val priceRegex = Regex("(?<![A-Za-z0-9])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,5})\\.\\d{1,5}(?![A-Za-z0-9])")
         val timeRegex = Regex("(?<!\\d)(?:[01]?\\d|2[0-3]):[0-5]\\d(?!\\d)")
+        val dateRegex = Regex("(?i)(?<!\\d)(?:\\d{1,2}\\s+[A-Za-z]{3}(?:\\s+\\d{4})?|[A-Za-z]{3}\\s+\\d{1,2}(?:\\s+\\d{4})?|\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2})(?!\\d)")
         val priceLines = chartLines.filter { line ->
             val nearSideAxis = line.left <= imageWidth * 0.10 || line.right >= imageWidth * 0.90
             val insidePriceScale = line.top >= imageHeight * 0.08 && line.bottom <= imageHeight * 0.88
@@ -108,13 +110,18 @@ object ChartOcrInspector {
         val timeAxisLines = chartLines.filter { it.top >= imageHeight * 0.82 }
         val prices = priceLines.flatMap { priceRegex.findAll(it.text).map { match -> match.value.replace(",", "") }.toList() }.distinct()
         val times = timeAxisLines.flatMap { timeRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
+        val dates = timeAxisLines.flatMap { dateRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
+        val hasEnoughTimeAxisLabels = if (timeframe == "D1") dates.size >= 2 else times.size >= 2
 
         val reasons = buildList {
             if (symbol == null) add("برچسب دقیق XAUUSD در تصویر خوانده نشد.")
             if (timeframe == null) add("تایم‌فریم از نوشتهٔ تصویر قابل تشخیص نیست.")
             if (prices.size < 2) add("حداقل دو برچسب قیمت در حاشیهٔ محور قیمت پیدا نشد.")
-            if (times.size < 2) add("حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
+            if (!hasEnoughTimeAxisLabels) {
+                add(if (timeframe == "D1") "حداقل دو برچسب تاریخ در محور افقی نمودار روزانه پیدا نشد."
+                    else "حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
+            }
         }
-        return ChartTextAssessment(rawText, symbol, timeframe, prices, times, reasons.isEmpty(), reasons, ignoredStatusLines)
+        return ChartTextAssessment(rawText, symbol, timeframe, prices, times, reasons.isEmpty(), reasons, ignoredStatusLines, dates)
     }
 }
