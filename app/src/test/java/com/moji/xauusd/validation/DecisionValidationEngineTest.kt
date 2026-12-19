@@ -29,6 +29,23 @@ class DecisionValidationEngineTest {
         }
     }
 
+    private fun visibleCandleEvidence(timeframe: Timeframe, count: Int = 32): VisibleCandleCountEvidence {
+        require(count > 0)
+        val plot = ImagePixelBounds(left = 30, top = 40, right = 1570, bottom = 820)
+        val step = 47
+        val boxes = (0 until count).map { index ->
+            val left = 45 + index * step
+            ImagePixelBounds(left, 120, left + 6, 700)
+        }
+        return VisibleCandleCountEvidence(
+            sourceImageSha256 = hash,
+            plotBounds = plot,
+            candleBounds = boxes,
+            detectorVersion = "visible-candle-detector-test-v1",
+            verified = true
+        )
+    }
+
     private fun emptyEvidence(executionTimeframe: Timeframe = Timeframe.M5) = DecisionEvidence(
         emptyMap(), emptyMap(), emptyMap(), null, emptyMap(), null, null, null,
         executionTimeframe = executionTimeframe,
@@ -71,11 +88,24 @@ class DecisionValidationEngineTest {
             ChartTextAssessment("XAUUSD ${tf.name}", "XAUUSD", tf.name,
                 listOf("2000.0", "2001.0"), listOf("13:55", "14:00"), true, emptyList())
         }
+        // The screenshots in this regression fixture visibly contain 32 bars per timeframe.
+        // The independent feed may have a larger history, but image-derived evidence remains exactly 32.
+        val visibleCount = 32
         val extracted = required.associateWith { tf ->
-            CandleExtractionEvidence(tf, hash, candles(tf), true, "extractor-v1", "candle-study-001", true)
+            CandleExtractionEvidence(
+                timeframe = tf,
+                sourceImageSha256 = hash,
+                candles = candles(tf).takeLast(visibleCount),
+                visibleCandleCountEvidence = visibleCandleEvidence(tf, visibleCount),
+                verified = true,
+                extractionVersion = "extractor-v1",
+                calibrationThresholdStudyId = "candle-study-001",
+                calibrationThresholdStudyPassed = true
+            )
         }
         val matches = required.associateWith { tf ->
-            ChartFeedMatch(tf, hash, "reference-provider", "feed-study-001", true, 0.0, 0.1, 0L, 0L, true, 50, 50, 1.0, 1.0)
+            ChartFeedMatch(tf, hash, "reference-provider", "feed-study-001", true, 0.0, 0.1, 0L, 0L, true,
+                visibleCount, visibleCount, 1.0, 1.0)
         }
         val feedBars = required.associate { tf ->
             val key = when (tf) {
@@ -131,6 +161,50 @@ class DecisionValidationEngineTest {
         val result = DecisionValidationEngine.evaluate(evidence, now)
         assertTrue(result.reasons.joinToString(), result.mayIssueSignal)
 
+        // A 33rd extracted bar is rejected when only 32 candle detections are visible.
+        val validM5Extraction = extracted.getValue(Timeframe.M5)
+        val tooManyExtractedBars = evidence.copy(
+            extraction = evidence.extraction + (Timeframe.M5 to validM5Extraction.copy(
+                candles = candles(Timeframe.M5).takeLast(33)
+            )),
+            feedMatches = evidence.feedMatches + (Timeframe.M5 to matches.getValue(Timeframe.M5).copy(
+                extractedCount = 33,
+                overlapCount = 33
+            ))
+        )
+        val rejectedExtraBar = DecisionValidationEngine.evaluate(tooManyExtractedBars, now)
+        assertFalse(rejectedExtraBar.mayIssueSignal)
+        assertTrue(rejectedExtraBar.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
+
+        // A detector that reports 32 visible bars but extracts only 31 is equally invalid.
+        val missingExtractedBar = evidence.copy(
+            extraction = evidence.extraction + (Timeframe.M5 to validM5Extraction.copy(
+                candles = validM5Extraction.candles.drop(1)
+            )),
+            feedMatches = evidence.feedMatches + (Timeframe.M5 to matches.getValue(Timeframe.M5).copy(
+                extractedCount = 31,
+                overlapCount = 31,
+                overlapRatio = 1.0
+            ))
+        )
+        val rejectedMissingBar = DecisionValidationEngine.evaluate(missingExtractedBar, now)
+        assertFalse(rejectedMissingBar.mayIssueSignal)
+        assertTrue(rejectedMissingBar.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
+
+        // Duplicate horizontal detections cannot inflate or ambiguously merge the candle count.
+        val duplicateDetection = evidence.copy(
+            extraction = evidence.extraction + (Timeframe.M5 to validM5Extraction.copy(
+                visibleCandleCountEvidence = validM5Extraction.visibleCandleCountEvidence.copy(
+                    candleBounds = validM5Extraction.visibleCandleCountEvidence.candleBounds.toMutableList().apply {
+                        this[1] = this[0]
+                    }
+                )
+            ))
+        )
+        val rejectedDuplicateDetection = DecisionValidationEngine.evaluate(duplicateDetection, now)
+        assertFalse(rejectedDuplicateDetection.mayIssueSignal)
+        assertTrue(rejectedDuplicateDetection.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
+
         val missingSelectedScenario = DecisionValidationEngine.evaluate(
             evidence.copy(selectedScenarioDirection = null), now
         )
@@ -158,11 +232,18 @@ class DecisionValidationEngineTest {
             images = evidence.images + (Timeframe.D1 to d1Image),
             ocr = evidence.ocr + (Timeframe.D1 to d1Ocr),
             extraction = evidence.extraction + (Timeframe.D1 to CandleExtractionEvidence(
-                Timeframe.D1, hash, candles(Timeframe.D1), true, "extractor-v1", "daily-study-001", true
+                timeframe = Timeframe.D1,
+                sourceImageSha256 = hash,
+                candles = candles(Timeframe.D1).takeLast(32),
+                visibleCandleCountEvidence = visibleCandleEvidence(Timeframe.D1, 32),
+                verified = true,
+                extractionVersion = "extractor-v1",
+                calibrationThresholdStudyId = "daily-study-001",
+                calibrationThresholdStudyPassed = true
             )),
             feedMatches = evidence.feedMatches + (Timeframe.D1 to ChartFeedMatch(
                 Timeframe.D1, hash, "reference-provider", "daily-feed-study", true,
-                0.0, 0.1, 0L, 0L, true, 50, 50, 1.0, 1.0
+                0.0, 0.1, 0L, 0L, true, 32, 32, 1.0, 1.0
             ))
         )
         val dailyResult = DecisionValidationEngine.evaluate(withDailyChart, now)
