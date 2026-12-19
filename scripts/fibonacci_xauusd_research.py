@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
+from zoneinfo import ZoneInfo
 
 
 INTERVAL_MS = 300_000
@@ -133,6 +134,49 @@ def validate_bid_ask_alignment(bid: list[Bar], ask: list[Bar]) -> None:
             raise ValueError(f"Ask OHLC below corresponding bid OHLC at {b.timestamp}")
     if not all(a.timestamp > b.timestamp for b, a in zip(bid, bid[1:])):
         raise ValueError("M5 timestamps are not strictly increasing")
+
+
+def exclude_crossed_bid_ask_bars(
+    bid: list[Bar], ask: list[Bar]
+) -> tuple[list[Bar], list[Bar], list[dict]]:
+    """Exclude whole timestamps where any Ask OHLC field is below Bid.
+
+    A negative side spread is not an executable quote. No OHLC value is repaired
+    or interpolated; the exact excluded fields and source timestamp are returned
+    for the audit report. Matching timestamp coverage is still required.
+    """
+    if len(bid) != len(ask):
+        raise ValueError("Bid and ask coverage differs before crossed-bar audit")
+    kept_bid: list[Bar] = []
+    kept_ask: list[Bar] = []
+    excluded: list[dict] = []
+    fields = ("open", "high", "low", "close")
+    for bid_bar, ask_bar in zip(bid, ask):
+        if bid_bar.timestamp != ask_bar.timestamp:
+            raise ValueError("Bid and ask timestamps do not match before crossed-bar audit")
+        inverted = {
+            field: {
+                "bid": getattr(bid_bar, field),
+                "ask": getattr(ask_bar, field),
+                "ask_minus_bid": getattr(ask_bar, field) - getattr(bid_bar, field),
+            }
+            for field in fields
+            if getattr(ask_bar, field) < getattr(bid_bar, field)
+        }
+        if inverted:
+            excluded.append({
+                "timestamp_ms": bid_bar.timestamp,
+                "timestamp_utc": datetime.fromtimestamp(
+                    bid_bar.timestamp / 1000, tz=timezone.utc
+                ).isoformat(),
+                "inverted_fields": inverted,
+            })
+            continue
+        kept_bid.append(bid_bar)
+        kept_ask.append(ask_bar)
+    if not kept_bid:
+        raise ValueError("All bid/ask bars were excluded as crossed or invalid")
+    return kept_bid, kept_ask, excluded
 
 
 def _pivots(bars: list[Bar]) -> tuple[list[Pivot], list[Pivot]]:
