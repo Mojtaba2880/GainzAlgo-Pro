@@ -56,16 +56,37 @@ object ChartOcrInspector {
         val image = InputImage.fromBitmap(bitmap, 0)
         recognizer.process(image)
             .addOnSuccessListener { result ->
-                val lines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+                val chartLines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                     val box = line.boundingBox ?: return@mapNotNull null
                     OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
                 }.filter { it.text.isNotEmpty() }
-                callback(Result.success(assess(lines, bitmap.width, bitmap.height)))
+                // A tight top-left crop improves timeframe recognition (notably M15 versus M5)
+                // when the full chart contains dense candles and a small title.
+                val cropWidth = (bitmap.width * 0.38f).toInt().coerceAtLeast(320).coerceAtMost(bitmap.width)
+                val cropHeight = (bitmap.height * 0.17f).toInt().coerceAtLeast(100).coerceAtMost(bitmap.height)
+                val headerBitmap = Bitmap.createBitmap(bitmap, 0, 0, cropWidth, cropHeight)
+                recognizer.process(InputImage.fromBitmap(headerBitmap, 0))
+                    .addOnSuccessListener { headerResult ->
+                        val headerLines = headerResult.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+                            val box = line.boundingBox ?: return@mapNotNull null
+                            OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
+                        }.filter { it.text.isNotEmpty() }
+                        callback(Result.success(assess(chartLines, bitmap.width, bitmap.height, headerLines)))
+                    }
+                    .addOnFailureListener {
+                        // Full-frame OCR remains a conservative fallback if crop OCR fails.
+                        callback(Result.success(assess(chartLines, bitmap.width, bitmap.height)))
+                    }
+                    .addOnCompleteListener {
+                        headerBitmap.recycle()
+                        bitmap.recycle()
+                        recognizer.close()
+                    }
             }
-            .addOnFailureListener { callback(Result.failure(it)) }
-            .addOnCompleteListener {
+            .addOnFailureListener {
                 bitmap.recycle()
                 recognizer.close()
+                callback(Result.failure(it))
             }
     }
 
@@ -80,14 +101,14 @@ object ChartOcrInspector {
             normalized.contains("marketisclosed")
     }
 
-    internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): ChartTextAssessment {
+    internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int, headerCandidates: List<OcrLine> = lines): ChartTextAssessment {
         require(imageWidth > 0 && imageHeight > 0)
         val rawText = lines.joinToString("\n") { it.text }
         // Platform overlays such as «بازار بسته است» are not chart metadata and must
         // never affect symbol/timeframe detection, axis parsing, or intake acceptance.
         val ignoredStatusLines = lines.filter { isMarketStatusOverlay(it.text) }.map { it.text }
         val chartLines = lines.filterNot { isMarketStatusOverlay(it.text) }
-        val headerLines = chartLines.filter { it.top <= imageHeight * 0.18 }
+        val headerLines = headerCandidates.filterNot { isMarketStatusOverlay(it.text) }
         val normalizedHeader = headerLines.joinToString(" ") { it.text }.uppercase().replace(" ", "").replace("-", "").replace("/", "")
         val symbol = if (Regex("XAUUSD").containsMatchIn(normalizedHeader)) "XAUUSD" else null
         val timeframePatterns = listOf(
