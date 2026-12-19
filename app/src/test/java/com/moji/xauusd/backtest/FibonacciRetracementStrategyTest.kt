@@ -113,7 +113,7 @@ class FibonacciRetracementStrategyTest {
     }
 
     @Test fun setupCreatesNextBarEntryProposalWithDynamicTwoRTarget() {
-        val setup = FibonacciSetup(10, Direction.BULLISH, 2, 8, 9, 10, 0.5, 100.0, 2.0)
+        val setup = FibonacciSetup(10, Direction.BULLISH, 2, 8, 9, 10, 0.5, 100.0, 2.0, listOf(120.0), true)
         val proposal = FibonacciRetracementStrategy.toTradeProposal(setup)
         assertEquals(10, proposal.signalIndex)
         assertTrue(proposal.targetPrice.isNaN())
