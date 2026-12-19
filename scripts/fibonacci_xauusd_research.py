@@ -645,10 +645,13 @@ def main() -> None:
             f"Bid/ask timestamp coverage mismatch: bid_only={len(bid_timestamps-ask_timestamps)}, "
             f"ask_only={len(ask_timestamps-bid_timestamps)}"
         )
-    timestamps = sorted(bid_timestamps)
-    bid = [bid_map[x] for x in timestamps]
-    ask = [ask_map[x] for x in timestamps]
+    source_timestamps = sorted(bid_timestamps)
+    source_bid = [bid_map[x] for x in source_timestamps]
+    source_ask = [ask_map[x] for x in source_timestamps]
+    source_bar_count = len(source_bid)
+    bid, ask, crossed_bid_ask_exclusions = exclude_crossed_bid_ask_bars(source_bid, source_ask)
     validate_bid_ask_alignment(bid, ask)
+    timestamps = [bar.timestamp for bar in bid]
     requested_start = int(datetime(2022, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
     requested_end = int(datetime(
         end_date.year, end_date.month, end_date.day, tzinfo=timezone.utc
@@ -662,17 +665,17 @@ def main() -> None:
             f"Historical feed ends too early; the requested coverage through {end_date_text} is incomplete"
         )
     if len(bid) < 10_000:
-        raise ValueError(f"Insufficient historical M5 coverage: {len(bid)} bars")
-    # Dukascopy's bid chart is the signal reference; executable ask/bid sides are used at entry/exit.
-    setups = generate_setups(bid, args.tick_size)
+        raise ValueError(f"Insufficient historical M5 coverage after quote audit: {len(bid)} bars")
+    # Only explicit scheduled daily/weekend closures remain in one sequence.
+    # Every unknown gap starts a fresh segment; no pivot or next-bar confirmation
+    # can use bars from both sides of an unexplained hole.
+    gaps, segment_break_before_indices = audit_data_gaps(bid)
+    setups = generate_setups(
+        bid, args.tick_size,
+        segment_break_before_indices=segment_break_before_indices
+    )
     trades = backtest(bid, ask, setups)
     spreads = [a.close - b.close for b, a in zip(bid, ask)]
-    gaps = [
-        {"from_utc": datetime.fromtimestamp(b.timestamp/1000, tz=timezone.utc).isoformat(),
-         "to_utc": datetime.fromtimestamp(a.timestamp/1000, tz=timezone.utc).isoformat(),
-         "minutes": (a.timestamp-b.timestamp)/60_000}
-        for b, a in zip(bid, bid[1:]) if a.timestamp-b.timestamp > INTERVAL_MS
-    ]
 
     report = {
         "dataset": {
@@ -687,7 +690,18 @@ def main() -> None:
             "signal_price_side": "bid",
             "bar_count_bid": len(bid),
             "bar_count_ask": len(ask),
-            "missing_or_session_gap_count": len(gaps),
+            "source_bar_count_before_crossed_quote_exclusion": source_bar_count,
+            "crossed_bid_ask_bars_excluded": len(crossed_bid_ask_exclusions),
+            "scheduled_daily_maintenance_gap_count": sum(
+                gap["classification"] == "SCHEDULED_DAILY_MAINTENANCE" for gap in gaps
+            ),
+            "scheduled_weekend_closure_gap_count": sum(
+                gap["classification"] == "SCHEDULED_WEEKEND_CLOSURE" for gap in gaps
+            ),
+            "unclassified_gap_count": sum(
+                gap["classification"] == "UNCLASSIFIED_GAP" for gap in gaps
+            ),
+            "segment_break_count": len(segment_break_before_indices),
             "bid_sha256": sha256_file(args.bid),
             "ask_sha256": sha256_file(args.ask),
             "tick_size_assumption": args.tick_size,
@@ -722,7 +736,11 @@ def main() -> None:
             "untouched_2026_ytd_oos": run_period(bid, trades, "2026-01-01", end_date_text),
         },
         "data_quality_gaps": gaps[:5000],
+        "crossed_bid_ask_exclusions": crossed_bid_ask_exclusions,
         "limitations": [
+            "Any timestamp where one or more Ask OHLC values fell below the corresponding Bid value was excluded from both sides and recorded; no prices were repaired or interpolated.",
+            "Only regular New York 17:00-18:00 daily maintenance and Friday-to-Sunday weekend closures are classified as scheduled. Other gaps are unclassified and break the strategy sequence.",
+
             "Dukascopy historical data is not the user's broker feed.",
             "Bid/ask spread is represented by separate executable-side OHLC; no intrabar tick path is available.",
             "Commission, slippage, swap, historical economic-news windows and broker-specific stop rules are not included.",
@@ -743,6 +761,11 @@ def main() -> None:
         writer.writerows(asdict(x) for x in trades)
     print(json.dumps({
         "bar_count": len(bid),
+        "source_bar_count_before_crossed_quote_exclusion": source_bar_count,
+        "crossed_bid_ask_bars_excluded": len(crossed_bid_ask_exclusions),
+        "unclassified_gap_count": sum(
+            gap["classification"] == "UNCLASSIFIED_GAP" for gap in gaps
+        ),
         "setups": len(setups),
         "metrics": report["all_periods"],
         "oos_2025": report["periods"]["untouched_2025_oos"]["metrics"],
