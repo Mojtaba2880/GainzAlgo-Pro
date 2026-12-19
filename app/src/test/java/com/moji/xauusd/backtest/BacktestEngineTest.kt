@@ -88,6 +88,40 @@ class BacktestEngineTest {
         )
     }
 
+    @Test fun priorResistanceInsideTwoRPathInvalidatesProposal() {
+        val result = BacktestEngine.run(
+            bars(100.0, 101.0, 102.0, 103.0, 104.0),
+            listOf(TradeProposal(
+                signalIndex = 0,
+                direction = Direction.BULLISH,
+                stopPrice = 99.0,
+                targetPrice = Double.NaN,
+                targetRMultiple = 2.0,
+                blockingLevels = listOf(103.0),
+                obstacleAssessmentAvailable = true
+            )),
+            ExecutionCosts(0.0, 0.0, 0.0, mapOf(0 to 0.0))
+        )
+        assertEquals(0, result.trades)
+        assertEquals(TradeOutcome.INVALID, result.tradesDetail.single().outcome)
+    }
+
+    @Test fun missingObstacleAssessmentFailsClosed() {
+        val result = BacktestEngine.run(
+            bars(100.0, 101.0, 102.0),
+            listOf(TradeProposal(
+                signalIndex = 0,
+                direction = Direction.BULLISH,
+                stopPrice = 99.0,
+                targetPrice = Double.NaN,
+                targetRMultiple = 2.0,
+                obstacleAssessmentAvailable = false
+            )),
+            ExecutionCosts(0.0, 0.0, 0.0, mapOf(0 to 0.0))
+        )
+        assertEquals(TradeOutcome.INVALID, result.tradesDetail.single().outcome)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesUnspecifiedOrInvalidCosts() {
         BacktestEngine.run(bars(100.0, 100.0, 100.0), emptyList(), ExecutionCosts(-1.0, 0.0, 0.0, emptyMap()))
