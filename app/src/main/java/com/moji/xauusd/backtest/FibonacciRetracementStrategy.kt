@@ -42,7 +42,9 @@ data class FibonacciSetup(
     val confirmationIndex: Int,
     val retracement: Double,
     val stopPrice: Double,
-    val targetR: Double
+    val targetR: Double,
+    val obstacleLevels: List<Double>,
+    val obstacleAssessmentAvailable: Boolean
 )
 
 object FibonacciRetracementStrategy {
@@ -52,7 +54,8 @@ object FibonacciRetracementStrategy {
         val endIndex: Int,
         val startPrice: Double,
         val endPrice: Double,
-        val confirmedAt: Int
+        val confirmedAt: Int,
+        val obstacleLevels: List<Double>
     ) {
         val key get() = "${direction.name}:$startIndex:$endIndex"
         val distance get() = kotlin.math.abs(endPrice - startPrice)
@@ -97,7 +100,8 @@ object FibonacciRetracementStrategy {
                     val low = confirmedLows.lastOrNull { it.sourceIndex < high.sourceIndex }
                     if (low != null && high.price > low.price) {
                         add(Leg(Direction.BULLISH, low.sourceIndex, high.sourceIndex,
-                            low.price, high.price, high.confirmedAtIndex))
+                            low.price, high.price, high.confirmedAtIndex,
+                            confirmedHighs.filter { it.sourceIndex < low.sourceIndex }.map { it.price }))
                     }
                 }
                 val low = confirmedLows.lastOrNull()
@@ -105,7 +109,8 @@ object FibonacciRetracementStrategy {
                     val high = confirmedHighs.lastOrNull { it.sourceIndex < low.sourceIndex }
                     if (high != null && high.price > low.price) {
                         add(Leg(Direction.BEARISH, high.sourceIndex, low.sourceIndex,
-                            high.price, low.price, low.confirmedAtIndex))
+                            high.price, low.price, low.confirmedAtIndex,
+                            confirmedLows.filter { it.sourceIndex < high.sourceIndex }.map { it.price }))
                     }
                 }
             }
@@ -116,7 +121,7 @@ object FibonacciRetracementStrategy {
                     leg.distance <= 0.0
                 ) return@forEach
 
-                val stop = if (leg.direction == Direction.BULLISH) leg.startPrice else leg.startPrice
+                val stop = leg.startPrice
                 val activeTouch = pending[leg.key]
                 if (activeTouch != null) {
                     val stopped = if (leg.direction == Direction.BULLISH) {
@@ -145,7 +150,9 @@ object FibonacciRetracementStrategy {
                                 confirmationIndex = index,
                                 retracement = activeTouch.retracement,
                                 stopPrice = stop,
-                                targetR = config.targetR
+                                targetR = config.targetR,
+                                obstacleLevels = leg.obstacleLevels,
+                                obstacleAssessmentAvailable = leg.obstacleLevels.isNotEmpty()
                             )
                             pending.remove(leg.key)
                             consumed += leg.key
@@ -188,6 +195,8 @@ object FibonacciRetracementStrategy {
             direction = setup.direction,
             stopPrice = setup.stopPrice,
             targetPrice = Double.NaN,
-            targetRMultiple = setup.targetR
+            targetRMultiple = setup.targetR,
+            blockingLevels = setup.obstacleLevels,
+            obstacleAssessmentAvailable = setup.obstacleAssessmentAvailable
         )
 }
