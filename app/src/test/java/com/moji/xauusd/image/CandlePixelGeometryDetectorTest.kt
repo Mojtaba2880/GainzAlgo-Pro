@@ -56,6 +56,24 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(bearishColor and 0x00ffffff, second.dominantRgb)
     }
 
+    @Test fun separatesCandlesWhoseOccupiedColumnsTouchButPixelsDoNotConnect() {
+        val width = 32
+        val height = 32
+        val pixels = canvas(width, height)
+        paint(pixels, width, 10, 12, 8, 12, bullishColor)
+        paint(pixels, width, 10, 12, 19, 24, bearishColor)
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 28, 28
+        )
+
+        assertEquals(2, result.candidates.size)
+        assertEquals(10, result.candidates[0].left)
+        assertEquals(12, result.candidates[0].right)
+        assertEquals(10, result.candidates[1].left)
+        assertEquals(12, result.candidates[1].right)
+    }
+
     @Test fun rejectsGrayGridLinesAndLowContrastNoise() {
         val width = 40
         val height = 40
@@ -77,6 +95,17 @@ class CandlePixelGeometryDetectorTest {
         assertNotNull(CandlePixelGeometryDetector.detect(pixels, 10, 10, 0, 0, 10, 9).reason)
         assertNotNull(CandlePixelGeometryDetector.detect(pixels, 10, 10, 0, 0, 9, 9).reason)
         assertNotNull(CandlePixelGeometryDetector.detect(IntArray(2), 10, 10, 0, 0, 9, 9).reason)
+    }
+
+    @Test fun rejectsPlotsAboveTheBoundedMemoryBudget() {
+        val width = 2200
+        val height = 2000
+        val pixels = IntArray(width * height)
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 0, 0, width - 1, height - 1
+        )
+        assertTrue(result.candidates.isEmpty())
+        assertTrue(result.reason.orEmpty().contains("safe pixel-processing limit"))
     }
 
     @Test fun rejectsOverwideChromaticRegionsInsteadOfCallingThemCandles() {
