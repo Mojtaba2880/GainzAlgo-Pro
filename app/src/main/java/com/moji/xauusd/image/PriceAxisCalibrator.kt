@@ -71,6 +71,17 @@ object PriceAxisCalibrator {
         if (anchors.any { it.xCenterPx !in 0 until imageWidthPx || it.yCenterPx !in 0 until imageHeightPx }) {
             errors += "An anchor lies outside the decoded image bounds."
         }
+        if (imageWidthPx > 0 && anchors.isNotEmpty()) {
+            val selectedSide = anchors.map { it.side }.distinct().singleOrNull()
+            val liesOnSelectedEdge = when (selectedSide) {
+                PriceAxisSide.LEFT -> anchors.all { it.xCenterPx <= imageWidthPx * 0.10 }
+                PriceAxisSide.RIGHT -> anchors.all { it.xCenterPx >= imageWidthPx * 0.90 }
+                null -> false
+            }
+            if (!liesOnSelectedEdge) {
+                errors += "Price-axis anchors are not consistently located on the selected image edge."
+            }
+        }
         if (anchors.any { it.label.replace(",", "").toDoubleOrNull() != it.value }) {
             errors += "An anchor label does not match its parsed numeric value."
         }
