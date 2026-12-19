@@ -27,4 +27,4 @@ See:
 - docs/ROADMAP.md
 
 ## Build
-GitHub Actions runs unit tests and assembles a debug APK. A successful CI run is not proof of installation or correct operation on a physical Galaxy M33 5G.
+GitHub Actions runs unit tests, assembles a debug APK and launches an API 36 emulator smoke test. A successful CI run is not proof of installation or correct operation on a physical Galaxy M33 5G.
