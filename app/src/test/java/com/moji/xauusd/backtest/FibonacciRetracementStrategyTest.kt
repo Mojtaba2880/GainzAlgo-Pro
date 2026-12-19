@@ -75,6 +75,14 @@ class FibonacciRetracementStrategyTest {
         )
     }
 
+    @Test fun aSwingStopBreachDuringRightSidePivotConfirmationInvalidatesTheImpulse() {
+        val rows = bullishFixture().toMutableList()
+        rows[18] = doubleArrayOf(114.0,115.0,93.5,114.0)
+        assertTrue(
+            FibonacciRetracementStrategy.generate(series(rows), minimumTickSize = 0.01).isEmpty()
+        )
+    }
+
     @Test fun noSetupWhenTouchIsNeverFollowedByCloseBeyondTouchExtreme() {
         val rows = bullishFixture().toMutableList()
         rows[22] = doubleArrayOf(108.0,108.5,106.0,107.0)
