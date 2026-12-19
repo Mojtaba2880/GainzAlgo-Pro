@@ -9,7 +9,7 @@ class BacktestEngineTest {
     private fun bars(vararg values: Double) = values.mapIndexed { i, close ->
         Candle(i * 300_000L + 1, close, close + 1.0, close - 1.0, close)
     }
-    private val costs = ExecutionCosts(0.2, 0.1, 0.0, 0.0)
+    private val costs = ExecutionCosts(0.2, 0.1, 0.0, mapOf(0 to 0.0))
 
     @Test fun signalEntersOnlyOnFollowingBarAndCountsTarget() {
         val result = BacktestEngine.run(
@@ -44,14 +44,28 @@ class BacktestEngineTest {
         val result = BacktestEngine.run(
             bars(100.0, 100.0, 100.0),
             listOf(TradeProposal(0, Direction.BULLISH, 90.0, 101.0)),
-            ExecutionCosts(2.0, 0.0, 0.0, 0.0)
+            ExecutionCosts(2.0, 0.0, 0.0, mapOf(0 to 0.0))
         )
         assertEquals(TradeOutcome.LOSS, result.tradesDetail.single().outcome)
         assertEquals(1, result.losses)
     }
 
+    @Test fun requiresSwapCostPerSignalIndex() {
+        val missingSwap = ExecutionCosts(0.2, 0.1, 0.0, emptyMap())
+        try {
+            BacktestEngine.run(
+                bars(100.0, 100.0, 101.0),
+                listOf(TradeProposal(0, Direction.BULLISH, 98.0, 102.0)),
+                missingSwap
+            )
+            fail("Expected missing per-trade swap to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: swap varies with the actual holding period.
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesUnspecifiedOrInvalidCosts() {
-        BacktestEngine.run(bars(100.0, 100.0, 100.0), emptyList(), ExecutionCosts(-1.0, 0.0, 0.0, 0.0))
+        BacktestEngine.run(bars(100.0, 100.0, 100.0), emptyList(), ExecutionCosts(-1.0, 0.0, 0.0, emptyMap()))
     }
 }
