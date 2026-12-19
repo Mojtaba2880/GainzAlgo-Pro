@@ -44,10 +44,43 @@ internal fun hasFreshLastCandleClose(
     return nowMillis - lastCloseMillis <= maximumAgeMillis
 }
 
+/**
+ * Pixel bounds are inclusive and expressed in the decoded source image coordinate space.
+ * A partially clipped candle at the left/right edge is still countable when its visible
+ * body or wick is positively identified; its bounds are clipped to the plot rectangle.
+ */
+data class ImagePixelBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    fun isInside(other: ImagePixelBounds): Boolean =
+        left >= other.left && top >= other.top &&
+            right <= other.right && bottom <= other.bottom &&
+            left <= right && top <= bottom
+}
+
+/**
+ * One pixel detection box per candle visibly present in the image's main price plot.
+ * No bars outside these boxes may be synthesized, inferred, backfilled or appended.
+ */
+data class VisibleCandleCountEvidence(
+    val sourceImageSha256: String,
+    val plotBounds: ImagePixelBounds,
+    /** Ordered from the leftmost visible candle to the rightmost visible candle. */
+    val candleBounds: List<ImagePixelBounds>,
+    val detectorVersion: String,
+    val verified: Boolean
+) {
+    val visibleCandleCount: Int get() = candleBounds.size
+}
+
 data class CandleExtractionEvidence(
     val timeframe: Timeframe,
     val sourceImageSha256: String,
     val candles: List<Candle>,
+    val visibleCandleCountEvidence: VisibleCandleCountEvidence,
     val verified: Boolean,
     val extractionVersion: String,
     val calibrationThresholdStudyId: String,
@@ -155,14 +188,31 @@ object DecisionValidationEngine {
                 reasons += "نماد/تایم‌فریم/محورهای تصویر $timeframe با اطمینان تأیید نشده‌اند."
             }
             val extracted = evidence.extraction[timeframe]
-            if (extracted == null || !extracted.verified || extracted.timeframe != timeframe ||
+            val visibleCount = extracted?.visibleCandleCountEvidence
+            val visibleCountIsExact = extracted != null && visibleCount != null &&
+                visibleCount.verified &&
+                visibleCount.sourceImageSha256 == image.sha256 &&
+                visibleCount.detectorVersion.isNotBlank() &&
+                visibleCount.visibleCandleCount > 0 &&
+                visibleCount.candleBounds.size == extracted.candles.size &&
+                visibleCount.plotBounds.left >= 0 && visibleCount.plotBounds.top >= 0 &&
+                visibleCount.plotBounds.right < image.widthPx &&
+                visibleCount.plotBounds.bottom < image.heightPx &&
+                visibleCount.plotBounds.left < visibleCount.plotBounds.right &&
+                visibleCount.plotBounds.top < visibleCount.plotBounds.bottom &&
+                visibleCount.candleBounds.all { it.isInside(visibleCount.plotBounds) } &&
+                visibleCount.candleBounds.zipWithNext().all { (left, right) ->
+                    left.left < right.left && left.right < right.left
+                }
+            if (extracted == null || !visibleCountIsExact ||
+                !extracted.verified || extracted.timeframe != timeframe ||
                 extracted.sourceImageSha256 != image.sha256 || extracted.extractionVersion.isBlank() ||
-                extracted.calibrationThresholdStudyId.isBlank() || !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 50 ||
+                extracted.calibrationThresholdStudyId.isBlank() || !extracted.calibrationThresholdStudyPassed ||
                 extracted.candles.any { !it.isValid() } ||
                 !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
                 extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L } ||
                 !hasFreshLastCandleClose(extracted.candles, intervalMillis(timeframe), nowMillis)
-            ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
+            ) reasons += "تعداد و استخراج کندل‌های قابل‌مشاهدهٔ تصویر $timeframe دقیق و معتبر نیست؛ هیچ کندلی خارج از کادر تصویر مجاز نیست."
             val match = evidence.feedMatches[timeframe]
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
                 match.imageSha256 != image.sha256 || match.provider.isBlank() || match.calibrationStudyId.isBlank() ||
@@ -171,10 +221,12 @@ object DecisionValidationEngine {
                 match.priceDifference > match.allowedPriceDifference ||
                 match.timestampDifferenceMillis < 0L ||
                 match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis ||
-                match.overlapCount < 50 || match.extractedCount < 50 ||
-                !match.overlapRatio.isFinite() || !match.minimumOverlapRatio.isFinite() ||
+                visibleCount == null || match.overlapCount != visibleCount.visibleCandleCount ||
+                match.extractedCount != visibleCount.visibleCandleCount ||
+                !match.overlapRatio.isFinite() || match.overlapRatio != 1.0 ||
+                !match.minimumOverlapRatio.isFinite() ||
                 match.minimumOverlapRatio !in 0.0..1.0 || match.overlapRatio !in match.minimumOverlapRatio..1.0
-            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست."
+            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست یا تعداد کندل‌های آن با تعداد قابل‌مشاهده در تصویر برابر نیست."
         }
         val feedTimeframes = buildList {
             if (Timeframe.D1 in evidence.images) add("D1" to 86_400_000L)
