@@ -77,6 +77,14 @@ class BiquoteMarketDataClient(
         require(json.optString("interval") == interval) { "تایم‌فریم پاسخ با درخواست تطابق ندارد." }
         val bars = json.optJSONArray("bars") ?: error("آرایه کندل دریافت نشد.")
         val result = ArrayList<Candle>(bars.length())
+        val intervalMillis = when (interval) {
+            "1d" -> 86_400_000L
+            "4h" -> 14_400_000L
+            "1h" -> 3_600_000L
+            "15m" -> 900_000L
+            "5m" -> 300_000L
+            else -> error("تایم‌فریم پشتیبانی نمی‌شود.")
+        }
         for (i in 0 until bars.length()) {
             val item = bars.getJSONObject(i)
             if (item.optBoolean("isOpen", false)) continue
@@ -89,12 +97,17 @@ class BiquoteMarketDataClient(
                 tickVolume = if (item.has("tickVolume") && !item.isNull("tickVolume")) item.getDouble("tickVolume") else null
             )
             require(candle.isValid()) { "کندل OHLC نامعتبر در $timeframe index=$i." }
+            require(candle.epochMillis % intervalMillis == 0L) { "زمان بازشدن کندل $timeframe با مرز UTC تایم‌فریم هم‌تراز نیست." }
             if (result.isNotEmpty()) require(candle.epochMillis > result.last().epochMillis) {
                 "ترتیب timestamp در $timeframe نامعتبر است."
             }
             result += candle
         }
         require(result.size >= MIN_CLOSED_BARS) { "کندل بسته‌شده کافی برای $timeframe وجود ندارد." }
+        val latestCloseMillis = result.last().epochMillis + intervalMillis
+        val now = clock()
+        require(latestCloseMillis <= now + MAX_FUTURE_SKEW_MS) { "آخرین کندل $timeframe در آینده قرار دارد." }
+        require(now - latestCloseMillis <= intervalMillis * MAX_CANDLE_AGE_INTERVALS) { "آخرین کندل بسته‌شده $timeframe کهنه است." }
         return result
     }
 
@@ -130,5 +143,6 @@ class BiquoteMarketDataClient(
         private const val MIN_CLOSED_BARS = 50
         private const val MAX_QUOTE_AGE_SECONDS = 300L
         private const val MAX_FUTURE_SKEW_MS = 30_000L
+        private const val MAX_CANDLE_AGE_INTERVALS = 2L
     }
 }
