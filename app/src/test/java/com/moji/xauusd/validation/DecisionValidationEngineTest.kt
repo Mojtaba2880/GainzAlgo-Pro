@@ -144,5 +144,21 @@ class DecisionValidationEngineTest {
         val rejectedDaily = DecisionValidationEngine.evaluate(unreadableDaily, now)
         assertFalse(rejectedDaily.mayIssueSignal)
         assertTrue(rejectedDaily.reasons.any { it.contains("D1") })
+
+        // A plan marked valid must still be internally consistent with its own prices and costs.
+        val inconsistentRisk = evidence.copy(
+            riskReward = risk.copy(target1R = risk.target1R + 0.5)
+        )
+        val rejectedRisk = DecisionValidationEngine.evaluate(inconsistentRisk, now)
+        assertFalse(rejectedRisk.mayIssueSignal)
+        assertTrue(rejectedRisk.reasons.any { it.contains("ریسک/بازده") })
+
+        // Statistical evidence must not claim a validation period ending in the future.
+        val futureDatedStats = evidence.copy(
+            statistics = stats.copy(periodEndMillis = now + 86_400_000L)
+        )
+        val rejectedFutureStats = DecisionValidationEngine.evaluate(futureDatedStats, now)
+        assertFalse(rejectedFutureStats.mayIssueSignal)
+        assertTrue(rejectedFutureStats.reasons.any { it.contains("اعتبارسنجی آماری") })
     }
 }
