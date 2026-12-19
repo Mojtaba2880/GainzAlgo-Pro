@@ -212,6 +212,22 @@ class DecisionValidationEngineTest {
         assertFalse(rejectedDuplicateDetection.mayIssueSignal)
         assertTrue(rejectedDuplicateDetection.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
 
+        // Pixel bounds are inclusive: a single-pixel vertical wick at chart resolution
+        // is still one visible candle and must not disappear from the count.
+        val onePixelWickBounds = validM5Extraction.visibleCandleCountEvidence.copy(
+            candleBounds = validM5Extraction.visibleCandleCountEvidence.candleBounds.toMutableList().apply {
+                val plot = validM5Extraction.visibleCandleCountEvidence.plotBounds
+                this[0] = ImagePixelBounds(plot.left + 1, 120, plot.left + 1, 700)
+            }
+        )
+        val onePixelWickEvidence = evidence.copy(
+            extraction = evidence.extraction + (Timeframe.M5 to validM5Extraction.copy(
+                visibleCandleCountEvidence = onePixelWickBounds
+            ))
+        )
+        val acceptedOnePixelWick = DecisionValidationEngine.evaluate(onePixelWickEvidence, now)
+        assertTrue(acceptedOnePixelWick.reasons.joinToString(), acceptedOnePixelWick.mayIssueSignal)
+
         // Equal aggregate counts do not prove the same bars were matched.
         // Every screenshot-derived timestamp must appear exactly once in the reference feed.
         val validM5Match = matches.getValue(Timeframe.M5)
