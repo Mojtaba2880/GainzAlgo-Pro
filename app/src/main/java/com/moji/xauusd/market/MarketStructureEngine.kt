@@ -27,6 +27,8 @@ object MarketStructureEngine {
         var trend = Direction.NEUTRAL
         val sweptHighs = mutableSetOf<Int>()
         val sweptLows = mutableSetOf<Int>()
+        val brokenHighs = mutableSetOf<Int>()
+        val brokenLows = mutableSetOf<Int>()
 
         for (i in candles.indices) {
             // Confirm pivots only after all right-side candles have closed.
@@ -47,35 +49,41 @@ object MarketStructureEngine {
 
             val c = candles[i]
             val previousTrend = trend
-            if (swingHigh != null && c.close > swingHigh!!.second && i > swingHigh!!.first) {
-                val type = if (trend == Direction.BEARISH) EventType.CHOCH else EventType.BOS
-                events += event(type, Direction.BULLISH, i, i, swingHigh!!.second, "smc", "ict", "dow", "market-structure")
-                trend = Direction.BULLISH
-            } else if (swingLow != null && c.close < swingLow!!.second && i > swingLow!!.first) {
-                val type = if (trend == Direction.BULLISH) EventType.CHOCH else EventType.BOS
-                events += event(type, Direction.BEARISH, i, i, swingLow!!.second, "smc", "ict", "dow", "market-structure")
-                trend = Direction.BEARISH
+            swingHigh?.let { (pivot, level) ->
+                if (i > pivot && pivot !in brokenHighs && c.close > level) {
+                    val type = if (trend == Direction.BEARISH) EventType.CHOCH else EventType.BOS
+                    events += event(type, Direction.BULLISH, pivot, i, level, "smc", "ict", "dow", "market-structure")
+                    brokenHighs += pivot
+                    trend = Direction.BULLISH
+                }
+            }
+            swingLow?.let { (pivot, level) ->
+                if (i > pivot && pivot !in brokenLows && c.close < level) {
+                    val type = if (trend == Direction.BULLISH) EventType.CHOCH else EventType.BOS
+                    events += event(type, Direction.BEARISH, pivot, i, level, "smc", "ict", "dow", "market-structure")
+                    brokenLows += pivot
+                    trend = Direction.BEARISH
+                }
             }
 
             // A sweep requires penetration by the wick and a close back inside the confirmed level.
             swingHigh?.let { (idx, level) ->
-                if (i > idx && i !in sweptHighs && c.high > level && c.close < level) {
-                    events += event(EventType.LIQUIDITY_SWEEP, Direction.BEARISH, i, i, level, "smc", "ict", "liquidity")
-                    sweptHighs += i
+                if (i > idx && idx !in sweptHighs && c.high > level && c.close < level) {
+                    events += event(EventType.LIQUIDITY_SWEEP, Direction.BEARISH, idx, i, level, "smc", "ict", "liquidity")
+                    sweptHighs += idx
                 }
             }
             swingLow?.let { (idx, level) ->
-                if (i > idx && i !in sweptLows && c.low < level && c.close > level) {
-                    events += event(EventType.LIQUIDITY_SWEEP, Direction.BULLISH, i, i, level, "smc", "ict", "liquidity")
-                    sweptLows += i
+                if (i > idx && idx !in sweptLows && c.low < level && c.close > level) {
+                    events += event(EventType.LIQUIDITY_SWEEP, Direction.BULLISH, idx, i, level, "smc", "ict", "liquidity")
+                    sweptLows += idx
                 }
             }
 
             // Three-candle imbalance. All three candles must already be closed.
             if (i >= 2) {
                 val a = candles[i - 2]
-                val b = candles[i - 1]
-                when {
+                                when {
                     a.high < c.low -> events += event(
                         EventType.FVG, Direction.BULLISH, i, i, (a.high + c.low) / 2.0,
                         "smc", "ict", lower = a.high, upper = c.low
