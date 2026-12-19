@@ -29,24 +29,35 @@ class IntakePolicyTest {
         assertTrue(IntakePolicy.canAdd(Timeframe.M5, beforeM15 + (Timeframe.M15 to record(Timeframe.M15))))
     }
 
-    @Test fun dailyChartIsOptional() {
-        assertTrue(IntakePolicy.canAdd(Timeframe.H4, emptyMap()))
+    @Test fun dailyChartIsOptionalAndCanBeAddedAfterAnyIntradayChart() {
         assertTrue(IntakePolicy.canAdd(Timeframe.D1, emptyMap()))
         val h4 = mapOf(Timeframe.H4 to record(Timeframe.H4))
-        assertFalse(IntakePolicy.canAdd(Timeframe.D1, h4))
+        assertTrue(IntakePolicy.canAdd(Timeframe.D1, h4))
+        val allIntraday = mapOf(
+            Timeframe.H4 to record(Timeframe.H4),
+            Timeframe.H1 to record(Timeframe.H1),
+            Timeframe.M15 to record(Timeframe.M15),
+            Timeframe.M5 to record(Timeframe.M5)
+        )
+        assertTrue(IntakePolicy.canAdd(Timeframe.D1, allIntraday))
     }
 
-    @Test fun replacingDailyChartInvalidatesAllDownstreamAnalysisTimeframes() {
+    @Test fun replacingDailyChartPreservesAllIntradayCharts() {
         val existing = setOf(Timeframe.D1, Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
-        assertEquals(setOf(Timeframe.D1), IntakePolicy.retainedTimeframesAfterSave(Timeframe.D1, existing))
+        assertEquals(existing, IntakePolicy.retainedTimeframesAfterSave(Timeframe.D1, existing))
+        assertEquals(setOf(Timeframe.D1, Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5),
+            IntakePolicy.retainedTimeframesAfterSave(Timeframe.D1, existing - Timeframe.D1))
     }
 
-    @Test fun replacingHigherTimeframeStillInvalidatesOnlyDownstreamCharts() { 
+    @Test fun replacingHigherIntradayTimeframePreservesDailyContextAndInvalidatesOnlyLowerCharts() {
         val existing = setOf(Timeframe.D1, Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
-        assertEquals(setOf(Timeframe.D1, Timeframe.H4), IntakePolicy.retainedTimeframesAfterSave(Timeframe.H4, existing))
+        assertEquals(setOf(Timeframe.D1, Timeframe.H4),
+            IntakePolicy.retainedTimeframesAfterSave(Timeframe.H4, existing))
+        assertEquals(setOf(Timeframe.D1, Timeframe.H4, Timeframe.H1),
+            IntakePolicy.retainedTimeframesAfterSave(Timeframe.H1, existing))
     }
 
-    @Test fun nextRequiredUsesTheConfiguredSequence() {
+    @Test fun nextRequiredUsesTheConfiguredIntradaySequence() {
         assertTrue(IntakePolicy.nextRequired(emptyMap()) == Timeframe.H4)
         val records = mapOf(Timeframe.H4 to record(Timeframe.H4), Timeframe.H1 to record(Timeframe.H1))
         assertTrue(IntakePolicy.nextRequired(records) == Timeframe.M15)
