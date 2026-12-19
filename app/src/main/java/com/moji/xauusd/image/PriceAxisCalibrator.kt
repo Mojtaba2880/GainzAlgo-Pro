@@ -80,6 +80,9 @@ object PriceAxisCalibrator {
         if (anchors.map { it.value }.distinct().size != anchors.size) {
             errors += "Each price-axis anchor must have a unique price value."
         }
+        if (anchors.any { it.positionMethod != AxisAnchorPositionMethod.OCR_LINE_CENTER }) {
+            errors += "Estimated OCR token coordinates are not admissible for price-axis calibration."
+        }
         if (errors.isNotEmpty()) return PriceAxisCalibrationResult.Rejected(errors)
 
         val ordered = anchors.sortedBy { it.yCenterPx }
