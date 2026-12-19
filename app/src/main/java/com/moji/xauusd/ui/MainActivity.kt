@@ -18,6 +18,8 @@ import com.moji.xauusd.domain.AnalysisGate
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.ChartOcrInspector
+import com.moji.xauusd.image.ChartTextAssessment
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: ChartSessionStore
     private lateinit var content: LinearLayout
     private var pendingTimeframe: Timeframe? = null
+    private val ocrResults = mutableMapOf<Timeframe, ChartTextAssessment>()
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
@@ -34,8 +37,10 @@ class MainActivity : ComponentActivity() {
         if (uri == null || timeframe == null) return@registerForActivityResult
         runCatching { store.saveImage(uri, timeframe) }
             .onSuccess { record ->
-                Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد.", Toast.LENGTH_SHORT).show()
+                ocrResults.keys.filter { it.order >= record.timeframe.order }.toList().forEach(ocrResults::remove)
+                Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
                 render()
+                inspectRecord(record)
             }
             .onFailure { error ->
                 Toast.makeText(this, error.message ?: "ذخیره تصویر ناموفق بود.", Toast.LENGTH_LONG).show()
@@ -61,6 +66,19 @@ class MainActivity : ComponentActivity() {
         scroll.addView(content)
         setContentView(scroll)
         render()
+        store.records().values.forEach(::inspectRecord)
+    }
+
+    private fun inspectRecord(record: ChartImageRecord) {
+        ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
+            result.onSuccess { assessment ->
+                ocrResults[record.timeframe] = assessment
+                render()
+            }.onFailure {
+                ocrResults.remove(record.timeframe)
+                render()
+            }
+        }
     }
 
     private fun render() {
@@ -161,6 +179,13 @@ class MainActivity : ComponentActivity() {
         } else {
             val meta = "${record.widthPx}×${record.heightPx} · ${if (record.horizontalLayout) "افقی" else "غیراستاندارد"} · ${if (record.resolutionAdequate) "وضوح پایه مناسب" else "وضوح پایین"} · نماد تأییدنشده"
             card.addView(text(meta, 12, Color.DKGRAY, top = 5))
+            val ocr = ocrResults[timeframe]
+            val ocrMessage = when {
+                ocr == null -> "بررسی نوشته‌های تصویر: در انتظار"
+                ocr.accepted -> "OCR: نماد ${ocr.detectedSymbol} و تایم‌فریم ${ocr.detectedTimeframe} خوانده شد؛ محورهای قیمت/زمان نیز برچسب دارند. استخراج کندل هنوز تأیید نشده است."
+                else -> "OCR: تصویر برای اعتبارسنجی کافی نیست. " + ocr.rejectionReasons.joinToString(" ")
+            }
+            card.addView(text(ocrMessage, 12, if (ocr?.accepted == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 5))
             val date = SimpleDateFormat("yyyy/MM/dd  HH:mm:ss", Locale.ROOT).format(Date(record.savedAtEpochMs))
             card.addView(text("ثبت: $date · SHA-256: ${record.sha256.take(16)}…", 11, Color.GRAY, top = 2))
             val image = ImageView(this).apply {
