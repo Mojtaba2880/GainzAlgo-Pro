@@ -6,7 +6,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
-import java.time.ZoneOffset
 
 data class EconomicEvent(
     val id: String,
@@ -44,8 +43,10 @@ object EconomicNewsFilter {
         }
         val relevant = snapshot.events.filter { it.currency == "USD" && it.importance.equals("high", true) }
         val untimedToday = relevant.firstOrNull { event ->
-            event.timeMode != "exact" && event.name.isNotBlank() &&
-                (event.timeMillis == null || kotlin.math.abs(event.timeMillis - nowMillis) <= 24L * 60L * 60L * 1000L)
+            event.name.isNotBlank() && (
+                event.timeMillis == null ||
+                    (event.timeMode != "exact" && kotlin.math.abs(event.timeMillis - nowMillis) <= 24L * 60L * 60L * 1000L)
+            )
         }
         if (untimedToday != null) {
             return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("رویداد مهم USD زمان دقیق ندارد: ${untimedToday.name}."), untimedToday)
