@@ -239,6 +239,35 @@ class DecisionValidationEngineTest {
         assertFalse(rejectedDuplicateDetection.mayIssueSignal)
         assertTrue(rejectedDuplicateDetection.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
 
+        // Distinct boxes that touch/overlap horizontally are not accepted as two candles:
+        // the same pixel column cannot contribute to two visible-candle detections.
+        val overlappingDetection = evidence.copy(
+            extraction = evidence.extraction + (Timeframe.M5 to validM5Extraction.copy(
+                visibleCandleCountEvidence = validM5Extraction.visibleCandleCountEvidence.copy(
+                    candleBounds = validM5Extraction.visibleCandleCountEvidence.candleBounds.toMutableList().apply {
+                        this[1] = this[1].copy(left = this[0].right)
+                    }
+                )
+            ))
+        )
+        val rejectedOverlappingDetection = DecisionValidationEngine.evaluate(overlappingDetection, now)
+        assertFalse(rejectedOverlappingDetection.mayIssueSignal)
+        assertTrue(rejectedOverlappingDetection.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
+
+        // A candle detection extending even one pixel beyond the price-plot bounds is invalid.
+        val outOfPlotDetection = evidence.copy(
+            extraction = evidence.extraction + (Timeframe.M5 to validM5Extraction.copy(
+                visibleCandleCountEvidence = validM5Extraction.visibleCandleCountEvidence.copy(
+                    candleBounds = validM5Extraction.visibleCandleCountEvidence.candleBounds.toMutableList().apply {
+                        this[0] = this[0].copy(left = validM5Extraction.visibleCandleCountEvidence.plotBounds.left - 1)
+                    }
+                )
+            ))
+        )
+        val rejectedOutOfPlotDetection = DecisionValidationEngine.evaluate(outOfPlotDetection, now)
+        assertFalse(rejectedOutOfPlotDetection.mayIssueSignal)
+        assertTrue(rejectedOutOfPlotDetection.reasons.any { it.contains("تعداد و استخراج کندل‌های قابل‌مشاهده") })
+
         // Pixel bounds are inclusive: a single-pixel vertical wick at chart resolution
         // is still one visible candle and must not disappear from the count.
         val onePixelWickBounds = validM5Extraction.visibleCandleCountEvidence.copy(
