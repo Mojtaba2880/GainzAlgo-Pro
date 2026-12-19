@@ -95,27 +95,43 @@ object FibonacciRetracementStrategy {
         val pending = mutableMapOf<String, PendingTouch>()
         val consumed = mutableSetOf<String>()
         val results = mutableListOf<FibonacciSetup>()
+        val legCache = mutableMapOf<String, Leg>()
+        val confirmedHighs = mutableListOf<com.moji.xauusd.market.MarketEvent>()
+        val confirmedLows = mutableListOf<com.moji.xauusd.market.MarketEvent>()
+        var highCursor = 0
+        var lowCursor = 0
+        val levels = config.retracementLevels.sorted()
 
         candles.indices.forEach { index ->
-            val confirmedHighs = highs.filter { it.confirmedAtIndex <= index }
-            val confirmedLows = lows.filter { it.confirmedAtIndex <= index }
+            while (highCursor < highs.size && highs[highCursor].confirmedAtIndex <= index) {
+                confirmedHighs += highs[highCursor++]
+            }
+            while (lowCursor < lows.size && lows[lowCursor].confirmedAtIndex <= index) {
+                confirmedLows += lows[lowCursor++]
+            }
             val legs = buildList {
                 val high = confirmedHighs.lastOrNull()
                 if (high != null) {
                     val low = confirmedLows.lastOrNull { it.sourceIndex < high.sourceIndex }
                     if (low != null && high.price > low.price) {
-                        add(Leg(Direction.BULLISH, low.sourceIndex, high.sourceIndex,
-                            low.price, high.price, high.confirmedAtIndex,
-                            confirmedHighs.filter { it.sourceIndex < low.sourceIndex }.map { it.price }))
+                        val key = "${Direction.BULLISH.name}:${low.sourceIndex}:${high.sourceIndex}"
+                        add(legCache.getOrPut(key) {
+                            Leg(Direction.BULLISH, low.sourceIndex, high.sourceIndex,
+                                low.price, high.price, high.confirmedAtIndex,
+                                confirmedHighs.filter { it.sourceIndex < low.sourceIndex }.map { it.price })
+                        })
                     }
                 }
                 val low = confirmedLows.lastOrNull()
                 if (low != null) {
                     val high = confirmedHighs.lastOrNull { it.sourceIndex < low.sourceIndex }
                     if (high != null && high.price > low.price) {
-                        add(Leg(Direction.BEARISH, high.sourceIndex, low.sourceIndex,
-                            high.price, low.price, low.confirmedAtIndex,
-                            confirmedLows.filter { it.sourceIndex < high.sourceIndex }.map { it.price }))
+                        val key = "${Direction.BEARISH.name}:${high.sourceIndex}:${low.sourceIndex}"
+                        add(legCache.getOrPut(key) {
+                            Leg(Direction.BEARISH, high.sourceIndex, low.sourceIndex,
+                                high.price, low.price, low.confirmedAtIndex,
+                                confirmedLows.filter { it.sourceIndex < high.sourceIndex }.map { it.price })
+                        })
                     }
                 }
             }
@@ -171,7 +187,6 @@ object FibonacciRetracementStrategy {
                     return@forEach
                 }
 
-                val levels = config.retracementLevels.sorted()
                 val touched = levels.firstNotNullOfOrNull { retracement ->
                     val levelPrice = if (leg.direction == Direction.BULLISH) {
                         leg.endPrice - leg.distance * retracement
