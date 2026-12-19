@@ -179,15 +179,24 @@ def exclude_crossed_bid_ask_bars(
     return kept_bid, kept_ask, excluded
 
 
-def _pivots(bars: list[Bar]) -> tuple[list[Pivot], list[Pivot]]:
+def _pivots(
+    bars: list[Bar],
+    segment_ids: list[int] | None = None,
+) -> tuple[list[Pivot], list[Pivot]]:
+    if segment_ids is not None and len(segment_ids) != len(bars):
+        raise ValueError("Segment identifiers must have one entry per candle")
     highs: list[Pivot] = []
     lows: list[Pivot] = []
     right = LEFT_RIGHT_BARS
     left = LEFT_RIGHT_BARS
     for confirmation_index in range(left + right, len(bars)):
         pivot_index = confirmation_index - right
+        window_start = pivot_index - left
+        if segment_ids is not None and segment_ids[window_start] != segment_ids[confirmation_index]:
+            # Never confirm a five-left/five-right swing across an unclassified data gap.
+            continue
         pivot = bars[pivot_index]
-        before = bars[pivot_index - left:pivot_index]
+        before = bars[window_start:pivot_index]
         after = bars[pivot_index + 1:confirmation_index + 1]
         if all(pivot.high > item.high for item in before) and all(pivot.high > item.high for item in after):
             highs.append(Pivot(pivot_index, confirmation_index, pivot.high))
@@ -234,8 +243,12 @@ def _active_obstacle_levels(
     return tuple(active)
 
 
-def generate_setups(bars: list[Bar], tick_size: float,
-                    retracements: Iterable[float] = DEFAULT_RETRACEMENTS) -> list[Setup]:
+def generate_setups(
+    bars: list[Bar],
+    tick_size: float,
+    retracements: Iterable[float] = DEFAULT_RETRACEMENTS,
+    segment_break_before_indices: Iterable[int] = (),
+) -> list[Setup]:
     if not math.isfinite(tick_size) or tick_size <= 0:
         raise ValueError("A positive, explicitly documented tick size is required")
     levels = tuple(sorted(set(float(x) for x in retracements)))
@@ -246,7 +259,17 @@ def generate_setups(bars: list[Bar], tick_size: float,
     ):
         raise ValueError("Input candles are invalid or not chronological")
 
-    highs, lows = _pivots(bars)
+    break_indexes = set(segment_break_before_indices)
+    if any(not isinstance(index, int) or index <= 0 or index >= len(bars) for index in break_indexes):
+        raise ValueError("Segment break indexes must be valid candle indexes after the first bar")
+    segment_ids: list[int] = []
+    segment_id = 0
+    for index in range(len(bars)):
+        if index in break_indexes:
+            segment_id += 1
+        segment_ids.append(segment_id)
+
+    highs, lows = _pivots(bars, segment_ids)
     pending: dict[str, tuple[Setup, float]] = {}
     consumed: set[str] = set()
     setups: list[Setup] = []
@@ -263,6 +286,9 @@ def generate_setups(bars: list[Bar], tick_size: float,
     active_lows: dict[tuple[int, int], Pivot] = {}
 
     for index, candle in enumerate(bars):
+        if index in break_indexes:
+            # A setup or pending next-bar confirmation cannot cross unknown missing bars.
+            pending.clear()
         # A close through a confirmed opposing pivot invalidates that level.
         # Heaps make expiry incremental instead of rescanning every prior candle.
         while active_high_heap and candle.close > active_high_heap[0][0]:
@@ -294,20 +320,30 @@ def generate_setups(bars: list[Bar], tick_size: float,
         latest_low = known_lows[-1] if known_lows else None
         if latest_high:
             prior_low = _last_swing_before(known_lows, known_low_sources, latest_high.source_index)
-            if prior_low and latest_high.price > prior_low.price:
+            if (
+                prior_low
+                and segment_ids[prior_low.source_index] == segment_ids[latest_high.source_index] == segment_ids[index]
+                and latest_high.price > prior_low.price
+            ):
                 key = f"BULLISH:{prior_low.source_index}:{latest_high.source_index}"
                 if key not in leg_cache:
                     leg_cache[key] = ("BULLISH", prior_low, latest_high)
                 legs.append(leg_cache[key])
         if latest_low:
             prior_high = _last_swing_before(known_highs, known_high_sources, latest_low.source_index)
-            if prior_high and prior_high.price > latest_low.price:
+            if (
+                prior_high
+                and segment_ids[prior_high.source_index] == segment_ids[latest_low.source_index] == segment_ids[index]
+                and prior_high.price > latest_low.price
+            ):
                 key = f"BEARISH:{prior_high.source_index}:{latest_low.source_index}"
                 if key not in leg_cache:
                     leg_cache[key] = ("BEARISH", prior_high, latest_low)
                 legs.append(leg_cache[key])
 
         for direction, start, end in legs:
+            if segment_ids[start.source_index] != segment_ids[end.source_index] or segment_ids[end.source_index] != segment_ids[index]:
+                continue
             key = f"{direction}:{start.source_index}:{end.source_index}"
             confirmed_at = end.confirmed_index
             if (
