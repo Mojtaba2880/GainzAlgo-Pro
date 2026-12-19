@@ -26,13 +26,6 @@ import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.image.ChartTextAssessment
-import com.moji.xauusd.market.BiquoteMarketDataClient
-import com.moji.xauusd.market.MarketFeedSnapshot
-import com.moji.xauusd.market.TechnicalFeatureEngine
-import com.moji.xauusd.market.TemporalAnalysisConfig
-import com.moji.xauusd.market.TemporalAnalysisEngine
-import com.moji.xauusd.market.TemporalAnalysisResult
-import com.moji.xauusd.market.MultiTimeframeEngine
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -43,10 +36,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var content: LinearLayout
     private var pendingTimeframe: Timeframe? = null
     private val ocrResults = mutableMapOf<Timeframe, ChartTextAssessment>()
-    private val marketClient by lazy { BiquoteMarketDataClient() }
-    private var marketSnapshot: MarketFeedSnapshot? = null
-    private var marketRefreshing = false
-    private var referenceAnalysisText: String? = null
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
@@ -96,100 +85,6 @@ class MainActivity : ComponentActivity() {
         setContentView(scroll)
         render()
         store.records().values.forEach(::inspectRecord)
-    }
-
-    private fun analyzeReferenceData() {
-        val snapshot = marketSnapshot
-        if (snapshot == null || !snapshot.verified) return
-        val multi = MultiTimeframeEngine.analyze(snapshot.candlesByTimeframe)
-        if (!multi.valid) {
-            referenceAnalysisText = multi.errors.joinToString("؛ ")
-            render()
-            return
-        }
-        val m5 = snapshot.candlesByTimeframe["M5"] ?: return
-        val context = TechnicalFeatureEngine.analyze(m5)
-        val temporalText = when (val temporal = TemporalAnalysisEngine.analyze(
-            m5, TemporalAnalysisConfig.xauusdM5Reference()
-        )) {
-            is TemporalAnalysisResult.Valid -> {
-                val time = temporal.snapshot
-                val sessionText = time.sessions.joinToString("\n") { session ->
-                    val meanRange = session.meanRangePercent?.let {
-                        String.format(Locale.ROOT, "%.3f%%", it)
-                    } ?: "ناموجود"
-                    val medianRange = session.medianRangePercent?.let {
-                        String.format(Locale.ROOT, "%.3f%%", it)
-                    } ?: "ناموجود"
-                    val opening = session.openingRanges.lastOrNull()?.let {
-                        if (it.complete) "بازه آغازین کامل: کف ${it.low} · سقف ${it.high} · دامنه ${it.range}"
-                        else "بازه آغازین ناقص: ${it.observedBars} از ${it.expectedBars} کندل"
-                    } ?: "بازه آغازین در داده موجود نیست"
-                    "${session.displayName}: ${session.barCount} کندل در ${session.tradingDays} روز؛ " +
-                        "میانگین دامنه ${meanRange}؛ میانه دامنه ${medianRange}؛ ${opening}"
-                }.ifBlank { "در نمونه فعلی داده‌ای از پنجره‌های مرجع نشست‌ها وجود ندارد." }
-
-                val qualifiedHours = time.hourOfDay
-                    .filter { it.sufficientlySampled }
-                    .sortedByDescending { it.medianRangePercent }
-                    .take(3)
-                val qualifiedWeekdays = time.dayOfWeek
-                    .filter { it.sufficientlySampled }
-                    .sortedByDescending { it.medianRangePercent }
-                    .take(3)
-                val hourText = if (qualifiedHours.isEmpty()) {
-                    "پروفایل ساعت روز: سابقه و روزهای مستقل کافی نیست."
-                } else {
-                    "ساعت‌های دارای نمونه کافی بر اساس میانه دامنه: " +
-                        qualifiedHours.joinToString("، ") {
-                            "${it.bucket} (${String.format(Locale.ROOT, "%.3f%%", it.medianRangePercent)})"
-                        }
-                }
-                val weekdayText = if (qualifiedWeekdays.isEmpty()) {
-                    "پروفایل روز هفته: سابقه و روزهای مستقل کافی نیست."
-                } else {
-                    "روزهای دارای نمونه کافی بر اساس میانه دامنه: " +
-                        qualifiedWeekdays.joinToString("، ") {
-                            "${it.bucket} (${String.format(Locale.ROOT, "%.3f%%", it.medianRangePercent)})"
-                        }
-                }
-                "تحلیل زمانی · منطقه زمانی ${time.bucketZone} · ${time.barCount} کندل M5\n" +
-                    "گپ‌ها: ${time.cadence.gaps} · تعداد کندل‌های مفقودِ تخمینی: ${time.cadence.estimatedMissingBars} · " +
-                    "فاصله‌های نامنظم: ${time.cadence.irregularIntervals}\n" +
-                    "$hourText\n$weekdayText\n$sessionText\n" +
-                    "این آمار توصیفی و مربوط به فید مرجع است؛ پیش‌بینی یا سیگنال ورود نیست."
-            }
-            is TemporalAnalysisResult.Rejected ->
-                "تحلیل زمانی در دسترس نیست: ${temporal.reasons.joinToString("؛ ")}"
-        }
-        val counts = context.structure.events.groupingBy { it.type }.eachCount()
-        referenceAnalysisText = listOf(
-            "جهت ساختار M5: ${context.structure.direction}",
-            "زمینهٔ تایم‌فریم‌های بالاتر: ${multi.higherTimeframeBias} · جهت M5: ${multi.m5Direction}",
-            "ATR(14): ${context.atr ?: "ناموجود"} · نسبت نوسان: ${context.volatilityRatio ?: "ناموجود"}",
-            "بازده مومنتوم ۱۰ کندلی: ${context.momentumReturn ?: "ناموجود"} · Efficiency: ${context.efficiencyRatio ?: "ناموجود"}",
-            "سشن: ${context.session} · الگوهای Price Action: ${context.priceAction.joinToString()}",
-            temporalText,
-            "رویدادهای ساختار: " + counts.entries.joinToString("، ") { "${it.key}: ${it.value}" },
-            "حجم: ${context.volume.note}",
-            "خبر USD: ${snapshot.newsFilter?.status ?: "UNKNOWN"}",
-            "این فقط زمینهٔ فید مرجع Biquote است؛ OHLC از تصاویر استخراج و با نمودار تطبیق نشده و هیچ سیگنال خرید/فروش یا احتمال موفقیتی نیست."
-        ).joinToString("\n")
-        render()
-    }
-
-    private fun refreshMarketFeed() {
-        if (marketRefreshing) return
-        referenceAnalysisText = null
-        marketRefreshing = true
-        render()
-        marketClient.fetchSnapshot { snapshot ->
-            runOnUiThread {
-                marketSnapshot = snapshot
-                marketRefreshing = false
-                render()
-            }
-        }
     }
 
     private fun inspectRecord(record: ChartImageRecord) {
@@ -304,7 +199,9 @@ class MainActivity : ComponentActivity() {
         ))
         val reason = when {
             gate.reasons.any { it.contains("تصویر") } -> "ابتدا تصاویر ضروری را کامل کن."
-            else -> "تصاویر به‌تنهایی برای تحلیل قابل اتکا کافی نیستند؛ استخراج کندل و تطبیق با داده مستقل بازار هنوز فعال نیست."
+            gate.reasons.any { it.contains("استخراج") } ->
+                "تشخیص پیکسلی کندل‌ها و تبدیل آن‌ها به OHLC از خود تصویر هنوز کامل و اعتبارسنجی نشده است؛ بنابراین فعلاً درصد یا سناریوی ساختگی نمایش داده نمی‌شود."
+            else -> "ورودی تصویری هنوز تمام شروط لازم برای تحلیل را ندارد."
         }
         content.addView(text(reason, 14, Color.DKGRAY, top = 6))
 
@@ -325,7 +222,6 @@ class MainActivity : ComponentActivity() {
             setOnClickListener {
                 store.clearAll()
                 ocrResults.clear()
-                referenceAnalysisText = null
                 Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
                 render()
             }
@@ -373,40 +269,17 @@ class MainActivity : ComponentActivity() {
         if (record == null) {
             card.addView(text("هنوز تصویری ثبت نشده است.", 12, Color.GRAY, top = 4))
         } else {
-            val meta = "${record.widthPx}×${record.heightPx} · ${if (record.horizontalLayout) "افقی" else "غیراستاندارد"} · ${if (record.resolutionAdequate) "وضوح پایه مناسب" else "وضوح پایین"} · نماد تأییدنشده"
-            card.addView(text(meta, 12, Color.DKGRAY, top = 5))
-            val ocr = ocrResults[timeframe]
-            val ocrMessage = when {
-                ocr == null -> "بررسی نوشته‌های تصویر: در انتظار"
-                ocr.detectedTimeframe != null && ocr.detectedTimeframe != timeframe.name ->
-                    "خطای تایم‌فریم: داخل تصویر ${ocr.detectedTimeframe} خوانده شد، اما این جایگاه برای ${timeframe.name} است."
-                ocr.accepted -> "OCR: نماد ${ocr.detectedSymbol} و تایم‌فریم ${ocr.detectedTimeframe} خوانده شد؛ محورهای قیمت/زمان نیز برچسب دارند. استخراج کندل هنوز تأیید نشده است."
-                else -> "OCR: تصویر برای اعتبارسنجی کافی نیست. " + ocr.rejectionReasons.joinToString(" ")
-            }
-            card.addView(text(ocrMessage, 12, if (ocr?.accepted == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 5))
-            val date = SimpleDateFormat("yyyy/MM/dd  HH:mm:ss", Locale.ROOT).format(Date(record.savedAtEpochMs))
-            card.addView(text("ثبت: $date · SHA-256: ${record.sha256.take(16)}…", 11, Color.GRAY, top = 2))
-            val image = ImageView(this).apply {
-                adjustViewBounds = true
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                val file = store.imageFile(record)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1000, 360)
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-                setImageBitmap(bitmap)
-                maxHeight = dp(170)
-            }
-            card.addView(image, LinearLayout.LayoutParams(-1, dp(170)))
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(card)
-            setPadding(0, dp(6), 0, 0)
-        }
-    }
+            val meta = "${record.widthPx}×${record.heightPx} · ${if (record.horizontalLayout) "افقی" else "غیراستاندارد"} · ${if (record.resolutionAdequate) "وضوح پایه مناسب" else "وضوح         content.addView(sectionTitle("تحلیل فقط از روی تصاویر", top = 20))
+        content.addView(text(
+            "ورودی تحلیل فقط تصاویر نمودار D1 (اختیاری)، H4، H1، M15 و M5 است. برنامه برای خواندن نمودار و ساخت سناریو به اتصال بروکر، قیمت زنده یا فید بازار نیاز ندارد. هر عدد و سطح باید از خود تصویر استخراج شود.",
+            14, Color.DKGRAY, top = 6
+        ))
+        content.addView(text(
+            "درصدهای خروجی به‌صورت قدرت شواهد سناریوی صعودی، نزولی و عدم معامله نمایش داده می‌شوند. تا پیش از اعتبارسنجی آماری مستقل، این امتیازها نباید احتمال تضمینی برد یا رسیدن قیمت به هدف تلقی شوند.",
+            14, Color.DKGRAY, top = 6
+        ))
 
-    private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
+ reqWidth: Int, reqHeight: Int): Int {
         var sample = 1
         if (height > reqHeight || width > reqWidth) {
             var halfHeight = height / 2
