@@ -60,8 +60,8 @@ class FibonacciResearchTests(unittest.TestCase):
         from fibonacci_xauusd_research import Pivot, _active_obstacle_levels
 
         bars = [
-            Bar(1_800_000_000_000 + i * 300_000, 100, 105, 95, close)
-            for i, close in enumerate([100, 100, 100, 106, 100, 100, 94, 100])
+            Bar(1_800_000_000_000 + i * 300_000, 100, 110, 95, close)
+            for i, close in enumerate([100, 100, 100, 100, 106, 100, 94, 100])
         ]
         pivots = [
             Pivot(0, 1, 104.0),  # predates the impulse end
