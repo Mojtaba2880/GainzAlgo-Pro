@@ -178,10 +178,20 @@ object DecisionValidationEngine {
 
         val risk = evidence.riskReward
         if (risk == null || !risk.valid || risk.errors.isNotEmpty() ||
-            listOf(risk.stopDistance, risk.totalRoundTripCost, risk.netRiskPerUnit,
+            listOf(risk.entryPrice, risk.stopPrice, risk.target1Price, risk.target2Price,
+                risk.stopDistance, risk.totalRoundTripCost, risk.netRiskPerUnit,
                 risk.target1NetReward, risk.target2NetReward, risk.target1R, risk.target2R,
                 risk.riskFreeTriggerPrice, risk.netBreakEvenStopPrice, risk.partialExitFractionAtTarget1
             ).any { !it.isFinite() } ||
+            risk.direction == com.moji.xauusd.market.Direction.NEUTRAL ||
+            listOf(risk.entryPrice, risk.stopPrice, risk.target1Price, risk.target2Price,
+                risk.riskFreeTriggerPrice, risk.netBreakEvenStopPrice).any { it <= 0.0 } ||
+            (risk.direction == com.moji.xauusd.market.Direction.BULLISH &&
+                !(risk.stopPrice < risk.entryPrice && risk.entryPrice < risk.target1Price &&
+                    risk.target1Price < risk.target2Price && risk.riskFreeTriggerPrice > risk.entryPrice)) ||
+            (risk.direction == com.moji.xauusd.market.Direction.BEARISH &&
+                !(risk.stopPrice > risk.entryPrice && risk.entryPrice > risk.target1Price &&
+                    risk.target1Price > risk.target2Price && risk.riskFreeTriggerPrice < risk.entryPrice)) ||
             risk.stopDistance <= 0.0 || risk.netRiskPerUnit <= 0.0 ||
             risk.target1NetReward <= 0.0 || risk.target2NetReward <= risk.target1NetReward ||
             risk.target1R <= 0.0 || risk.target2R <= risk.target1R ||
