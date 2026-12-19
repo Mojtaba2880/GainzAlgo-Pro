@@ -260,6 +260,48 @@ class DecisionValidationEngineTest {
         assertFalse(rejectedFeedMissingVisibleBar.mayIssueSignal)
         assertTrue(rejectedFeedMissingVisibleBar.reasons.any { it.contains("تطبیق تصویر M5") })
 
+        // Exact timestamps and aggregate counts still cannot hide different OHLC.
+        // The match metric must equal the computed worst Open/High/Low/Close deviation.
+        val originalReferenceM5 = originalM5Feed.first { it.epochMillis == removedVisibleTimestamp }
+        val slightlyDifferentReferenceM5 = originalReferenceM5.copy(
+            close = originalReferenceM5.close + 0.05
+        )
+        val feedWithSmallPriceDeviation = feed.copy(
+            candlesByTimeframe = feed.candlesByTimeframe + ("M5" to originalM5Feed.map {
+                if (it.epochMillis == removedVisibleTimestamp) slightlyDifferentReferenceM5 else it
+            })
+        )
+        val truthfulWithinTolerance = evidence.copy(
+            feed = feedWithSmallPriceDeviation,
+            feedMatches = evidence.feedMatches + (Timeframe.M5 to validM5Match.copy(
+                priceDifference = 0.05,
+                allowedPriceDifference = 0.10
+            ))
+        )
+        assertTrue(
+            DecisionValidationEngine.evaluate(truthfulWithinTolerance, now).reasons.joinToString(),
+            DecisionValidationEngine.evaluate(truthfulWithinTolerance, now).mayIssueSignal
+        )
+
+        val understatedPriceDifference = truthfulWithinTolerance.copy(
+            feedMatches = truthfulWithinTolerance.feedMatches + (Timeframe.M5 to
+                truthfulWithinTolerance.feedMatches.getValue(Timeframe.M5).copy(priceDifference = 0.0))
+        )
+        val rejectedUnderstatedDeviation = DecisionValidationEngine.evaluate(understatedPriceDifference, now)
+        assertFalse(rejectedUnderstatedDeviation.mayIssueSignal)
+        assertTrue(rejectedUnderstatedDeviation.reasons.any { it.contains("تطبیق تصویر M5") })
+
+        val beyondPriceTolerance = truthfulWithinTolerance.copy(
+            feedMatches = truthfulWithinTolerance.feedMatches + (Timeframe.M5 to
+                truthfulWithinTolerance.feedMatches.getValue(Timeframe.M5).copy(
+                    priceDifference = 0.11,
+                    allowedPriceDifference = 0.10
+                ))
+        )
+        val rejectedBeyondTolerance = DecisionValidationEngine.evaluate(beyondPriceTolerance, now)
+        assertFalse(rejectedBeyondTolerance.mayIssueSignal)
+        assertTrue(rejectedBeyondTolerance.reasons.any { it.contains("تطبیق تصویر M5") })
+
         val missingSelectedScenario = DecisionValidationEngine.evaluate(
             evidence.copy(selectedScenarioDirection = null), now
         )
