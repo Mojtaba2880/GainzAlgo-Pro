@@ -121,6 +121,24 @@ class PriceAxisCalibratorTest {
         })
     }
 
+    @Test fun rejectsRightAxisAnchorsThatAreNotNearTheRightImageEdge() {
+        val misplaced = listOf(
+            anchor("2400.00", 100).copy(xCenterPx = 100),
+            anchor("2399.00", 300),
+            anchor("2398.00", 500)
+        )
+        val result = PriceAxisCalibrator.fit(
+            misplaced,
+            imageWidthPx = 1600,
+            imageHeightPx = 900,
+            maxResidualPixels = 1.0
+        )
+        assertTrue(result is PriceAxisCalibrationResult.Rejected)
+        assertTrue((result as PriceAxisCalibrationResult.Rejected).reasons.any {
+            it.contains("selected image edge")
+        })
+    }
+
     @Test fun rejectsOutOfBoundsAnchorsAndUnspecifiedResidualTolerance() {
         val outOfBounds = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300), anchor("2398.00", 900)),
