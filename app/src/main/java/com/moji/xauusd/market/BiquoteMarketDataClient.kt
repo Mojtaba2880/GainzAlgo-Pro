@@ -110,20 +110,11 @@ class BiquoteMarketDataClient(
             require(candle.epochMillis % intervalMillis == 0L) { "زمان بازشدن کندل $timeframe با مرز UTC تایم‌فریم هم‌تراز نیست." }
             result += candle
         }
-        require(result.size >= MIN_CLOSED_BARS) { "کندل بسته‌شده کافی برای $timeframe وجود ندارد." }
-        // The provider returns newest-first; normalize before any time-series analysis.
-        val chronological = result.sortedBy { it.epochMillis }
-        require(chronological.map { it.epochMillis }.distinct().size == chronological.size) {
-            "timestamp تکراری در کندل‌های $timeframe وجود دارد."
-        }
-        require(chronological.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis }) {
-            "ترتیب timestamp در $timeframe نامعتبر است."
-        }
-        val latestCloseMillis = chronological.last().epochMillis + intervalMillis
-        val now = clock()
-        require(latestCloseMillis <= now + MAX_FUTURE_SKEW_MS) { "آخرین کندل $timeframe در آینده قرار دارد." }
-        require(now - latestCloseMillis <= intervalMillis * MAX_CANDLE_AGE_INTERVALS) { "آخرین کندل بسته‌شده $timeframe کهنه است." }
-        return chronological
+        return CandleSeriesValidator.normalizeNewestFirst(
+            result, intervalMillis, clock(), timeframe, MIN_CLOSED_BARS,
+            MAX_CANDLE_AGE_INTERVALS, MAX_FUTURE_SKEW_MS
+        )
+
     }
 
     private fun get(address: String): String {
