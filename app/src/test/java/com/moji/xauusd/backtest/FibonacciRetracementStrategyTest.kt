@@ -38,7 +38,7 @@ class FibonacciRetracementStrategyTest {
             doubleArrayOf(116.0,117.0,115.0,116.0),
             doubleArrayOf(114.0,115.0,113.0,114.0),
             doubleArrayOf(112.0,113.0,111.0,112.0),
-            doubleArrayOf(110.0,111.0,109.0,110.0),
+            doubleArrayOf(110.0,110.5,109.0,110.0),
             // 50% retracement of 94 -> 120 is 107; touch bar remains above stop.
             doubleArrayOf(108.0,109.0,106.5,107.5),
             // Confirmation must close above the touch candle high (109).
