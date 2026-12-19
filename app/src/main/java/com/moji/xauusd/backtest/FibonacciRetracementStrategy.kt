@@ -129,18 +129,18 @@ object FibonacciRetracementStrategy {
                 val stop = leg.startPrice +
                     (if (leg.direction == Direction.BULLISH) -1.0 else 1.0) *
                     minimumTickSize * config.stopBufferTicks
+                val stopBreached = if (leg.direction == Direction.BULLISH) {
+                    candles[index].low <= stop
+                } else {
+                    candles[index].high >= stop
+                }
+                if (stopBreached) {
+                    pending.remove(leg.key)
+                    consumed += leg.key
+                    return@forEach
+                }
                 val activeTouch = pending[leg.key]
                 if (activeTouch != null) {
-                    val stopped = if (leg.direction == Direction.BULLISH) {
-                        candles[index].low <= stop
-                    } else {
-                        candles[index].high >= stop
-                    }
-                    if (stopped) {
-                        pending.remove(leg.key)
-                        consumed += leg.key
-                        return@forEach
-                    }
                     if (index > activeTouch.touchIndex) {
                         val confirmed = if (leg.direction == Direction.BULLISH) {
                             candles[index].close > activeTouch.touchExtreme
