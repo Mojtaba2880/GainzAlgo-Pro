@@ -132,6 +132,9 @@ class MainActivity : ComponentActivity() {
 
     private fun inspectRecord(record: ChartImageRecord) {
         ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
+            // Ignore asynchronous OCR results for images that were replaced or removed.
+            val current = store.records()[record.timeframe]
+            if (current?.sha256 != record.sha256) return@inspect
             result.onSuccess { assessment ->
                 ocrResults[record.timeframe] = assessment
                 render()
@@ -218,6 +221,8 @@ class MainActivity : ComponentActivity() {
             isAllCaps = false
             setOnClickListener {
                 store.clearAll()
+                ocrResults.clear()
+                referenceAnalysisText = null
                 Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
                 render()
             }
