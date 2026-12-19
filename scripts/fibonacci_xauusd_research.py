@@ -530,6 +530,70 @@ def utc_date(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc).date().isoformat()
 
 
+def classify_market_gap(previous_open_ms: int, next_open_ms: int) -> str:
+    """Classify only the well-defined FX/metal daily maintenance and weekend closures.
+
+    Dukascopy M5 bars use UTC timestamps. The regular maintenance break is treated
+    in America/New_York local market time to remain DST-aware. Other gaps are
+    deliberately left unclassified rather than guessed to be holidays or outages.
+    """
+    new_york = ZoneInfo("America/New_York")
+    previous_close = datetime.fromtimestamp(
+        (previous_open_ms + INTERVAL_MS) / 1000, tz=timezone.utc
+    ).astimezone(new_york)
+    next_open = datetime.fromtimestamp(
+        next_open_ms / 1000, tz=timezone.utc
+    ).astimezone(new_york)
+    market_close = datetime.min.time().replace(hour=17, minute=0)
+    market_reopen = datetime.min.time().replace(hour=18, minute=0)
+
+    if (
+        previous_close.date() == next_open.date()
+        and previous_close.weekday() < 5
+        and previous_close.time() == market_close
+        and next_open.time() == market_reopen
+    ):
+        return "SCHEDULED_DAILY_MAINTENANCE"
+    if (
+        previous_close.weekday() == 4
+        and previous_close.time() == market_close
+        and next_open.weekday() == 6
+        and next_open.time() == market_reopen
+    ):
+        return "SCHEDULED_WEEKEND_CLOSURE"
+    return "UNCLASSIFIED_GAP"
+
+
+def audit_data_gaps(bars: list[Bar]) -> tuple[list[dict], set[int]]:
+    """Return all non-contiguous intervals and segment boundaries for unknown gaps.
+
+    Scheduled daily and weekend market closures are retained as valid trading
+    session transitions. Every other gap starts a new independent strategy segment,
+    so pivots, impulses, touches and next-bar confirmations cannot bridge missing
+    or unexplained bars.
+    """
+    gaps: list[dict] = []
+    segment_break_before_indices: set[int] = set()
+    for next_index, (previous, current) in enumerate(zip(bars, bars[1:]), start=1):
+        difference = current.timestamp - previous.timestamp
+        if difference <= INTERVAL_MS:
+            continue
+        classification = classify_market_gap(previous.timestamp, current.timestamp)
+        if classification == "UNCLASSIFIED_GAP":
+            segment_break_before_indices.add(next_index)
+        gaps.append({
+            "from_utc": datetime.fromtimestamp(
+                previous.timestamp / 1000, tz=timezone.utc
+            ).isoformat(),
+            "to_utc": datetime.fromtimestamp(
+                current.timestamp / 1000, tz=timezone.utc
+            ).isoformat(),
+            "minutes": difference / 60_000,
+            "classification": classification,
+        })
+    return gaps, segment_break_before_indices
+
+
 def run_period(bid: list[Bar], all_trades: list[Trade], start: str, end: str) -> dict:
     start_ms = int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(datetime.fromisoformat(end).replace(tzinfo=timezone.utc).timestamp() * 1000)
