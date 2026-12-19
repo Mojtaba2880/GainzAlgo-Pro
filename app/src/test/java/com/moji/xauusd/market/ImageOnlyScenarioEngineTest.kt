@@ -28,8 +28,16 @@ class ImageOnlyScenarioEngineTest {
         return ScreenshotTimeframeData(
             timeframe = timeframe,
             sourceImageSha256 = "a".repeat(64),
+            imageWidthPx = 1200,
+            imageHeightPx = 800,
+            plotBounds = ScreenshotPixelBounds(0, 0, 1000, 700),
+            candlePixelBounds = candles.indices.map { index ->
+                val left = 20 + index * 20
+                ScreenshotPixelBounds(left, 120, left + 3, 650)
+            },
             visibleCandleCount = candles.size,
             candles = candles,
+            lastVisibleCandleClosed = true,
             extractionVerified = true,
             priceAxisCalibrationVerified = true,
             timeAxisCalibrationVerified = true
@@ -74,6 +82,23 @@ class ImageOnlyScenarioEngineTest {
         val result = ImageOnlyScenarioEngine.analyze(screenshots)
         assertTrue(result is ImageOnlyScenarioResult.Rejected)
         assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("محور قیمت") })
+    }
+
+    @Test fun rejectsOverlappingPixelDetectionsAndUnclosedRightmostCandle() {
+        val overlapping = validScreenshots().toMutableMap()
+        val m5 = overlapping.getValue("M5")
+        val boxes = m5.candlePixelBounds.toMutableList()
+        boxes[1] = boxes[1].copy(left = boxes[0].right)
+        overlapping["M5"] = m5.copy(candlePixelBounds = boxes)
+        val overlapResult = ImageOnlyScenarioEngine.analyze(overlapping)
+        assertTrue(overlapResult is ImageOnlyScenarioResult.Rejected)
+        assertTrue((overlapResult as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("هم‌پوشان") })
+
+        val unfinished = validScreenshots().toMutableMap()
+        unfinished["M5"] = unfinished.getValue("M5").copy(lastVisibleCandleClosed = false)
+        val unfinishedResult = ImageOnlyScenarioEngine.analyze(unfinished)
+        assertTrue(unfinishedResult is ImageOnlyScenarioResult.Rejected)
+        assertTrue((unfinishedResult as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("بسته نشده") })
     }
 
     @Test fun brokerOrLiveFeedIsNotAnInputToImageOnlyScenarioEngine() {
