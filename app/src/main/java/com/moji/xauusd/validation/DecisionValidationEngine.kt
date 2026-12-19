@@ -103,7 +103,9 @@ data class ChartFeedMatch(
     val overlapCount: Int,
     val extractedCount: Int,
     val overlapRatio: Double,
-    val minimumOverlapRatio: Double
+    val minimumOverlapRatio: Double,
+    /** Exact, chronological timestamps shared by the screenshot-derived candles and reference feed. */
+    val matchedCandleTimestampsMillis: List<Long> = emptyList()
 )
 
 data class StatisticalValidationEvidence(
@@ -215,6 +217,20 @@ object DecisionValidationEngine {
                 !hasFreshLastCandleClose(extracted.candles, intervalMillis(timeframe), nowMillis)
             ) reasons += "تعداد و استخراج کندل‌های قابل‌مشاهدهٔ تصویر $timeframe دقیق و معتبر نیست؛ هیچ کندلی خارج از کادر تصویر مجاز نیست."
             val match = evidence.feedMatches[timeframe]
+            val extractedTimestamps = extracted?.candles?.map { it.epochMillis }
+            val referenceBarsForMatch = evidence.feed?.candlesByTimeframe?.get(timeframe.name)
+            // Aggregate overlap counts are insufficient: prove the exact one-to-one timestamp
+            // mapping for every candle visible in this screenshot. Extra feed history is never
+            // part of the screenshot-derived sequence.
+            val exactTimestampOverlap = extractedTimestamps != null &&
+                match != null &&
+                referenceBarsForMatch != null &&
+                extractedTimestamps.isNotEmpty() &&
+                extractedTimestamps.distinct().size == extractedTimestamps.size &&
+                match.matchedCandleTimestampsMillis == extractedTimestamps &&
+                extractedTimestamps.all { timestamp ->
+                    referenceBarsForMatch.count { it.epochMillis == timestamp } == 1
+                }
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
                 match.imageSha256 != image.sha256 || match.provider.isBlank() || match.calibrationStudyId.isBlank() ||
                 !match.priceDifference.isFinite() || !match.allowedPriceDifference.isFinite() ||
@@ -224,6 +240,7 @@ object DecisionValidationEngine {
                 match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis ||
                 visibleCount == null || match.overlapCount != visibleCount.visibleCandleCount ||
                 match.extractedCount != visibleCount.visibleCandleCount ||
+                !exactTimestampOverlap ||
                 !match.overlapRatio.isFinite() || match.overlapRatio != 1.0 ||
                 !match.minimumOverlapRatio.isFinite() ||
                 match.minimumOverlapRatio !in 0.0..1.0 || match.overlapRatio !in match.minimumOverlapRatio..1.0
