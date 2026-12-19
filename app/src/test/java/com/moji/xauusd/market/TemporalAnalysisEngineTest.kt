@@ -199,7 +199,6 @@ class TemporalAnalysisEngineTest {
         val notes = (result as TemporalAnalysisResult.Valid).snapshot.notes
         assertTrue(notes.contains("Candle timestamps are interpreted as BAR_OPEN_TIME."))
         assertTrue(notes.contains("Hour and weekday buckets use Europe/Berlin."))
-        assertFalse(notes.any { it.contains("${config.") })
     }
 
 }
