@@ -29,7 +29,11 @@ data class ChartFeedMatch(
     val allowedPriceDifference: Double,
     val timestampDifferenceMillis: Long,
     val allowedTimestampDifferenceMillis: Long,
-    val verified: Boolean
+    val verified: Boolean,
+    val overlapCount: Int,
+    val extractedCount: Int,
+    val overlapRatio: Double,
+    val minimumOverlapRatio: Double
 )
 
 data class StatisticalValidationEvidence(
@@ -117,7 +121,10 @@ object DecisionValidationEngine {
                 match.allowedPriceDifference < 0.0 || match.priceDifference < 0.0 ||
                 match.priceDifference > match.allowedPriceDifference ||
                 match.timestampDifferenceMillis < 0L ||
-                match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis
+                match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis ||
+                match.overlapCount < 50 || match.extractedCount < 50 ||
+                !match.overlapRatio.isFinite() || !match.minimumOverlapRatio.isFinite() ||
+                match.minimumOverlapRatio !in 0.0..1.0 || match.overlapRatio !in match.minimumOverlapRatio..1.0
             ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست."
         }
         val feed = evidence.feed
