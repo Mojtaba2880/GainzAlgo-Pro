@@ -158,8 +158,8 @@ class ChartTextAssessmentTest {
         assertTrue(result.accepted)
         assertEquals("XAUUSD", result.detectedSymbol)
         assertEquals("M5", result.detectedTimeframe)
-        assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
-        assertTrue(result.rawText.contains("بازار بسته است"))
+        assertTrue(result.ignoredUiStatusLines.isEmpty())
+        assertFalse(result.rawText.contains("بازار بسته است"))
     }
 
     @Test fun ignoresEnglishMarketClosedOverlayAsNonChartMetadata() {
@@ -173,7 +173,8 @@ class ChartTextAssessmentTest {
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
-        assertEquals(listOf("Market closed"), result.ignoredUiStatusLines)
+        assertTrue(result.ignoredUiStatusLines.isEmpty())
+        assertFalse(result.rawText.contains("Market closed", ignoreCase = true))
     }
 
     @Test fun acceptsDailyChartWithDateAxisInsteadOfIntradayClockTimes() {
@@ -191,7 +192,8 @@ class ChartTextAssessmentTest {
         assertEquals("D1", result.detectedTimeframe)
         assertEquals(3, result.dateLabels.size)
         assertTrue(result.timeLabels.isEmpty())
-        assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
+        assertTrue(result.ignoredUiStatusLines.isEmpty())
+        assertFalse(result.rawText.contains("بازار بسته است"))
     }
 
     @Test fun prefersFocusedHeaderCropWhenFullFrameOcrLosesMInM15() {
