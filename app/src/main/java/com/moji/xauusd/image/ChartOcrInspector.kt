@@ -108,7 +108,9 @@ object ChartOcrInspector {
         // never affect symbol/timeframe detection, axis parsing, or intake acceptance.
         val ignoredStatusLines = lines.filter { isMarketStatusOverlay(it.text) }.map { it.text }
         val chartLines = lines.filterNot { isMarketStatusOverlay(it.text) }
-        val headerLines = headerCandidates.filterNot { isMarketStatusOverlay(it.text) }
+        val headerLines = (headerCandidates + chartLines.filter { it.top <= imageHeight * 0.18 })
+            .filterNot { isMarketStatusOverlay(it.text) }
+            .distinctBy { Triple(it.text, it.left, it.top) }
         val normalizedHeader = headerLines.joinToString(" ") { it.text }.uppercase().replace(" ", "").replace("-", "").replace("/", "")
         val symbol = if (Regex("XAUUSD").containsMatchIn(normalizedHeader)) "XAUUSD" else null
         val timeframePatterns = listOf(
