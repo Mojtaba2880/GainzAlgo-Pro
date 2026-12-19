@@ -238,6 +238,35 @@ object ChartOcrInspector {
                         )
                     }
                 }
+                dateMatches.isNotEmpty() && clockMatches.isNotEmpty() -> {
+                    val dateAnchors = dateMatches.map { match ->
+                        val (xCenter, method) = matchCenter(
+                            line, match.range.first, match.range.last + 1, dateMatches.size
+                        )
+                        TimeAxisAnchor(
+                            label = match.value,
+                            xCenterPx = xCenter,
+                            yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
+                            kind = TimeAxisLabelKind.DATE,
+                            sourceText = line.text,
+                            positionMethod = method
+                        )
+                    }
+                    val clockAnchors = clockMatches.map { match ->
+                        val (xCenter, method) = matchCenter(
+                            line, match.range.first, match.range.last + 1, clockMatches.size
+                        )
+                        TimeAxisAnchor(
+                            label = match.value,
+                            xCenterPx = xCenter,
+                            yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
+                            kind = TimeAxisLabelKind.CLOCK,
+                            sourceText = line.text,
+                            positionMethod = method
+                        )
+                    }
+                    dateAnchors + clockAnchors
+                }
                 dateMatches.isNotEmpty() -> dateMatches.map { match ->
                     val (xCenter, method) = matchCenter(
                         line, match.range.first, match.range.last + 1, dateMatches.size
