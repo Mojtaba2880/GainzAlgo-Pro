@@ -125,7 +125,11 @@ class DecisionValidationEngineTest {
             "XAUUSD D1", "XAUUSD", "D1", listOf("5668.04", "5470.99"),
             emptyList(), true, emptyList(), emptyList(), listOf("12 Mar 2026", "16 Apr 2026")
         )
+        val dailyFeed = feed.copy(
+            candlesByTimeframe = feed.candlesByTimeframe + ("D1" to candles(Timeframe.D1))
+        )
         val withDailyChart = evidence.copy(
+            feed = dailyFeed,
             images = evidence.images + (Timeframe.D1 to d1Image),
             ocr = evidence.ocr + (Timeframe.D1 to d1Ocr),
             extraction = evidence.extraction + (Timeframe.D1 to CandleExtractionEvidence(
@@ -138,6 +142,10 @@ class DecisionValidationEngineTest {
         )
         val dailyResult = DecisionValidationEngine.evaluate(withDailyChart, now)
         assertTrue(dailyResult.reasons.joinToString(), dailyResult.mayIssueSignal)
+        val missingDailyFeed = withDailyChart.copy(feed = feed)
+        val rejectedMissingDailyFeed = DecisionValidationEngine.evaluate(missingDailyFeed, now)
+        assertFalse(rejectedMissingDailyFeed.mayIssueSignal)
+        assertTrue(rejectedMissingDailyFeed.reasons.any { it.contains("فید مستقل") })
         val unreadableDaily = withDailyChart.copy(
             ocr = withDailyChart.ocr + (Timeframe.D1 to d1Ocr.copy(dateLabels = emptyList()))
         )
