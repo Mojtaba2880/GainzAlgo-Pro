@@ -49,6 +49,19 @@ class DecisionValidationEngineTest {
         assertTrue(result.reasons.any { it.contains("فقط باید M5") })
     }
 
+    @Test fun rejectsCandleCloseTimestampOverflowAndInvalidReferenceTime() {
+        val interval = 300_000L
+        val lastAligned = Long.MAX_VALUE - (Long.MAX_VALUE % interval)
+        val overflowingClose = (0 until 50).map { index ->
+            val timestamp = lastAligned - (49L - index) * interval
+            Candle(timestamp, 2000.0, 2001.0, 1999.0, 2000.5)
+        }
+
+        assertFalse(hasFreshLastCandleClose(overflowingClose, interval, now))
+        assertTrue(hasFreshLastCandleClose(candles(Timeframe.M5), interval, now))
+        assertFalse(hasFreshLastCandleClose(candles(Timeframe.M5), interval, 0L))
+    }
+
     @Test fun fullyValidatedEvidenceCanPassTheGate() {
         val required = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
         val images = required.associateWith { tf ->
@@ -117,6 +130,18 @@ class DecisionValidationEngineTest {
         )
         val result = DecisionValidationEngine.evaluate(evidence, now)
         assertTrue(result.reasons.joinToString(), result.mayIssueSignal)
+
+        val missingSelectedScenario = DecisionValidationEngine.evaluate(
+            evidence.copy(selectedScenarioDirection = null), now
+        )
+        assertFalse(missingSelectedScenario.mayIssueSignal)
+        assertTrue(missingSelectedScenario.reasons.any { it.contains("سناریوی منتخب") })
+
+        val conflictingSelectedScenario = DecisionValidationEngine.evaluate(
+            evidence.copy(selectedScenarioDirection = Direction.BEARISH), now
+        )
+        assertFalse(conflictingSelectedScenario.mayIssueSignal)
+        assertTrue(conflictingSelectedScenario.reasons.any { it.contains("مطابقت ندارد") })
 
         // D1 is optional, but when supplied it is validated as a context chart.
         // Its horizontal axis is dates, so intraday clock labels are not required.
