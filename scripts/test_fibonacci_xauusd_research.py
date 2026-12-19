@@ -72,7 +72,7 @@ class FibonacciResearchTests(unittest.TestCase):
         ]
         self.assertEqual([], generate_setups(bars, 0.001))
 
-    def test_obstacle_filter_ignores_pre_impulse_and_already_broken_pivots(self):
+    def test_obstacle_filter_keeps_older_unbroken_and_ignores_broken_pivots(self):
         from fibonacci_xauusd_research import Pivot, _active_obstacle_levels
 
         bars = [
@@ -87,7 +87,7 @@ class FibonacciResearchTests(unittest.TestCase):
         ]
         self.assertEqual(
             (108.0, 102.0),
-            _active_obstacle_levels("BULLISH", 4, 7, bars, pivots),
+            _active_obstacle_levels("BULLISH", 7, bars, pivots),
         )
 
     def test_mid_price_requires_exactly_aligned_bid_ask(self):
