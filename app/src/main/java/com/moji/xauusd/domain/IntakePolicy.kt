@@ -16,7 +16,7 @@ object IntakePolicy {
         }
     }
 
-    /** Saving the ignored D1 screenshot must never invalidate any analysis timeframe. */
+    /** Saving or replacing the optional D1 context chart must never invalidate analysis timeframes. */
     fun retainedTimeframesAfterSave(timeframe: Timeframe, existing: Set<Timeframe>): Set<Timeframe> =
         if (timeframe == Timeframe.D1) existing + Timeframe.D1
         else existing.filter { it.order <= timeframe.order }.toSet() + timeframe
