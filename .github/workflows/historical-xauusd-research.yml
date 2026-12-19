@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xauusd-historical-research-\${{ github.ref }}
+  group: xauusd-historical-research-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -63,7 +63,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: xauusd-dukascopy-m5-research-\${{ github.run_number }}
+          name: xauusd-dukascopy-m5-research-${{ github.run_number }}
           path: |
             data/xauusd-m5-bid.csv
             data/xauusd-m5-ask.csv
