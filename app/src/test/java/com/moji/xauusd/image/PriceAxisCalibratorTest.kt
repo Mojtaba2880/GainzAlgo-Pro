@@ -18,6 +18,7 @@ class PriceAxisCalibratorTest {
     @Test fun fitsLinearPriceAxisAndMapsOnlyInsideObservedRange() {
         val result = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300), anchor("2398.00", 500), anchor("2397.00", 700)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
@@ -35,6 +36,7 @@ class PriceAxisCalibratorTest {
     @Test fun supportsInvertedPriceScaleWithoutAssumingScreenOrientation() {
         val result = PriceAxisCalibrator.fit(
             listOf(anchor("2397.00", 100), anchor("2398.00", 300), anchor("2399.00", 500)),
+            imageWidthPx = 1600,
             imageHeightPx = 800,
             maxResidualPixels = 1.0
         )
@@ -47,6 +49,7 @@ class PriceAxisCalibratorTest {
     @Test fun rejectsTooFewAnchors() {
         val result = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
@@ -60,6 +63,7 @@ class PriceAxisCalibratorTest {
                 anchor("2399.00", 300),
                 anchor("2398.00", 500, PriceAxisSide.LEFT)
             ),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
@@ -69,11 +73,13 @@ class PriceAxisCalibratorTest {
     @Test fun rejectsDuplicatePixelCoordinatesAndDuplicatePrices() {
         val duplicateY = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 100), anchor("2398.00", 500)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
         val duplicatePrice = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2400.00", 300), anchor("2398.00", 500)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
@@ -84,11 +90,13 @@ class PriceAxisCalibratorTest {
     @Test fun rejectsNonMonotonicAnchorsAndNonLinearResiduals() {
         val nonMonotonic = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2398.00", 300), anchor("2399.00", 500)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
         val nonlinear = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300), anchor("2398.20", 500), anchor("2397.00", 700)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 2.0
         )
@@ -99,11 +107,13 @@ class PriceAxisCalibratorTest {
     @Test fun rejectsOutOfBoundsAnchorsAndUnspecifiedResidualTolerance() {
         val outOfBounds = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300), anchor("2398.00", 900)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 1.0
         )
         val noTolerance = PriceAxisCalibrator.fit(
             listOf(anchor("2400.00", 100), anchor("2399.00", 300), anchor("2398.00", 500)),
+            imageWidthPx = 1600,
             imageHeightPx = 900,
             maxResidualPixels = 0.0
         )
