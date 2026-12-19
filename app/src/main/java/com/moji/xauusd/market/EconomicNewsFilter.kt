@@ -34,36 +34,93 @@ object EconomicNewsFilter {
         minutesBefore: Long = 30,
         minutesAfter: Long = 30
     ): NewsFilterResult {
-        require(minutesBefore >= 0 && minutesAfter >= 0)
+        if (nowMillis <= 0L || minutesBefore < 0L || minutesAfter < 0L) {
+            return unknown("پارامترهای زمانی فیلتر خبر معتبر نیستند.")
+        }
         if (snapshot == null || !snapshot.verified) {
-            return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("تقویم اقتصادی معتبر در دسترس نیست."), null)
+            return unknown("تقویم اقتصادی معتبر در دسترس نیست.")
         }
-        if (snapshot.fetchedAtMillis > nowMillis + 30_000L || nowMillis - snapshot.fetchedAtMillis > 5 * 60_000L) {
-            return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("دادهٔ تقویم اقتصادی کهنه یا زمان‌دار نیست."), null)
+        if (snapshot.fetchedAtMillis <= 0L ||
+            snapshot.fetchedAtMillis > saturatingAdd(nowMillis, MAX_FUTURE_SKEW_MILLIS) ||
+            nowMillis - snapshot.fetchedAtMillis > MAX_CALENDAR_AGE_MILLIS
+        ) {
+            return unknown("دادهٔ تقویم اقتصادی کهنه یا زمان‌دار نیست.")
         }
-        val relevant = snapshot.events.filter { it.currency == "USD" && it.importance.equals("high", true) }
+        if (snapshot.events.any { !isValidEvent(it) }) {
+            return unknown("ساختار یک یا چند رویداد تقویم اقتصادی معتبر نیست.")
+        }
+
+        val relevant = snapshot.events.filter {
+            it.currency == "USD" && it.importance.equals("high", true)
+        }
         val untimedToday = relevant.firstOrNull { event ->
-            event.name.isNotBlank() && (
-                event.timeMillis == null ||
-                    (event.timeMode != "exact" && kotlin.math.abs(event.timeMillis - nowMillis) <= 24L * 60L * 60L * 1000L)
-            )
+            event.timeMillis == null ||
+                (event.timeMode != "exact" &&
+                    absoluteDifference(event.timeMillis, nowMillis) <= MAX_UNTIMED_EVENT_DISTANCE_MILLIS)
         }
         if (untimedToday != null) {
-            return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("رویداد مهم USD زمان دقیق ندارد: ${untimedToday.name}."), untimedToday)
+            return NewsFilterResult(
+                NewsFilterStatus.UNKNOWN,
+                listOf("رویداد مهم USD زمان دقیق ندارد: ${untimedToday.name}."),
+                untimedToday
+            )
         }
+
+        val beforeMillis = saturatingMultiply(minutesBefore, MILLIS_PER_MINUTE)
+        val afterMillis = saturatingMultiply(minutesAfter, MILLIS_PER_MINUTE)
         val active = relevant.filter { event ->
             val time = event.timeMillis ?: return@filter false
-            nowMillis >= time - minutesBefore * 60_000L && nowMillis <= time + minutesAfter * 60_000L
-        }.minByOrNull { kotlin.math.abs((it.timeMillis ?: nowMillis) - nowMillis) }
+            nowMillis >= saturatingSubtract(time, beforeMillis) &&
+                nowMillis <= saturatingAdd(time, afterMillis)
+        }.minByOrNull { absoluteDifference(it.timeMillis ?: nowMillis, nowMillis) }
         if (active != null) {
-            return NewsFilterResult(NewsFilterStatus.BLOCKED, listOf("پنجرهٔ خبر مهم USD فعال است: ${active.name}."), active)
+            return NewsFilterResult(
+                NewsFilterStatus.BLOCKED,
+                listOf("پنجرهٔ خبر مهم USD فعال است: ${active.name}."),
+                active
+            )
         }
         val future = relevant.filter { (it.timeMillis ?: Long.MIN_VALUE) > nowMillis }
             .minByOrNull { it.timeMillis ?: Long.MAX_VALUE }
-        return NewsFilterResult(NewsFilterStatus.CLEAR, listOf("در پنجرهٔ زمانی تعریف‌شده خبر مهم USD شناسایی نشد."), future)
+        return NewsFilterResult(
+            NewsFilterStatus.CLEAR,
+            listOf("در پنجرهٔ زمانی تعریف‌شده خبر مهم USD شناسایی نشد."),
+            future
+        )
     }
-}
 
+    private fun isValidEvent(event: EconomicEvent): Boolean =
+        event.id.isNotBlank() &&
+            event.name.isNotBlank() &&
+            event.currency.matches(Regex("[A-Z]{3}")) &&
+            event.importance.lowercase() in setOf("low", "medium", "high") &&
+            event.timeMode in setOf("exact", "date", "notime", "tentative") &&
+            (event.timeMillis == null || event.timeMillis > 0L)
+
+    private fun unknown(reason: String) =
+        NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf(reason), null)
+
+    private fun saturatingAdd(value: Long, amount: Long): Long =
+        if (amount > 0L && value > Long.MAX_VALUE - amount) Long.MAX_VALUE else value + amount
+
+    private fun saturatingSubtract(value: Long, amount: Long): Long =
+        if (amount > 0L && value < Long.MIN_VALUE + amount) Long.MIN_VALUE else value - amount
+
+    private fun saturatingMultiply(value: Long, multiplier: Long): Long =
+        if (value > Long.MAX_VALUE / multiplier) Long.MAX_VALUE else value * multiplier
+
+    private fun absoluteDifference(a: Long, b: Long): Long =
+        try {
+            kotlin.math.abs(Math.subtractExact(a, b))
+        } catch (_: ArithmeticException) {
+            Long.MAX_VALUE
+        }
+
+    private const val MILLIS_PER_MINUTE = 60_000L
+    private const val MAX_FUTURE_SKEW_MILLIS = 30_000L
+    private const val MAX_CALENDAR_AGE_MILLIS = 5 * MILLIS_PER_MINUTE
+    private const val MAX_UNTIMED_EVENT_DISTANCE_MILLIS = 24L * 60L * MILLIS_PER_MINUTE
+}
 class BiquoteEconomicCalendarClient {
     fun fetch(): EconomicCalendarSnapshot {
         val now = System.currentTimeMillis()
