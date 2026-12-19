@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * validate OCR placement, chart type, broker parity, candle pixels, or OHLC extraction.
  * Production use requires calibration against a labelled real-chart corpus.
  */
-data class PriceAxisCalibrationCandidate internal constructor(
+class PriceAxisCalibrationCandidate internal constructor(
     val side: PriceAxisSide,
     val pricePerPixel: Double,
     val priceAtPixelZero: Double,
