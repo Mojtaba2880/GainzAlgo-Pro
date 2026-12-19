@@ -1,6 +1,7 @@
 package com.moji.xauusd.market
 
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -64,6 +65,15 @@ data class TemporalAnalysisConfig(
         }
         require(sessions.map { it.id }.distinct().size == sessions.size) {
             "Session ids must be unique."
+        }
+        val referenceDate = LocalDate.of(2026, 1, 5)
+        sessions.forEach { session ->
+            val sessionLength = Duration.between(
+                session.sessionStart(referenceDate), session.sessionEnd(referenceDate)
+            ).toMillis()
+            require(openingRangeDurationMillis <= sessionLength) {
+                "Opening range duration cannot exceed session ${session.id} duration."
+            }
         }
     }
 
