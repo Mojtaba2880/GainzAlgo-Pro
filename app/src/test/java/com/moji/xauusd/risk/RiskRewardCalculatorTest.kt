@@ -7,7 +7,7 @@ import org.junit.Test
 class RiskRewardCalculatorTest {
     @Test fun computesNetTargetsAndCostAdjustedBreakEven() {
         val plan = RiskRewardCalculator.calculate(
-            RiskRewardInput(Direction.BULLISH, 100.0, 98.0, 104.0, 106.0, 0.2, 0.1, 0.1, 1.0, 0.5)
+            RiskRewardInput(Direction.BULLISH, 100.0, 98.0, 104.0, 106.0, 0.2, 0.1, 0.1, 0.0, 1.0, 0.5)
         )
         assertTrue(plan.valid)
         assertEquals(2.0, plan.stopDistance, 0.000001)
@@ -19,7 +19,7 @@ class RiskRewardCalculatorTest {
 
     @Test fun rejectsWrongSideStopsAndTargets() {
         val plan = RiskRewardCalculator.calculate(
-            RiskRewardInput(Direction.BEARISH, 100.0, 99.0, 102.0, 103.0, 0.1, 0.1, 0.0, 1.0, 0.5)
+            RiskRewardInput(Direction.BEARISH, 100.0, 99.0, 102.0, 103.0, 0.1, 0.1, 0.0, 0.0, 1.0, 0.5)
         )
         assertFalse(plan.valid)
         assertTrue(plan.errors.isNotEmpty())
