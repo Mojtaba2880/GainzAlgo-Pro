@@ -1,0 +1,72 @@
+name: Historical XAUUSD Research
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "scripts/**"
+      - ".github/workflows/historical-xauusd-research.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xauusd-historical-research-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  download-and-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run synthetic research regression tests
+        working-directory: scripts
+        run: python -m unittest -v test_fibonacci_xauusd_research.py
+
+      - name: Download XAUUSD M5 bid history
+        run: >-
+          npx --yes dukascopy-node@1.52.0
+          -i xauusd -from 2022-01-01 -to 2026-01-01
+          -t m5 -p bid -f csv -dir data -fn xauusd-m5-bid
+          --cache --retries 3 --batch-size 3 --batch-pause 1500
+
+      - name: Download XAUUSD M5 ask history
+        run: >-
+          npx --yes dukascopy-node@1.52.0
+          -i xauusd -from 2022-01-01 -to 2026-01-01
+          -t m5 -p ask -f csv -dir data -fn xauusd-m5-ask
+          --cache --retries 3 --batch-size 3 --batch-pause 1500
+
+      - name: Audit bid/ask data and run chronological research
+        run: >-
+          python scripts/fibonacci_xauusd_research.py
+          --bid data/xauusd-m5-bid.csv
+          --ask data/xauusd-m5-ask.csv
+          --output reports
+          --tick-size 0.001
+
+      - name: Upload source data and research report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-dukascopy-m5-research-\${{ github.run_number }}
+          path: |
+            data/xauusd-m5-bid.csv
+            data/xauusd-m5-ask.csv
+            reports/
+          if-no-files-found: warn
+          retention-days: 14
