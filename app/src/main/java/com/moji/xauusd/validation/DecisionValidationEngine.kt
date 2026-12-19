@@ -43,6 +43,9 @@ data class StatisticalValidationEvidence(
     val minimumRequiredCalibrationSamples: Int,
     val walkForwardFoldCount: Int,
     val minimumRequiredWalkForwardFolds: Int,
+    val sampleSizeStudyId: String,
+    val calibrationStudyId: String,
+    val costModelVersion: String,
     val minimumSampleStudyApproved: Boolean,
     val calibrationSetIndependent: Boolean,
     val executionCostsIncluded: Boolean,
@@ -144,6 +147,7 @@ object DecisionValidationEngine {
         if (stats == null || stats.strategyVersion.isBlank() || stats.datasetId.isBlank() ||
             stats.validationReportHash.isBlank() || stats.periodStartMillis <= 0L ||
             stats.periodEndMillis <= stats.periodStartMillis ||
+            stats.sampleSizeStudyId.isBlank() || stats.calibrationStudyId.isBlank() || stats.costModelVersion.isBlank() ||
             stats.minimumRequiredOutOfSampleTrades <= 0 ||
             stats.outOfSampleTradeCount < stats.minimumRequiredOutOfSampleTrades ||
             stats.minimumRequiredCalibrationSamples <= 0 ||
