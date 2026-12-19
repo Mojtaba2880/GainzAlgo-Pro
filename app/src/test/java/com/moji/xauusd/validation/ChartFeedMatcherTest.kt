@@ -9,7 +9,7 @@ class ChartFeedMatcherTest {
     private val candles = (0 until 5).map { i ->
         Candle(i * 300_000L + 1, 2000.0 + i, 2001.0 + i, 1999.0 + i, 2000.5 + i)
     }
-    private val calibration = FeedMatchCalibration("study-001", 0.01, 0L, 5, true)
+    private val calibration = FeedMatchCalibration("study-001", 0.01, 0L, 5, true, 1.0)
 
     @Test fun exactOverlappingCandlesMatchOnlyWithApprovedCalibration() {
         val result = ChartFeedMatcher.compare(Timeframe.M5, "a".repeat(64), candles, candles, "reference-feed", calibration)
