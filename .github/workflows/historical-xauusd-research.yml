@@ -10,11 +10,10 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: xauusd-historical-research-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   download-and-backtest:
@@ -44,26 +43,21 @@ jobs:
           path: .dukascopy-cache
           key: dukascopy-xauusd-m5-2022-2025-v1
 
-      - name: Reuse completed bid/ask source artifact
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: xauusd-dukascopy-m5-research-3
-          path: imported
-          run-id: 50509914819
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download XAUUSD M5 bid history
+        timeout-minutes: 30
+        run: >-
+          npx --yes dukascopy-node@1.52.0
+          -i xauusd -from 2022-01-01 -to 2026-01-01
+          -t m5 -p bid -f csv -v -dir data -fn xauusd-m5-bid
+          --cache --retries 3 --batch-size 10 --batch-pause 1000
 
-      - name: Prepare historical source data
-        shell: bash
-        run: |
-          mkdir -p data
-          if [ -f imported/data/xauusd-m5-bid.csv ] && [ -f imported/data/xauusd-m5-ask.csv ]; then
-            cp imported/data/xauusd-m5-bid.csv data/xauusd-m5-bid.csv
-            cp imported/data/xauusd-m5-ask.csv data/xauusd-m5-ask.csv
-          else
-            npx --yes dukascopy-node@1.52.0 -i xauusd -from 2022-01-01 -to 2026-01-01 -t m5 -p bid -f csv -v -dir data -fn xauusd-m5-bid --cache --retries 3 --batch-size 10 --batch-pause 1000
-            npx --yes dukascopy-node@1.52.0 -i xauusd -from 2022-01-01 -to 2026-01-01 -t m5 -p ask -f csv -v -dir data -fn xauusd-m5-ask --cache --retries 3 --batch-size 10 --batch-pause 1000
-          fi
+      - name: Download XAUUSD M5 ask history
+        timeout-minutes: 30
+        run: >-
+          npx --yes dukascopy-node@1.52.0
+          -i xauusd -from 2022-01-01 -to 2026-01-01
+          -t m5 -p ask -f csv -v -dir data -fn xauusd-m5-ask
+          --cache --retries 3 --batch-size 10 --batch-pause 1000
 
       - name: Audit bid/ask data and run chronological research
         run: >-
