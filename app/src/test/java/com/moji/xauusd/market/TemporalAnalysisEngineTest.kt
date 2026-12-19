@@ -82,6 +82,20 @@ class TemporalAnalysisEngineTest {
         assertNull(incomplete.high)
         assertNull(incomplete.low)
         assertNull(incomplete.range)
+
+        // All three expected 5-minute timestamps exist, but an extra off-grid bar
+        // inside the same opening window means the observed set is not exact.
+        val extraOffGridBar = candle("2026-01-05T08:02:00Z", high = 2405.0, low = 2396.0)
+        val withExtraBar = (completeBars + extraOffGridBar).sortedBy { it.epochMillis }
+        val extraBarResult = TemporalAnalysisEngine.analyze(withExtraBar, config(sessions = listOf(london)))
+        assertTrue(extraBarResult is TemporalAnalysisResult.Valid)
+        val extraBarRange = (extraBarResult as TemporalAnalysisResult.Valid)
+            .snapshot.sessions.single().openingRanges.single()
+        assertFalse(extraBarRange.complete)
+        assertEquals(4, extraBarRange.observedBars)
+        assertNull(extraBarRange.high)
+        assertNull(extraBarRange.low)
+        assertNull(extraBarRange.range)
     }
 
     @Test fun localLondonSessionFollowsDaylightSavingTransitions() {
