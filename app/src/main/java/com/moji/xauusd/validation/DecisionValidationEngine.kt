@@ -41,6 +41,10 @@ data class StatisticalValidationEvidence(
     val minimumSampleStudyApproved: Boolean,
     val calibrationSetIndependent: Boolean,
     val executionCostsIncluded: Boolean,
+    val winRate: Double?,
+    val expectancyR: Double?,
+    val profitFactor: Double?,
+    val maxDrawdownR: Double?,
     val brierScore: Double?,
     val validationReportHash: String
 )
@@ -102,18 +106,27 @@ object DecisionValidationEngine {
             feed.quote.symbol != "XAUUSD" || feed.quote.stale ||
             feed.quote.quoteAgeSeconds > 300L || feed.quote.source.isBlank() ||
             feed.fetchedAtMillis > nowMillis + 30_000L || nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
-            feed.quote.timestampMillis > nowMillis + 30_000L
+            feed.quote.timestampMillis > nowMillis + 30_000L ||
+            nowMillis - feed.quote.timestampMillis > 300_000L ||
+            listOf("H4", "H1", "M15", "M5").any { (feed.candlesByTimeframe[it]?.size ?: 0) < 50 }
         ) reasons += "فید مستقل XAUUSD تازه و معتبر نیست."
 
-        if (evidence.news?.status != NewsFilterStatus.CLEAR) reasons += "فیلتر خبر USD وضعیت CLEAR و زمان‌دار ندارد."
+        if (evidence.news?.status != NewsFilterStatus.CLEAR || feed?.newsFilter?.status != NewsFilterStatus.CLEAR) {
+            reasons += "فیلتر خبر USD وضعیت CLEAR و زمان‌دار ندارد."
+        }
         val stats = evidence.statistics
         if (stats == null || stats.strategyVersion.isBlank() || stats.datasetId.isBlank() ||
             stats.validationReportHash.isBlank() || stats.periodStartMillis <= 0L ||
             stats.periodEndMillis <= stats.periodStartMillis || stats.outOfSampleTradeCount <= 0 ||
             stats.calibrationSampleCount <= 0 || stats.walkForwardFoldCount <= 0 ||
             !stats.minimumSampleStudyApproved || !stats.calibrationSetIndependent ||
-            !stats.executionCostsIncluded || stats.brierScore == null ||
-            !stats.brierScore.isFinite() || stats.brierScore !in 0.0..1.0
+            !stats.executionCostsIncluded ||
+            stats.validationReportHash.matches(Regex("[a-fA-F0-9]{64}")).not() ||
+            stats.winRate == null || !stats.winRate.isFinite() || stats.winRate !in 0.0..1.0 ||
+            stats.expectancyR == null || !stats.expectancyR.isFinite() ||
+            stats.profitFactor == null || !stats.profitFactor.isFinite() || stats.profitFactor < 0.0 ||
+            stats.maxDrawdownR == null || !stats.maxDrawdownR.isFinite() || stats.maxDrawdownR < 0.0 ||
+            stats.brierScore == null || !stats.brierScore.isFinite() || stats.brierScore !in 0.0..1.0
         ) reasons += "اعتبارسنجی آماری مستقل، خارج از نمونه و همراه با هزینه اجرا کامل نیست."
 
         if (evidence.riskReward?.valid != true) reasons += "طرح ریسک/بازده با هزینه‌های اجرا معتبر نیست."
