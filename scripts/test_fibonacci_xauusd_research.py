@@ -258,6 +258,33 @@ class FibonacciResearchTests(unittest.TestCase):
         self.assertEqual(1, period["open_at_period_end_excluded"])
         self.assertEqual(2.0, period["metrics"]["expectancy_gross_R_after_spread"])
 
+    def test_backtest_right_censors_open_position_at_unknown_gap_and_blocks_later_entries(self):
+        bid = [
+            Bar(1_800_000_000_000 + i * 300_000, 100, 101, 99, 100)
+            for i in range(10)
+        ]
+        ask = [
+            Bar(bar.timestamp, 100.2, 101.2, 99.2, 100.2)
+            for bar in bid
+        ]
+        setups = [
+            Setup(0, "BULLISH", 0, 1, 0, 0.5, 90.0, 2.0, (130.0,)),
+            Setup(6, "BULLISH", 2, 4, 6, 0.5, 90.0, 2.0, (130.0,)),
+        ]
+
+        trades = backtest(bid, ask, setups, segment_break_before_indices={5})
+        self.assertEqual(1, len(trades))
+        self.assertEqual("OPEN_AT_UNCLASSIFIED_GAP", trades[0].outcome)
+        self.assertEqual(4, trades[0].exit_index)
+        self.assertTrue(math.isnan(trades[0].exit_price))
+        self.assertTrue(math.isnan(trades[0].gross_r_after_spread))
+
+        from fibonacci_xauusd_research import metrics
+        summary = metrics(trades)
+        self.assertEqual(0, summary["closed_trades"])
+        self.assertEqual(1, summary["open_at_unclassified_gap_right_censored"])
+        self.assertEqual(1, summary["right_censored_total"])
+
     def test_daily_trade_limit_is_three_per_utc_day(self):
         bid = [
             Bar(1_800_000_000_000 + i*300_000, 100, 103, 99, 102)
