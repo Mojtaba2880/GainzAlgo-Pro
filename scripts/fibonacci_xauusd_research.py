@@ -517,7 +517,7 @@ def main() -> None:
             "final_target_R": TARGET_R,
             "partial_exit_note": "TP1 is recorded as a 1R milestone only; no partial fraction was specified in the user's rules, so the simulator does not invent one.",
             "time_exit": "none; positions remain open until SL/TP or right-censored at the end of available data",
-            "obstacle_filter": "prior confirmed opposing swing pivots; absence of evidence invalidates setup",
+            "obstacle_filter": "unbroken confirmed opposing swing pivots formed from the impulse end onward; absence of evidence invalidates setup",
         },
         "all_periods": metrics(trades),
         "periods": {
