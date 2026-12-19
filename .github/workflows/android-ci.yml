@@ -1,7 +1,7 @@
 name: Android CI
 
 concurrency:
-  group: android-ci-${{ github.workflow }}-${{ github.ref }}
+  group: android-ci-v2-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:
