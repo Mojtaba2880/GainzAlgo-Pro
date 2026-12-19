@@ -90,6 +90,24 @@ class FibonacciResearchTests(unittest.TestCase):
             _active_obstacle_levels("BULLISH", 7, bars, pivots),
         )
 
+    def test_generator_keeps_pre_impulse_unbroken_resistance(self):
+        prelude = [
+            (110,111,109,110),(114,115,113,114),(118,119,117,118),
+            (122,123,121,122),(126,127,125,126),(129,132,128,130),
+            (125,128,123,125),(120,123,118,120),(115,118,113,115),
+            (110,113,108,110),(105,108,103,105),(100,103,98,100),
+        ]
+        rows = prelude + [
+            (bar.open, bar.high, bar.low, bar.close) for bar in self.bull
+        ]
+        bars = [
+            Bar(1_800_000_000_000 + i * 300_000, *row)
+            for i, row in enumerate(rows)
+        ]
+        setups = generate_setups(bars, 0.001)
+        self.assertEqual(1, len(setups))
+        self.assertIn(132.0, setups[0].obstacle_levels)
+
     def test_mid_price_requires_exactly_aligned_bid_ask(self):
         bid = self.bull[:2]
         ask = [Bar(x.timestamp, x.open+0.02, x.high+0.02, x.low+0.02, x.close+0.02) for x in bid]
