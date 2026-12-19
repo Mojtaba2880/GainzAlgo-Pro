@@ -264,6 +264,7 @@ class DecisionValidationEngineTest {
         // The match metric must equal the computed worst Open/High/Low/Close deviation.
         val originalReferenceM5 = originalM5Feed.first { it.epochMillis == removedVisibleTimestamp }
         val slightlyDifferentReferenceM5 = originalReferenceM5.copy(
+            high = originalReferenceM5.high + 0.07,
             close = originalReferenceM5.close + 0.05
         )
         val feedWithSmallPriceDeviation = feed.copy(
@@ -274,7 +275,7 @@ class DecisionValidationEngineTest {
         val truthfulWithinTolerance = evidence.copy(
             feed = feedWithSmallPriceDeviation,
             feedMatches = evidence.feedMatches + (Timeframe.M5 to validM5Match.copy(
-                priceDifference = 0.05,
+                priceDifference = 0.07,
                 allowedPriceDifference = 0.10
             ))
         )
@@ -292,7 +293,8 @@ class DecisionValidationEngineTest {
         assertTrue(rejectedUnderstatedDeviation.reasons.any { it.contains("تطبیق تصویر M5") })
 
         val materiallyDifferentReferenceM5 = originalReferenceM5.copy(
-            close = originalReferenceM5.close + 0.11
+            high = originalReferenceM5.high + 0.11,
+            close = originalReferenceM5.close + 0.05
         )
         val feedBeyondPriceTolerance = feed.copy(
             candlesByTimeframe = feed.candlesByTimeframe + ("M5" to originalM5Feed.map {
