@@ -67,8 +67,8 @@ object EconomicNewsFilter {
 class BiquoteEconomicCalendarClient {
     fun fetch(): EconomicCalendarSnapshot {
         val now = System.currentTimeMillis()
-        val from = URLEncoder.encode(Instant.ofEpochMilli(now - 2L * 60L * 60L * 1000L).toString(), StandardCharsets.UTF_8)
-        val to = URLEncoder.encode(Instant.ofEpochMilli(now + 2L * 60L * 60L * 1000L).toString(), StandardCharsets.UTF_8)
+        val from = URLEncoder.encode(Instant.ofEpochMilli(now - 24L * 60L * 60L * 1000L).toString(), StandardCharsets.UTF_8)
+        val to = URLEncoder.encode(Instant.ofEpochMilli(now + 24L * 60L * 60L * 1000L).toString(), StandardCharsets.UTF_8)
         val address = "https://biquote.io/api/calendar?from=$from&to=$to&countries=US&importance=high&limit=200"
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.requestMethod = "GET"
@@ -81,16 +81,20 @@ class BiquoteEconomicCalendarClient {
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             require(body.length <= 1_000_000) { "پاسخ تقویم بیش از حد بزرگ است." }
             val array = JSONArray(body)
-            val events = (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val time = item.optString("time").takeIf { it.isNotBlank() }?.let {
-                    runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
-                }
-                EconomicEvent(
-                    item.optString("id"), time, item.optString("currency"),
-                    item.optString("importance"), item.optString("name"),
-                    item.optString("timeMode")
-                )
+            val events = (0 until array.length()).map { index ->
+                val item = array.getJSONObject(index)
+                val timeText = item.optString("time").takeIf { it.isNotBlank() && it != "null" }
+                val time = timeText?.let { Instant.parse(it).toEpochMilli() }
+                val id = item.getString("id")
+                val currency = item.getString("currency")
+                val importance = item.getString("importance")
+                val name = item.getString("name")
+                val timeMode = item.getString("timeMode")
+                require(id.isNotBlank() && name.isNotBlank()) { "شناسه یا نام رویداد تقویم خالی است." }
+                require(currency.matches(Regex("[A-Z]{3}"))) { "ارز رویداد تقویم نامعتبر است." }
+                require(importance.lowercase() in setOf("low", "medium", "high")) { "اهمیت رویداد تقویم نامعتبر است." }
+                require(timeMode in setOf("exact", "date", "notime", "tentative")) { "حالت زمان رویداد تقویم نامعتبر است." }
+                EconomicEvent(id, time, currency, importance, name, timeMode)
             }
             EconomicCalendarSnapshot(events, now, true)
         } catch (error: Exception) {
