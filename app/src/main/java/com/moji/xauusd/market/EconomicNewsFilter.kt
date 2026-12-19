@@ -3,6 +3,8 @@ package com.moji.xauusd.market
 import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -42,8 +44,8 @@ object EconomicNewsFilter {
         }
         val relevant = snapshot.events.filter { it.currency == "USD" && it.importance.equals("high", true) }
         val untimedToday = relevant.firstOrNull { event ->
-            event.timeMillis == null && event.timeMode != "exact" &&
-                event.id.isNotBlank() && event.name.isNotBlank()
+            event.timeMode != "exact" && event.name.isNotBlank() &&
+                (event.timeMillis == null || kotlin.math.abs(event.timeMillis - nowMillis) <= 24L * 60L * 60L * 1000L)
         }
         if (untimedToday != null) {
             return NewsFilterResult(NewsFilterStatus.UNKNOWN, listOf("رویداد مهم USD زمان دقیق ندارد: ${untimedToday.name}."), untimedToday)
@@ -64,8 +66,10 @@ object EconomicNewsFilter {
 class BiquoteEconomicCalendarClient {
     fun fetch(): EconomicCalendarSnapshot {
         val now = System.currentTimeMillis()
-        val connection = URL("https://biquote.io/api/calendar/upcoming?limit=200&countries=US&importance=high")
-            .openConnection() as HttpURLConnection
+        val from = URLEncoder.encode(Instant.ofEpochMilli(now - 2L * 60L * 60L * 1000L).toString(), StandardCharsets.UTF_8)
+        val to = URLEncoder.encode(Instant.ofEpochMilli(now + 2L * 60L * 60L * 1000L).toString(), StandardCharsets.UTF_8)
+        val address = "https://biquote.io/api/calendar?from=$from&to=$to&countries=US&importance=high&limit=200"
+        val connection = URL(address).openConnection() as HttpURLConnection
         connection.requestMethod = "GET"
         connection.connectTimeout = 10_000
         connection.readTimeout = 12_000
@@ -87,7 +91,7 @@ class BiquoteEconomicCalendarClient {
                     item.optString("timeMode")
                 )
             }
-            EconomicCalendarSnapshot(events, now, events.isNotEmpty())
+            EconomicCalendarSnapshot(events, now, true)
         } catch (error: Exception) {
             EconomicCalendarSnapshot(emptyList(), now, false, error.message ?: "دریافت تقویم ناموفق بود.")
         } finally {
