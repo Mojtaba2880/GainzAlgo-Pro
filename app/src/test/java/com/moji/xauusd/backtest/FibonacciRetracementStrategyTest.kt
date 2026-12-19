@@ -45,14 +45,14 @@ class FibonacciRetracementStrategyTest {
             doubleArrayOf(109.5,112.0,109.0,111.0),
             doubleArrayOf(111.0,113.0,110.0,112.0)
         )
-        val result = FibonacciRetracementStrategy.generate(series(closes))
+        val result = FibonacciRetracementStrategy.generate(series(closes), minimumTickSize = 0.01)
         assertEquals(1, result.size)
         val setup = result.single()
         assertEquals(Direction.BULLISH, setup.direction)
         assertEquals(0.50, setup.retracement, 0.000001)
         assertEquals(21, setup.touchIndex)
         assertEquals(22, setup.signalIndex)
-        assertEquals(94.0, setup.stopPrice, 0.000001)
+        assertEquals(93.99, setup.stopPrice, 0.000001)
         assertEquals(2.0, setup.targetR, 0.000001)
     }
 
@@ -65,7 +65,7 @@ class FibonacciRetracementStrategyTest {
             }
             doubleArrayOf(close, close + 0.5, close - 0.5, close)
         }
-        assertTrue(FibonacciRetracementStrategy.generate(series(rows)).isEmpty())
+        assertTrue(FibonacciRetracementStrategy.generate(series(rows), minimumTickSize = 0.01).isEmpty())
     }
 
     @Test fun bearishSetupMirrorsBullishConfirmationRules() {
@@ -99,10 +99,10 @@ class FibonacciRetracementStrategyTest {
         val bearishRows = bullishRows.map { row ->
             doubleArrayOf(300.0-row[0], 300.0-row[2], 300.0-row[1], 300.0-row[3])
         }
-        val result = FibonacciRetracementStrategy.generate(series(bearishRows)).single()
+        val result = FibonacciRetracementStrategy.generate(series(bearishRows), minimumTickSize = 0.01).single()
         assertEquals(Direction.BEARISH, result.direction)
         assertEquals(0.50, result.retracement, 0.000001)
-        assertEquals(206.0, result.stopPrice, 0.000001)
+        assertEquals(206.01, result.stopPrice, 0.000001)
         assertEquals(22, result.signalIndex)
     }
 
@@ -110,6 +110,11 @@ class FibonacciRetracementStrategyTest {
         assertFalse(FibonacciStrategyConfig(retracementLevels = listOf(0.5, 0.5)).isValid())
         assertFalse(FibonacciStrategyConfig(retracementLevels = listOf(1.0)).isValid())
         assertTrue(FibonacciStrategyConfig().isValid())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun refusesUnknownOrInvalidMinimumTickSize() {
+        FibonacciRetracementStrategy.generate(emptyList(), minimumTickSize = Double.NaN)
     }
 
     @Test fun setupCreatesNextBarEntryProposalWithDynamicTwoRTarget() {
