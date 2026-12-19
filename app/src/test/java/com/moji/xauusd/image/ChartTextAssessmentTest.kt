@@ -102,6 +102,23 @@ class ChartTextAssessmentTest {
         assertEquals(listOf("13 Nov", "16 Nov"), result.dateLabels)
     }
 
+    @Test fun avoidsInventingDateTimePairsWhenOcrTokenCountsDiffer() {
+        val result = ChartOcrInspector.assess(
+            listOf(
+                OcrLine("XAUUSD H1", 20, 20, 260, 55),
+                OcrLine("3899.50", 1440, 250, 1530, 280),
+                OcrLine("3846.09", 1440, 400, 1530, 430),
+                OcrLine("13 Nov 10:00 14 Nov 18:00 19:00", 200, 600, 700, 630),
+                OcrLine("16 Nov 20:00 17 Nov 21:00", 900, 600, 1380, 630)
+            ),
+            1536, 689
+        )
+        assertTrue(result.accepted)
+        assertTrue(result.timeAxisAnchors.none { it.kind == TimeAxisLabelKind.DATE_TIME })
+        assertTrue(result.timeAxisAnchors.any { it.kind == TimeAxisLabelKind.DATE })
+        assertTrue(result.timeAxisAnchors.all { it.positionMethod == AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE })
+    }
+
     @Test fun refusesNumbersThatAreNotLocatedOnChartAxes() {
         val lines = listOf(
             OcrLine("XAUUSD M5", 20, 20, 260, 55),
