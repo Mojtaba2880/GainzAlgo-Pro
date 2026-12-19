@@ -6,14 +6,13 @@ data class GateResult(
 )
 
 /**
- * Screenshot-only analysis gate.
- * Broker feeds, live quotes, spreads, news calendars and statistical win-rate calibration
- * are not runtime prerequisites for descriptive chart scenarios and evidence-strength scores.
+ * Screenshot-only analysis gate. A caller-provided Boolean is insufficient:
+ * provenance-bound evidence for every required timeframe is mandatory.
  */
 object AnalysisGate {
     fun evaluate(
         records: Map<Timeframe, ChartImageRecord>,
-        candleExtractionVerified: Boolean = false
+        verifiedExtraction: VerifiedScreenshotExtraction? = null
     ): GateResult {
         val reasons = mutableListOf<String>()
         listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
@@ -25,8 +24,8 @@ object AnalysisGate {
             if (!image.resolutionAdequate) reasons += "وضوح تصویر ${image.timeframe.name} برای بررسی کافی نیست."
         }
 
-        if (!candleExtractionVerified) {
-            reasons += "استخراج و کالیبراسیون OHLC از کندل‌های قابل‌مشاهدهٔ خود تصویر هنوز تأیید نشده است."
+        if (verifiedExtraction == null || !verifiedExtraction.validates(records)) {
+            reasons += "استخراج OHLC، تطبیق هش تصویر، شمارش کندل‌های قابل‌مشاهده و کالیبراسیون هر چهار تایم‌فریم هنوز به‌صورت یکپارچه تأیید نشده است."
         }
 
         return GateResult(mayAnalyze = reasons.isEmpty(), reasons = reasons)
