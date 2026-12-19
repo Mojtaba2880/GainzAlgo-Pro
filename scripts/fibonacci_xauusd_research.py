@@ -240,9 +240,9 @@ def generate_setups(bars: list[Bar], tick_size: float,
                     and (candle.close > touch_extreme if direction == "BULLISH" else candle.close < touch_extreme)
                 )
                 if confirmed:
+                    # Every confirmed opposing pivot before the signal can obstruct the 2R path.
                     obstacles = tuple(
                         x.price for x in (known_highs if direction == "BULLISH" else known_lows)
-                        if x.source_index < start.source_index
                     )
                     setups.append(Setup(
                         index, direction, start.source_index, end.source_index,
