@@ -51,10 +51,12 @@ sealed interface PriceAxisCalibrationResult {
 object PriceAxisCalibrator {
     fun fit(
         anchors: List<PriceAxisAnchor>,
+        imageWidthPx: Int,
         imageHeightPx: Int,
         maxResidualPixels: Double
     ): PriceAxisCalibrationResult {
         val errors = mutableListOf<String>()
+        if (imageWidthPx <= 0) errors += "Image width must be positive."
         if (imageHeightPx <= 0) errors += "Image height must be positive."
         if (!maxResidualPixels.isFinite() || maxResidualPixels <= 0.0) {
             errors += "A finite, positive residual limit must be supplied explicitly."
@@ -66,7 +68,7 @@ object PriceAxisCalibrator {
         if (anchors.any { !it.value.isFinite() || it.value <= 0.0 }) {
             errors += "Every price-axis value must be finite and positive."
         }
-        if (anchors.any { it.yCenterPx !in 0 until imageHeightPx }) {
+        if (anchors.any { it.xCenterPx !in 0 until imageWidthPx || it.yCenterPx !in 0 until imageHeightPx }) {
             errors += "An anchor lies outside the decoded image bounds."
         }
         if (anchors.any { it.label.replace(",", "").toDoubleOrNull() != it.value }) {
