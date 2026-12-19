@@ -27,8 +27,8 @@ Baseline: `main` at commit `7b6dcc6513d84c226294e162580b4286ab52e70a`. Open PR #
 | Multi-timeframe image intake and local integrity | 2 | Domain/storage implementation exists; broader device validation remains | 0.50 | 1.00 |
 | OCR symbol, timeframe and axis-label intake | 3 | Partial; on-device and confidence validation remain | 0.25 | 0.75 |
 | Chart geometry and pixel-to-OHLC extraction | 9 | Not implemented | 0.00 | 0.00 |
-| Live/reference market data and broker parity | 4 | Partial; Biquote is not the user's broker and runtime parity is unvalidated | 0.25 | 1.00 |
-| Chart-to-feed reconciliation | 3 | Framework only; no approved extractor/calibration corpus | 0.15 | 0.45 |
+| Screenshot price/time axis calibration and pixel-to-price mapping | 4 | OCR labels exist, but calibrated axis-anchor geometry is not implemented on main | 0.15 | 0.60 |
+| Visible-candle pixel evidence and image-to-OHLC consistency | 3 | No unique screenshot-derived candle geometry or verified image/OHLC mapping on main | 0.00 | 0.00 |
 | SMC / ICT / Dow / market structure | 4 | Partial candidates; definitions, protected structure and corpus incomplete | 0.25 | 1.00 |
 | Classical Price Action | 2 | Candidate patterns only; context and validation incomplete | 0.25 | 0.50 |
 | Wyckoff | 2 | Candidate events only; phase/range and volume validation incomplete | 0.25 | 0.50 |
@@ -42,7 +42,7 @@ Baseline: `main` at commit `7b6dcc6513d84c226294e162580b4286ab52e70a`. Open PR #
 | Liquidity modelling | 2 | Confirmed-swing sweep only; external/internal pool modelling incomplete | 0.25 | 0.50 |
 | Session, temporal and seasonality analysis | 4 | Session windows exist; strategy/holiday calendar and time-bucket validation incomplete on main | 0.25 | 1.00 |
 | Risk / Reward and execution costs | 5 | Calculator exists but is not connected to a validated strategy or broker-complete cost model | 0.50 | 2.50 |
-| News, macroeconomic and intermarket analysis | 4 | Partial USD news-window framework; primary macro/intermarket histories and runtime validation missing | 0.25 | 1.00 |
+| Screenshot-visible macro/intermarket context | 4 | External news/calendar and market feeds are not part of the screenshot-only runtime; no screenshot-panel extraction is implemented | 0.00 | 0.00 |
 | Positioning and derivatives | 2 | Not implemented; COT, futures OI, ETF-flow and options sources not integrated | 0.00 | 0.00 |
 | Sentiment analysis | 2 | Not implemented with a documented, validated provider and sampling method | 0.00 | 0.00 |
 | Classical chart geometry, harmonic, Elliott and cycle analysis | 5 | Not implemented to operational definitions with causal pivots and invalidation | 0.00 | 0.00 |
@@ -52,26 +52,28 @@ Baseline: `main` at commit `7b6dcc6513d84c226294e162580b4286ab52e70a`. Open PR #
 | Fail-closed decision gate | 5 | Core gate and negative-evidence tests exist; validated production evidence/output is not connected | 0.50 | 2.50 |
 | Final M5 Buy / Sell / No Trade decision | 3 | Not implemented as a production decision | 0.00 | 0.00 |
 | Regression, release, emulator and physical-device verification | 4 | Main-branch CI evidence exists; physical Galaxy M33 validation and independent release review remain | 0.50 | 2.00 |
-| **Total** | **100** | | | **23.45** |
+| **Total** | **100** | | | **21.60** |
 
 ## Current measured completion
 
-**23.45 / 100 weighted points = 23.45%.**
+**21.60 / 100 weighted points = 21.60%.**
 
-This replaces the earlier 27.60% score from the narrower 25-row draft scorecard. The earlier score omitted several expanded analysis families from its denominator, so it overstated completion against the full scope. The revised 29-row denominator includes those requirements and is the appropriate full-project baseline. It is not a probability of success, a measure of trading profitability, or a time estimate.
+This scorecard corrects the previous denominator by excluding live/reference feed, broker parity and chart-to-feed matching from the screenshot-only product scope. It also removes credit previously assigned to an external USD news-window framework, because external calendars/news are not part of the app's screenshot-analysis path. The resulting 29-row, 100-point model measures image intake, screenshot-derived analysis, model research and release evidence; it is not a probability of success, a measure of trading profitability, or a time estimate.
 
-PR #4 contains additional unmerged safeguards for visible-candle cardinality and screenshot/feed reconciliation. Those changes are deliberately excluded from this `main` baseline until merged after full validation. Their existence does not establish that a pixel-to-OHLC detector is implemented.
+Legacy Biquote and chart/feed reconciliation code may remain in the repository for historical research, but neither is a product requirement, release blocker, nor source of completion credit for screenshot analysis. PR #4's screenshot-axis and visible-candle evidence work is tracked separately below; it does not establish that a pixel-to-OHLC detector is implemented.
 
 ## PR #4 feature-branch snapshot — 2026-12-20
 
 This is a separate, non-merged working-branch calculation; it does not replace the `main` baseline above.
 
-- PR #4 working branch head inspected: `666b540b3e4e89410fa8a0e04b4cdd163a72a6a0`.
-- Temporal analysis (weight 4): main baseline factor 0.25 (1.00 earned). PR #4 implements explicit bar-open/bar-close timestamp convention, cadence/gap audit, DST-aware IANA-zone sessions, opening-range completeness, hour/weekday distributions, and regression coverage. Its branch factor is 0.50 (2.00 earned), because full operational/domain validation remains incomplete. Increment: **+1.00 point**.
-- Final M5 scenarios (weight 3): main baseline factor 0.00. PR #4 now includes a first image-only scenario evidence-scoring engine, bullish/bearish/no-trade cases, future-facing activation checks, screenshot-only analysis gate, and initial regression tests. Since no production pixel-to-OHLC extractor exists and the engine is not connected to image intake/UI, this is framework-only (factor 0.15), earning 0.45 points. Increment: **+0.45 point**.
-- All other row factors remain unchanged. The feature-branch working calculation is **24.90 / 100 = 24.90%** (23.45 main baseline + 1.00 temporal-analysis point + 0.45 scenario-engine framework point).
-- Android CI run #333 succeeded for earlier PR #4 commit `899ddbd515333754bb029e90b5e34906fdd5861f`, including unit tests, debug APK assembly and API 36 emulator smoke test. For current head `666b540b3e4e89410fa8a0e04b4cdd163a72a6a0`, Android CI run #346 (`50537987715`) is pending; no test result for the current head is claimed.
-- The pixel-to-OHLC detector and labelled real-chart corpus remain unimplemented. The app UI no longer exposes the legacy Biquote feed controls; the image-only scoring engine is not yet connected to a production extractor/UI flow. PR #4 remains open and unmerged, so this score is not part of the merged-main baseline.
+- PR #4 branch head inspected: `413eb420722ff18de9251cef5822d2818e22943c`.
+- Screenshot price/time axis calibration (weight 4): main factor 0.15 (0.60 earned); PR #4 contains OCR axis anchors and an affine calibration candidate with bounds, monotonicity and residual checks. Branch factor 0.50 (2.00 earned), because implementation and regression tests exist but representative real-chart calibration and current CI validation are not complete. Increment: **+1.40 points**.
+- Visible-candle image evidence contract (weight 3): main factor 0.00; PR #4 adds the unique in-plot pixel-box/count/OHLC consistency guard and negative regression cases, but no actual pixel detector. Branch factor 0.15 (0.45 earned). Increment: **+0.45 point**.
+- Temporal analysis (weight 4): main factor 0.25 (1.00 earned). PR #4 implements timestamp convention handling, cadence/gap audit, DST-aware IANA sessions, opening-range completeness, hour/weekday distributions and regression coverage. Branch factor 0.50 (2.00 earned), with operational/domain validation incomplete. Increment: **+1.00 point**.
+- Final M5 scenarios (weight 3): main factor 0.00. PR #4 adds a first image-only scenario evidence-scoring engine, bullish/bearish/no-trade cases, activation/invalidation/target candidates and initial regression tests. As the real pixel-to-OHLC extractor is absent and the engine is not connected to image intake/UI, branch factor remains framework-only (0.15), earning 0.45 points. Increment: **+0.45 point**.
+- All other row factors remain unchanged. The feature-branch working calculation is **24.90 / 100 = 24.90%** (21.60 main baseline + 1.40 axis calibration + 0.45 screenshot-evidence contract + 1.00 temporal analysis + 0.45 scenario-engine framework).
+- CI run #349 (`50538081221`) failed in Kotlin compilation because `MainActivity.kt` was malformed; APK assembly and emulator smoke tests were skipped. Commit `1d52e46181aeb3ccbbf17a9f0409002f8585c5bc` repairs the file. Run #350 (`50538544817`) was cancelled before unit tests completed. CI run #351 (`50538636738`) for the current head was in progress at the time of this scorecard update; no passing result is claimed.
+- The pixel-to-OHLC detector and labelled real-chart corpus remain unimplemented. The app UI no longer exposes legacy Biquote feed controls; the image-only scenario engine is not connected to a production extractor/UI flow. PR #4 remains open and unmerged, so this score is not part of the merged-main baseline.
 
 ## Material blockers
 
