@@ -72,7 +72,7 @@ object TechnicalFeatureEngine {
         }
         return MarketContext(
             structure, atr, volatility, momentum, efficiency, session, patterns, wyckoff,
-            sr, zones, VolumeContext(hasVolume, tickVolumeSource, relativeVolume,
+            sr, zones, VolumeContext(hasVolume, tickVolumeSource.takeIf { hasVolume }, relativeVolume,
                 if (hasVolume && !tickVolumeSource.isNullOrBlank()) "Tick volume موجود است؛ حجم جهانی بازار طلا نیست."
                 else "حجم تأییدشده برای نتیجه‌گیری موجود نیست."),
             auctionMarketTheoryAvailable = false,
