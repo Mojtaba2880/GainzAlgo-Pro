@@ -66,11 +66,12 @@ PR #4 contains additional unmerged safeguards for visible-candle cardinality and
 
 This is a separate, non-merged working-branch calculation; it does not replace the `main` baseline above.
 
-- PR #4 branch head inspected: `2ef69c8df52221629332f84b4c9f820b2efd4643`.
-- The only score adjustment against the 29-row baseline is `Session, temporal and seasonality analysis` (weight 4): main has session windows only and is scored at factor 0.25 (1.00 earned). PR #4 adds an implemented descriptive temporal engine with explicit bar-open/bar-close convention, cadence and gap audit, DST-aware IANA-zone sessions, session overlap, opening-range completeness, hour/weekday distributions, and regression tests. This branch is scored conservatively at factor 0.50 (2.00 earned) because it is implemented but not fully operationally validated; no predictive timing edge is claimed.
-- All other row factors remain unchanged. The feature-branch working calculation is therefore **24.45 / 100 = 24.45%** (23.45 main baseline + 1.00 temporal-analysis point).
-- Android CI run #333 succeeded for earlier PR #4 commit `899ddbd515333754bb029e90b5e34906fdd5861f`, including unit tests, debug APK assembly and API 36 emulator smoke test. The current head `2ef69c8df52221629332f84b4c9f820b2efd4643` adds the temporal-note interpolation fix and its regression test; GitHub currently reports no workflow run or commit status for this head. The current-head follow-up test is therefore pending, not passed.
-- This branch score does not award any points for pixel-to-OHLC extraction: the detector and labelled real-chart validation corpus still do not exist. PR #4 remains an open draft and is not included in the merged-main score.
+- PR #4 working branch head inspected: `666b540b3e4e89410fa8a0e04b4cdd163a72a6a0`.
+- Temporal analysis (weight 4): main baseline factor 0.25 (1.00 earned). PR #4 implements explicit bar-open/bar-close timestamp convention, cadence/gap audit, DST-aware IANA-zone sessions, opening-range completeness, hour/weekday distributions, and regression coverage. Its branch factor is 0.50 (2.00 earned), because full operational/domain validation remains incomplete. Increment: **+1.00 point**.
+- Final M5 scenarios (weight 3): main baseline factor 0.00. PR #4 now includes a first image-only scenario evidence-scoring engine, bullish/bearish/no-trade cases, future-facing activation checks, screenshot-only analysis gate, and initial regression tests. Since no production pixel-to-OHLC extractor exists and the engine is not connected to image intake/UI, this is framework-only (factor 0.15), earning 0.45 points. Increment: **+0.45 point**.
+- All other row factors remain unchanged. The feature-branch working calculation is **24.90 / 100 = 24.90%** (23.45 main baseline + 1.00 temporal-analysis point + 0.45 scenario-engine framework point).
+- Android CI run #333 succeeded for earlier PR #4 commit `899ddbd515333754bb029e90b5e34906fdd5861f`, including unit tests, debug APK assembly and API 36 emulator smoke test. For current head `666b540b3e4e89410fa8a0e04b4cdd163a72a6a0`, Android CI run #346 (`50537987715`) is pending; no test result for the current head is claimed.
+- The pixel-to-OHLC detector and labelled real-chart corpus remain unimplemented. The app UI no longer exposes the legacy Biquote feed controls; the image-only scoring engine is not yet connected to a production extractor/UI flow. PR #4 remains open and unmerged, so this score is not part of the merged-main baseline.
 
 ## Material blockers
 
