@@ -33,6 +33,15 @@ class TimeAxisCalibratorTest {
         assertTrue(result is TimeAxisCalibrationResult.Rejected)
     }
 
+    @Test fun pixelMappingDoesNotOverflowWhenEpochIsOutsideObservedRange() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 300)),
+            800, 900, zone, 1.0
+        ) as TimeAxisCalibrationResult.Candidate
+        assertNull(result.calibration.pixelXAt(Long.MAX_VALUE))
+        assertNull(result.calibration.pixelXAt(Long.MIN_VALUE))
+    }
+
     @Test fun rejectsEstimatedTokenCoordinates() {
         val result = TimeAxisCalibrator.fit(
             listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 300, AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE)),
