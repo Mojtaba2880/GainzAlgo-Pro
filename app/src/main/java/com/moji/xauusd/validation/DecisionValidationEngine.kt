@@ -9,6 +9,41 @@ import com.moji.xauusd.market.NewsFilterResult
 import com.moji.xauusd.market.NewsFilterStatus
 import com.moji.xauusd.risk.RiskRewardPlan
 
+internal fun hasFreshLastCandleClose(
+    candles: List<Candle>,
+    intervalMillis: Long,
+    nowMillis: Long,
+    futureSkewMillis: Long = 30_000L,
+    maximumAgeIntervals: Long = 2L
+): Boolean {
+    if (candles.isEmpty() || intervalMillis <= 0L || nowMillis <= 0L ||
+        futureSkewMillis < 0L || maximumAgeIntervals < 0L
+    ) return false
+
+    val lastCloseMillis = try {
+        Math.addExact(candles.last().epochMillis, intervalMillis)
+    } catch (_: ArithmeticException) {
+        return false
+    }
+    if (lastCloseMillis <= 0L) return false
+
+    val latestAllowed = if (futureSkewMillis > Long.MAX_VALUE - nowMillis) {
+        Long.MAX_VALUE
+    } else {
+        nowMillis + futureSkewMillis
+    }
+    if (lastCloseMillis > latestAllowed) return false
+
+    val maximumAgeMillis = if (maximumAgeIntervals > Long.MAX_VALUE / intervalMillis) {
+        Long.MAX_VALUE
+    } else {
+        maximumAgeIntervals * intervalMillis
+    }
+    // Both timestamps are positive and lastCloseMillis is bounded by now+futureSkew,
+    // so this subtraction cannot overflow.
+    return nowMillis - lastCloseMillis <= maximumAgeMillis
+}
+
 data class CandleExtractionEvidence(
     val timeframe: Timeframe,
     val sourceImageSha256: String,
@@ -88,7 +123,16 @@ object DecisionValidationEngine {
 
     fun evaluate(evidence: DecisionEvidence, nowMillis: Long = System.currentTimeMillis()): DecisionValidationResult {
         val reasons = mutableListOf<String>()
+        if (nowMillis <= 0L) reasons += "زمان مرجع تصمیم معتبر نیست."
+        val latestAllowedTimestamp = if (nowMillis > 0L && nowMillis > Long.MAX_VALUE - 30_000L) {
+            Long.MAX_VALUE
+        } else {
+            nowMillis + 30_000L
+        }
         if (evidence.executionTimeframe != Timeframe.M5) reasons += "تایم ورود فقط باید M5 باشد."
+        if (evidence.selectedScenarioDirection == null ||
+            evidence.selectedScenarioDirection == com.moji.xauusd.market.Direction.NEUTRAL
+        ) reasons += "جهت سناریوی منتخب باید صریح و معتبر باشد."
         val requiredWithOptionalDaily = if (Timeframe.D1 in evidence.images) listOf(Timeframe.D1) + required else required
         requiredWithOptionalDaily.forEach { timeframe ->
             val image = evidence.images[timeframe]
@@ -117,8 +161,7 @@ object DecisionValidationEngine {
                 extracted.candles.any { !it.isValid() } ||
                 !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
                 extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L } ||
-                extracted.candles.lastOrNull()?.let { nowMillis - (it.epochMillis + intervalMillis(timeframe)) > 2L * intervalMillis(timeframe) } != false ||
-                extracted.candles.lastOrNull()?.let { it.epochMillis + intervalMillis(timeframe) > nowMillis + 30_000L } != false
+                !hasFreshLastCandleClose(extracted.candles, intervalMillis(timeframe), nowMillis)
             ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
             val match = evidence.feedMatches[timeframe]
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
@@ -145,15 +188,16 @@ object DecisionValidationEngine {
             !feed.quote.bid.isFinite() || !feed.quote.ask.isFinite() || !feed.quote.mid.isFinite() ||
             !feed.quote.spread.isFinite() || feed.quote.bid <= 0.0 || feed.quote.ask < feed.quote.bid ||
             feed.quote.mid !in feed.quote.bid..feed.quote.ask || feed.quote.spread < 0.0 ||
-            feed.fetchedAtMillis > nowMillis + 30_000L || nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
-            feed.quote.timestampMillis > nowMillis + 30_000L ||
+            feed.fetchedAtMillis <= 0L || feed.fetchedAtMillis > latestAllowedTimestamp ||
+            nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
+            feed.quote.timestampMillis > latestAllowedTimestamp ||
             nowMillis - feed.quote.timestampMillis > 300_000L ||
             feedTimeframes.any { (tf, interval) ->
                 val bars = feed.candlesByTimeframe[tf]
                 bars == null || bars.size < 50 ||
                     bars.any { !it.isValid() || it.epochMillis % interval != 0L } ||
                     !bars.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
-                    bars.lastOrNull()?.let { nowMillis - (it.epochMillis + interval) > 2L * interval || it.epochMillis + interval > nowMillis + 30_000L } != false
+                    !hasFreshLastCandleClose(bars, interval, nowMillis)
             }
         ) reasons += "فید مستقل XAUUSD تازه و معتبر نیست."
 
@@ -163,7 +207,7 @@ object DecisionValidationEngine {
         val stats = evidence.statistics
         if (stats == null || stats.strategyVersion.isBlank() || stats.datasetId.isBlank() ||
             stats.validationReportHash.isBlank() || stats.periodStartMillis <= 0L ||
-            stats.periodEndMillis <= stats.periodStartMillis || stats.periodEndMillis > nowMillis + 30_000L ||
+            stats.periodEndMillis <= stats.periodStartMillis || stats.periodEndMillis > latestAllowedTimestamp ||
             stats.sampleSizeStudyId.isBlank() || stats.calibrationStudyId.isBlank() || stats.costModelVersion.isBlank() ||
             stats.minimumRequiredOutOfSampleTrades <= 0 ||
             stats.outOfSampleTradeCount < stats.minimumRequiredOutOfSampleTrades ||
@@ -187,6 +231,9 @@ object DecisionValidationEngine {
         ) reasons += "اعتبارسنجی آماری مستقل، خارج از نمونه و همراه با هزینه اجرا کامل نیست."
 
         val risk = evidence.riskReward
+        if (risk != null && evidence.selectedScenarioDirection != null &&
+            risk.direction != evidence.selectedScenarioDirection
+        ) reasons += "جهت طرح ریسک/بازده با سناریوی منتخب مطابقت ندارد."
         val riskSign = when (risk?.direction) {
             com.moji.xauusd.market.Direction.BULLISH -> 1.0
             com.moji.xauusd.market.Direction.BEARISH -> -1.0
