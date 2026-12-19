@@ -118,24 +118,10 @@ class DecisionValidationEngineTest {
         val result = DecisionValidationEngine.evaluate(evidence, now)
         assertTrue(result.reasons.joinToString(), result.mayIssueSignal)
 
-        // D1 is optional and its horizontal axis is calendar dates, not intraday clock times.
-        val d1Image = ChartImageRecord(Timeframe.D1, "D1.image", hash, 1600, 900, now - 60_000L, true, true)
-        val d1Ocr = ChartTextAssessment(
-            "XAUUSD D1", "XAUUSD", "D1", listOf("5668.04", "5470.99"),
-            emptyList(), true, emptyList(), emptyList(), listOf("12 Mar 2026", "16 Apr 2026")
-        )
-        val withDailyChart = evidence.copy(
-            images = evidence.images + (Timeframe.D1 to d1Image),
-            ocr = evidence.ocr + (Timeframe.D1 to d1Ocr),
-            extraction = evidence.extraction + (Timeframe.D1 to CandleExtractionEvidence(
-                Timeframe.D1, hash, candles(Timeframe.D1), true, "extractor-v1", "daily-study-001", true
-            )),
-            feedMatches = evidence.feedMatches + (Timeframe.D1 to ChartFeedMatch(
-                Timeframe.D1, hash, "reference-provider", "daily-feed-study", true,
-                0.0, 0.1, 0L, 0L, true, 50, 50, 1.0, 1.0
-            ))
-        )
-        val dailyResult = DecisionValidationEngine.evaluate(withDailyChart, now)
+        // D1 is ignored even when present, unreadable, and without extraction/feed evidence.
+        val ignoredDailyImage = ChartImageRecord(Timeframe.D1, "D1.image", hash, 300, 100, now - 60_000L, false, false)
+        val withIgnoredDailyChart = evidence.copy(images = evidence.images + (Timeframe.D1 to ignoredDailyImage))
+        val dailyResult = DecisionValidationEngine.evaluate(withIgnoredDailyChart, now)
         assertTrue(dailyResult.reasons.joinToString(), dailyResult.mayIssueSignal)
     }
 }
