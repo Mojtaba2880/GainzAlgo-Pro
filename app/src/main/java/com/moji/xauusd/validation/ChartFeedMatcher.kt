@@ -9,7 +9,8 @@ data class FeedMatchCalibration(
     val maximumPriceDifference: Double,
     val maximumTimestampDifferenceMillis: Long,
     val minimumOverlappingCandles: Int,
-    val calibrationApproved: Boolean
+    val calibrationApproved: Boolean,
+    val minimumOverlapRatio: Double = 1.0
 )
 
 object ChartFeedMatcher {
@@ -29,6 +30,7 @@ object ChartFeedMatcher {
         require(calibration.maximumPriceDifference.isFinite() && calibration.maximumPriceDifference >= 0.0)
         require(calibration.maximumTimestampDifferenceMillis >= 0L)
         require(calibration.minimumOverlappingCandles >= 2)
+        require(calibration.minimumOverlapRatio.isFinite() && calibration.minimumOverlapRatio in 0.0..1.0)
         require(extracted.all { it.isValid() } && reference.all { it.isValid() })
         require(extracted.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis })
         require(reference.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis })
@@ -52,7 +54,8 @@ object ChartFeedMatcher {
             )
         } ?: Double.POSITIVE_INFINITY
         val maxTimeDifference = overlaps.maxOfOrNull { it.third } ?: Long.MAX_VALUE
-        val enough = overlaps.size >= calibration.minimumOverlappingCandles
+        val overlapRatio = if (extracted.isNotEmpty()) overlaps.size.toDouble() / extracted.size else 0.0
+        val enough = overlaps.size >= calibration.minimumOverlappingCandles && overlapRatio >= calibration.minimumOverlapRatio
         val matched = calibration.calibrationApproved && enough &&
             worstOhlcDifference <= calibration.maximumPriceDifference &&
             maxTimeDifference <= calibration.maximumTimestampDifferenceMillis
@@ -60,7 +63,11 @@ object ChartFeedMatcher {
             timeframe, imageSha256, provider, calibration.studyId, matched, worstOhlcDifference,
             calibration.maximumPriceDifference, maxTimeDifference,
             calibration.maximumTimestampDifferenceMillis,
-            verified = calibration.calibrationApproved && enough
+            verified = calibration.calibrationApproved && enough,
+            overlapCount = overlaps.size,
+            extractedCount = extracted.size,
+            overlapRatio = overlapRatio,
+            minimumOverlapRatio = calibration.minimumOverlapRatio
         )
     }
 }
