@@ -86,9 +86,13 @@ object DecisionValidationEngine {
                 reasons += "تصویر $timeframe موجود نیست."
                 return@forEach
             }
-            if (!image.horizontalLayout || !image.resolutionAdequate) reasons += "کیفیت تصویر $timeframe کافی نیست."
+            if (!image.horizontalLayout || !image.resolutionAdequate || image.widthPx <= 0 || image.heightPx <= 0 ||
+                !image.sha256.matches(Regex("[a-fA-F0-9]{64}"))
+            ) reasons += "کیفیت یا یکپارچگی تصویر $timeframe کافی نیست."
             val ocr = evidence.ocr[timeframe]
-            if (ocr == null || !ocr.accepted || ocr.detectedSymbol != "XAUUSD" || ocr.detectedTimeframe != timeframe.name) {
+            if (ocr == null || !ocr.accepted || ocr.detectedSymbol != "XAUUSD" ||
+                ocr.detectedTimeframe != timeframe.name || ocr.priceLabels.size < 2 || ocr.timeLabels.size < 2
+            ) {
                 reasons += "نماد/تایم‌فریم/محورهای تصویر $timeframe با اطمینان تأیید نشده‌اند."
             }
             val extracted = evidence.extraction[timeframe]
@@ -112,15 +116,21 @@ object DecisionValidationEngine {
             ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست."
         }
         val feed = evidence.feed
-        if (feed == null || !feed.verified || feed.quote == null ||
+        if (feed == null || !feed.verified || feed.errors.isNotEmpty() || feed.quote == null ||
             feed.quote.symbol != "XAUUSD" || feed.quote.stale ||
-            feed.quote.quoteAgeSeconds > 300L || feed.quote.source.isBlank() ||
+            feed.quote.quoteAgeSeconds !in 0L..300L || feed.quote.timestampMillis <= 0L || feed.quote.source.isBlank() ||
+            !feed.quote.bid.isFinite() || !feed.quote.ask.isFinite() || !feed.quote.mid.isFinite() ||
+            !feed.quote.spread.isFinite() || feed.quote.bid <= 0.0 || feed.quote.ask < feed.quote.bid ||
+            feed.quote.mid !in feed.quote.bid..feed.quote.ask || feed.quote.spread < 0.0 ||
             feed.fetchedAtMillis > nowMillis + 30_000L || nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
             feed.quote.timestampMillis > nowMillis + 30_000L ||
             nowMillis - feed.quote.timestampMillis > 300_000L ||
-            listOf("H4", "H1", "M15", "M5").any { (feed.candlesByTimeframe[it]?.size ?: 0) < 50 } ||
             listOf("H4" to 14_400_000L, "H1" to 3_600_000L, "M15" to 900_000L, "M5" to 300_000L).any { (tf, interval) ->
-                feed.candlesByTimeframe[tf]?.lastOrNull()?.let { nowMillis - (it.epochMillis + interval) > 2L * interval || it.epochMillis + interval > nowMillis + 30_000L } != false
+                val bars = feed.candlesByTimeframe[tf]
+                bars == null || bars.size < 50 ||
+                    bars.any { !it.isValid() || it.epochMillis % interval != 0L } ||
+                    !bars.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
+                    bars.lastOrNull()?.let { nowMillis - (it.epochMillis + interval) > 2L * interval || it.epochMillis + interval > nowMillis + 30_000L } != false
             }
         ) reasons += "فید مستقل XAUUSD تازه و معتبر نیست."
 
