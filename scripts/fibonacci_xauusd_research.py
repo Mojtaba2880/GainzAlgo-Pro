@@ -167,10 +167,19 @@ def generate_setups(bars: list[Bar], tick_size: float,
     pending: dict[str, tuple[Setup, float]] = {}
     consumed: set[str] = set()
     setups: list[Setup] = []
+    leg_cache: dict[str, tuple[str, Pivot, Pivot, tuple[float, ...]]] = {}
+    known_highs: list[Pivot] = []
+    known_lows: list[Pivot] = []
+    high_cursor = 0
+    low_cursor = 0
 
     for index, candle in enumerate(bars):
-        known_highs = [x for x in highs if x.confirmed_index <= index]
-        known_lows = [x for x in lows if x.confirmed_index <= index]
+        while high_cursor < len(highs) and highs[high_cursor].confirmed_index <= index:
+            known_highs.append(highs[high_cursor])
+            high_cursor += 1
+        while low_cursor < len(lows) and lows[low_cursor].confirmed_index <= index:
+            known_lows.append(lows[low_cursor])
+            low_cursor += 1
         legs: list[tuple[str, Pivot, Pivot, tuple[float, ...]]] = []
 
         latest_high = known_highs[-1] if known_highs else None
@@ -178,13 +187,19 @@ def generate_setups(bars: list[Bar], tick_size: float,
         if latest_high:
             prior_low = next((x for x in reversed(known_lows) if x.source_index < latest_high.source_index), None)
             if prior_low and latest_high.price > prior_low.price:
-                obstacles = tuple(x.price for x in known_highs if x.source_index < prior_low.source_index)
-                legs.append(("BULLISH", prior_low, latest_high, obstacles))
+                key = f"BULLISH:{prior_low.source_index}:{latest_high.source_index}"
+                if key not in leg_cache:
+                    obstacles = tuple(x.price for x in known_highs if x.source_index < prior_low.source_index)
+                    leg_cache[key] = ("BULLISH", prior_low, latest_high, obstacles)
+                legs.append(leg_cache[key])
         if latest_low:
             prior_high = next((x for x in reversed(known_highs) if x.source_index < latest_low.source_index), None)
             if prior_high and prior_high.price > latest_low.price:
-                obstacles = tuple(x.price for x in known_lows if x.source_index < prior_high.source_index)
-                legs.append(("BEARISH", prior_high, latest_low, obstacles))
+                key = f"BEARISH:{prior_high.source_index}:{latest_low.source_index}"
+                if key not in leg_cache:
+                    obstacles = tuple(x.price for x in known_lows if x.source_index < prior_high.source_index)
+                    leg_cache[key] = ("BEARISH", prior_high, latest_low, obstacles)
+                legs.append(leg_cache[key])
 
         for direction, start, end, obstacles in legs:
             key = f"{direction}:{start.source_index}:{end.source_index}"
