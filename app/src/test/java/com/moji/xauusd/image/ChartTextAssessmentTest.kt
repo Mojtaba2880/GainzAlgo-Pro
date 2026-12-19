@@ -58,4 +58,35 @@ class ChartTextAssessmentTest {
         assertNull(result.detectedTimeframe)
         assertTrue(result.rejectionReasons.size >= 4)
     }
+    @Test fun ignoresPersianMarketClosedOverlayWithoutRejectingChart() {
+        val lines = listOf(
+            OcrLine("XAUUSD, M5", 20, 20, 260, 55),
+            OcrLine("بازار بسته است", 90, 78, 220, 105),
+            OcrLine("3697.09", 1440, 250, 1530, 280),
+            OcrLine("3684.54", 1440, 400, 1530, 430),
+            OcrLine("19 Nov 20:00", 200, 600, 360, 630),
+            OcrLine("19 Nov 22:10", 1200, 600, 1380, 630)
+        )
+        val result = ChartOcrInspector.assess(lines, 1536, 689)
+        assertTrue(result.accepted)
+        assertEquals("XAUUSD", result.detectedSymbol)
+        assertEquals("M5", result.detectedTimeframe)
+        assertEquals(listOf("بازار بسته است"), result.ignoredUiStatusLines)
+        assertTrue(result.rawText.contains("بازار بسته است"))
+    }
+
+    @Test fun ignoresEnglishMarketClosedOverlayAsNonChartMetadata() {
+        val lines = listOf(
+            OcrLine("XAUUSD H1", 20, 20, 260, 55),
+            OcrLine("Market closed", 90, 78, 220, 105),
+            OcrLine("3899.50", 1440, 250, 1530, 280),
+            OcrLine("3846.09", 1440, 400, 1530, 430),
+            OcrLine("13 Nov 10:00", 200, 600, 360, 630),
+            OcrLine("16 Nov 18:00", 1200, 600, 1380, 630)
+        )
+        val result = ChartOcrInspector.assess(lines, 1536, 689)
+        assertTrue(result.accepted)
+        assertEquals(listOf("Market closed"), result.ignoredUiStatusLines)
+    }
+
 }
