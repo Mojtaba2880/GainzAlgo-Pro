@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.moji.xauusd"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.moji.xauusd"
