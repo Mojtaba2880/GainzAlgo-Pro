@@ -13,10 +13,12 @@ data class TradeProposal(
 data class ExecutionCosts(
     val spreadPrice: Double,
     val slippagePricePerSide: Double,
-    val commissionPriceEquivalentPerUnit: Double
+    val commissionPriceEquivalentPerUnit: Double,
+    val swapPriceEquivalentPerUnit: Double
 ) {
-    fun isValid() = listOf(spreadPrice, slippagePricePerSide, commissionPriceEquivalentPerUnit)
-        .all { it.isFinite() && it >= 0.0 }
+    fun isValid() =
+        listOf(spreadPrice, slippagePricePerSide, commissionPriceEquivalentPerUnit).all { it.isFinite() && it >= 0.0 } &&
+            swapPriceEquivalentPerUnit.isFinite()
 }
 
 enum class TradeOutcome { WIN, LOSS, TIMEOUT, INVALID }
@@ -90,7 +92,7 @@ object BacktestEngine {
                 continue
             }
 
-            val cost = costs.spreadPrice + 2.0 * costs.slippagePricePerSide + costs.commissionPriceEquivalentPerUnit
+            val cost = costs.spreadPrice + 2.0 * costs.slippagePricePerSide + costs.commissionPriceEquivalentPerUnit + costs.swapPriceEquivalentPerUnit
             val risk = stopDistance + cost
             val lastIndex = minOf(candles.lastIndex, entryIndex + maxHoldingBars - 1)
             var exitIndex = lastIndex
