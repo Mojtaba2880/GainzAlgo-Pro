@@ -36,9 +36,9 @@ class IntakePolicyTest {
         assertFalse(IntakePolicy.canAdd(Timeframe.D1, h4))
     }
 
-    @Test fun savingDailyChartPreservesEveryAnalysisTimeframe() {
-        val required = setOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
-        assertEquals(required + Timeframe.D1, IntakePolicy.retainedTimeframesAfterSave(Timeframe.D1, required))
+    @Test fun replacingDailyChartInvalidatesAllDownstreamAnalysisTimeframes() {
+        val existing = setOf(Timeframe.D1, Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+        assertEquals(setOf(Timeframe.D1), IntakePolicy.retainedTimeframesAfterSave(Timeframe.D1, existing))
     }
 
     @Test fun replacingHigherTimeframeStillInvalidatesOnlyDownstreamCharts() { 

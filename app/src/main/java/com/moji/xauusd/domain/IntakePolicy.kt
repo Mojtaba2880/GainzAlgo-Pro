@@ -16,10 +16,9 @@ object IntakePolicy {
         }
     }
 
-    /** Saving or replacing the optional D1 context chart must never invalidate analysis timeframes. */
+    /** Replacing any higher timeframe, including D1, invalidates every lower-timeframe screenshot. */
     fun retainedTimeframesAfterSave(timeframe: Timeframe, existing: Set<Timeframe>): Set<Timeframe> =
-        if (timeframe == Timeframe.D1) existing + Timeframe.D1
-        else existing.filter { it.order <= timeframe.order }.toSet() + timeframe
+        existing.filter { it.order <= timeframe.order }.toSet() + timeframe
 
     fun nextRequired(records: Map<Timeframe, ChartImageRecord>): Timeframe? =
         listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
