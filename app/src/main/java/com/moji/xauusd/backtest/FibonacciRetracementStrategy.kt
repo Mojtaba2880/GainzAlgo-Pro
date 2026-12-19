@@ -224,26 +224,29 @@ object FibonacciRetracementStrategy {
                     // candle may still independently qualify as a fresh touch.
                 }
 
-                val touched = levels.firstNotNullOfOrNull { retracement ->
-                    val levelPrice = if (leg.direction == Direction.BULLISH) {
-                        leg.endPrice - leg.distance * retracement
-                    } else {
-                        leg.endPrice + leg.distance * retracement
-                    }
-                    val candle = candles[index]
-                    val intersects = candle.low <= levelPrice && candle.high >= levelPrice
-                    val stillBeforeStop = if (leg.direction == Direction.BULLISH) {
-                        candle.low > stop
-                    } else {
-                        candle.high < stop
-                    }
-                    if (intersects && stillBeforeStop) retracement to candle else null
+                val candle = candles[index]
+                val stillBeforeStop = if (leg.direction == Direction.BULLISH) {
+                    candle.low > stop
+                } else {
+                    candle.high < stop
                 }
-                if (touched != null) {
+                val touchedLevels = if (stillBeforeStop) {
+                    levels.filter { retracement ->
+                        val levelPrice = if (leg.direction == Direction.BULLISH) {
+                            leg.endPrice - leg.distance * retracement
+                        } else {
+                            leg.endPrice + leg.distance * retracement
+                        }
+                        candle.low <= levelPrice && candle.high >= levelPrice
+                    }
+                } else emptyList()
+                // OHLC cannot reveal intrabar order when one candle spans multiple
+                // enabled Fibonacci levels; reject this ambiguous touch.
+                if (touchedLevels.size == 1) {
                     pending[leg.key] = PendingTouch(
                         leg, index,
-                        if (leg.direction == Direction.BULLISH) touched.second.high else touched.second.low,
-                        touched.first
+                        if (leg.direction == Direction.BULLISH) candle.high else candle.low,
+                        touchedLevels.single()
                     )
                 }
             }
