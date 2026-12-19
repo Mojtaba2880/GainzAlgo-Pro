@@ -4,6 +4,7 @@ import com.moji.xauusd.market.Candle
 import com.moji.xauusd.market.Direction
 import com.moji.xauusd.market.EventType
 import com.moji.xauusd.market.MarketStructureEngine
+import java.util.PriorityQueue
 
 /**
  * Deterministic implementation of the user's XAUUSD M5 Fibonacci pullback rules.
@@ -116,16 +117,35 @@ object FibonacciRetracementStrategy {
         val legCache = mutableMapOf<String, Leg>()
         val confirmedHighs = mutableListOf<com.moji.xauusd.market.MarketEvent>()
         val confirmedLows = mutableListOf<com.moji.xauusd.market.MarketEvent>()
+        val activeHighs = linkedMapOf<Int, com.moji.xauusd.market.MarketEvent>()
+        val activeLows = linkedMapOf<Int, com.moji.xauusd.market.MarketEvent>()
+        val highExpiry = PriorityQueue<com.moji.xauusd.market.MarketEvent>(compareBy { it.price })
+        val lowExpiry = PriorityQueue<com.moji.xauusd.market.MarketEvent>(compareByDescending { it.price })
         var highCursor = 0
         var lowCursor = 0
         val levels = config.retracementLevels.sorted()
 
         candles.indices.forEach { index ->
+            val close = candles[index].close
+            while (highExpiry.peek()?.price?.let { close > it } == true) {
+                val expired = highExpiry.remove()
+                activeHighs.remove(expired.sourceIndex)
+            }
+            while (lowExpiry.peek()?.price?.let { close < it } == true) {
+                val expired = lowExpiry.remove()
+                activeLows.remove(expired.sourceIndex)
+            }
             while (highCursor < highs.size && highs[highCursor].confirmedAtIndex <= index) {
-                confirmedHighs += highs[highCursor++]
+                val pivot = highs[highCursor++]
+                confirmedHighs += pivot
+                activeHighs[pivot.sourceIndex] = pivot
+                highExpiry.add(pivot)
             }
             while (lowCursor < lows.size && lows[lowCursor].confirmedAtIndex <= index) {
-                confirmedLows += lows[lowCursor++]
+                val pivot = lows[lowCursor++]
+                confirmedLows += pivot
+                activeLows[pivot.sourceIndex] = pivot
+                lowExpiry.add(pivot)
             }
             val legs = buildList {
                 val high = confirmedHighs.lastOrNull()
@@ -186,24 +206,13 @@ object FibonacciRetracementStrategy {
                         // Keep all confirmed opposing pivots, including older levels that
                         // may still obstruct the target path. A later close through a level
                         // invalidates it; age alone does not make structure stale.
-                        val opposingPivots = if (leg.direction == Direction.BULLISH) {
-                            confirmedHighs
+                        // The active maps are maintained incrementally as closes break
+                        // old levels; no historical rescan is needed at each signal.
+                        val obstacleLevels = if (leg.direction == Direction.BULLISH) {
+                            activeHighs.values.map { it.price }
                         } else {
-                            confirmedLows
+                            activeLows.values.map { it.price }
                         }
-                        val obstacleLevels = opposingPivots.asSequence()
-                            .filter { it.confirmedAtIndex <= index }
-                            .filter { pivot ->
-                                (pivot.confirmedAtIndex + 1..index).none { checkIndex ->
-                                    if (leg.direction == Direction.BULLISH) {
-                                        candles[checkIndex].close > pivot.price
-                                    } else {
-                                        candles[checkIndex].close < pivot.price
-                                    }
-                                }
-                            }
-                            .map { it.price }
-                            .toList()
                         results += FibonacciSetup(
                             signalIndex = index,
                             direction = leg.direction,
