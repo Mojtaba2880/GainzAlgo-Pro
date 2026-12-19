@@ -23,7 +23,8 @@ data class ChartTextAssessment(
     val priceLabels: List<String>,
     val timeLabels: List<String>,
     val accepted: Boolean,
-    val rejectionReasons: List<String>
+    val rejectionReasons: List<String>,
+    val ignoredUiStatusLines: List<String> = emptyList()
 )
 
 /**
@@ -67,10 +68,25 @@ object ChartOcrInspector {
             }
     }
 
+    private fun isMarketStatusOverlay(text: String): Boolean {
+        val normalized = text.lowercase()
+            .replace(Regex("[\\s\\u200c\\p{Punct}«»]+"), "")
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+        return normalized.contains("بازاربسته‌است".replace("‌", "")) ||
+            normalized.contains("بازاربسته") ||
+            normalized.contains("marketclosed") ||
+            normalized.contains("marketisclosed")
+    }
+
     internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): ChartTextAssessment {
         require(imageWidth > 0 && imageHeight > 0)
         val rawText = lines.joinToString("\n") { it.text }
-        val headerLines = lines.filter { it.top <= imageHeight * 0.18 }
+        // Platform overlays such as «بازار بسته است» are not chart metadata and must
+        // never affect symbol/timeframe detection, axis parsing, or intake acceptance.
+        val ignoredStatusLines = lines.filter { isMarketStatusOverlay(it.text) }.map { it.text }
+        val chartLines = lines.filterNot { isMarketStatusOverlay(it.text) }
+        val headerLines = chartLines.filter { it.top <= imageHeight * 0.18 }
         val normalizedHeader = headerLines.joinToString(" ") { it.text }.uppercase().replace(" ", "").replace("-", "").replace("/", "")
         val symbol = if (Regex("XAUUSD").containsMatchIn(normalizedHeader)) "XAUUSD" else null
         val timeframePatterns = listOf(
@@ -84,12 +100,12 @@ object ChartOcrInspector {
 
         val priceRegex = Regex("(?<![A-Za-z0-9])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,5})\\.\\d{1,5}(?![A-Za-z0-9])")
         val timeRegex = Regex("(?<!\\d)(?:[01]?\\d|2[0-3]):[0-5]\\d(?!\\d)")
-        val priceLines = lines.filter { line ->
+        val priceLines = chartLines.filter { line ->
             val nearSideAxis = line.left <= imageWidth * 0.10 || line.right >= imageWidth * 0.90
             val insidePriceScale = line.top >= imageHeight * 0.08 && line.bottom <= imageHeight * 0.88
             nearSideAxis && insidePriceScale
         }
-        val timeAxisLines = lines.filter { it.top >= imageHeight * 0.82 }
+        val timeAxisLines = chartLines.filter { it.top >= imageHeight * 0.82 }
         val prices = priceLines.flatMap { priceRegex.findAll(it.text).map { match -> match.value.replace(",", "") }.toList() }.distinct()
         val times = timeAxisLines.flatMap { timeRegex.findAll(it.text).map { match -> match.value }.toList() }.distinct()
 
@@ -99,6 +115,6 @@ object ChartOcrInspector {
             if (prices.size < 2) add("حداقل دو برچسب قیمت در حاشیهٔ محور قیمت پیدا نشد.")
             if (times.size < 2) add("حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
         }
-        return ChartTextAssessment(rawText, symbol, timeframe, prices, times, reasons.isEmpty(), reasons)
+        return ChartTextAssessment(rawText, symbol, timeframe, prices, times, reasons.isEmpty(), reasons, ignoredStatusLines)
     }
 }
