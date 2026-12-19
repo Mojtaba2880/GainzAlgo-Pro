@@ -133,6 +133,10 @@ object DecisionValidationEngine {
                 match.minimumOverlapRatio !in 0.0..1.0 || match.overlapRatio !in match.minimumOverlapRatio..1.0
             ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست."
         }
+        val feedTimeframes = buildList {
+            if (Timeframe.D1 in evidence.images) add("D1" to 86_400_000L)
+            addAll(listOf("H4" to 14_400_000L, "H1" to 3_600_000L, "M15" to 900_000L, "M5" to 300_000L))
+        }
         val feed = evidence.feed
         if (feed == null || !feed.verified || feed.errors.isNotEmpty() || feed.quote == null ||
             feed.quote.symbol != "XAUUSD" || feed.quote.stale ||
@@ -144,7 +148,7 @@ object DecisionValidationEngine {
             feed.fetchedAtMillis > nowMillis + 30_000L || nowMillis - feed.fetchedAtMillis > 5 * 60_000L ||
             feed.quote.timestampMillis > nowMillis + 30_000L ||
             nowMillis - feed.quote.timestampMillis > 300_000L ||
-            listOf("H4" to 14_400_000L, "H1" to 3_600_000L, "M15" to 900_000L, "M5" to 300_000L).any { (tf, interval) ->
+            feedTimeframes.any { (tf, interval) ->
                 val bars = feed.candlesByTimeframe[tf]
                 bars == null || bars.size < 50 ||
                     bars.any { !it.isValid() || it.epochMillis % interval != 0L } ||
