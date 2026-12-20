@@ -66,7 +66,7 @@ object TimeAxisCalibrator {
     ): TimeAxisCalibrationResult {
         val errors = mutableListOf<String>()
         if (imageWidthPx <= 0 || imageHeightPx <= 0) errors += "Image dimensions must be positive."
-        if (anchors.size < 2) errors += "At least two exact date-time anchors are required."
+        if (anchors.size < 3) errors += "At least three exact date-time anchors are required to validate the axis fit."
         if (!maxResidualPixels.isFinite() || maxResidualPixels <= 0.0) {
             errors += "A finite, positive time-axis residual limit must be supplied explicitly."
         }
