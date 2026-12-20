@@ -10,6 +10,7 @@ import com.moji.xauusd.image.CandlePixelColorProfile
 import com.moji.xauusd.image.CandlePixelDirection
 import com.moji.xauusd.image.ScreenshotTimeAxisSettings
 import com.moji.xauusd.image.ScreenshotTimestampConvention
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -171,12 +172,17 @@ class ChartSessionStore(context: Context) {
         val rootJson = runCatching {
             JSONObject(prefs.getString(KEY_COLOR_PROFILES, "{}") ?: "{}")
         }.getOrElse { JSONObject() }
-        val bullish = profile.directionByRgb.entries.single { it.value == CandlePixelDirection.BULLISH }.key
-        val bearish = profile.directionByRgb.entries.single { it.value == CandlePixelDirection.BEARISH }.key
+        val bullish = profile.directionByRgb
+            .filterValues { it == CandlePixelDirection.BULLISH }.keys.sorted()
+        val bearish = profile.directionByRgb
+            .filterValues { it == CandlePixelDirection.BEARISH }.keys.sorted()
         rootJson.put(record.timeframe.name, JSONObject().apply {
             put("sha256", record.sha256)
-            put("bullishRgb", bullish)
-            put("bearishRgb", bearish)
+            // Keep the original scalar keys for backward compatibility with older readers.
+            put("bullishRgb", bullish.first())
+            put("bearishRgb", bearish.first())
+            put("bullishRgbs", JSONArray().apply { bullish.forEach { put(it) } })
+            put("bearishRgbs", JSONArray().apply { bearish.forEach { put(it) } })
         })
         if (!prefs.edit().putString(KEY_COLOR_PROFILES, rootJson.toString()).commit()) {
             throw IOException("ثبت پروفایل رنگ کندل‌ها ناموفق بود.")
@@ -227,11 +233,20 @@ class ChartSessionStore(context: Context) {
         }.getOrNull() ?: return null
         if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
         val profile = runCatching {
+            fun readColors(arrayKey: String, legacyKey: String): List<Int> {
+                if (!item.has(arrayKey)) return listOf(item.getInt(legacyKey))
+                val array = item.getJSONArray(arrayKey)
+                require(array.length() > 0) { "A stored candle color family cannot be empty." }
+                return (0 until array.length()).map { array.getInt(it) }
+            }
+            val bullish = readColors("bullishRgbs", "bullishRgb")
+            val bearish = readColors("bearishRgbs", "bearishRgb")
+            require(bullish.toSet().intersect(bearish.toSet()).isEmpty()) {
+                "A stored RGB color cannot be both bullish and bearish."
+            }
             CandlePixelColorProfile(
-                mapOf(
-                    item.getInt("bullishRgb") to CandlePixelDirection.BULLISH,
-                    item.getInt("bearishRgb") to CandlePixelDirection.BEARISH
-                )
+                bullish.associateWith { CandlePixelDirection.BULLISH } +
+                    bearish.associateWith { CandlePixelDirection.BEARISH }
             )
         }.getOrNull() ?: return null
         return profile.takeIf { it.validate() == null }
