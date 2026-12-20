@@ -12,6 +12,8 @@ import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.BitmapPlotBounds
 import com.moji.xauusd.image.CandlePixelColorProfile
 import com.moji.xauusd.image.CandlePixelDirection
+import com.moji.xauusd.image.ScreenshotTimeAxisSettings
+import com.moji.xauusd.image.ScreenshotTimestampConvention
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -68,6 +70,30 @@ class PlotAreaSelectionViewTest {
             store.saveColorProfile(record, profile)
             assertEquals(profile, store.colorProfile(record))
             assertEquals(null, store.colorProfile(record.copy(sha256 = "d".repeat(64))))
+        } finally {
+            store.clearAll()
+        }
+    }
+
+    @Test fun timeAxisSettingsAreBoundToTimeframeAndExactImageHash() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = ChartSessionStore(context)
+        store.clearAll()
+        val record = ChartImageRecord(
+            timeframe = Timeframe.M15,
+            relativePath = "unused-for-time-settings-test",
+            sha256 = "e".repeat(64),
+            widthPx = 1600,
+            heightPx = 900,
+            savedAtEpochMs = 1L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val settings = ScreenshotTimeAxisSettings("Europe/Dublin", ScreenshotTimestampConvention.BAR_CLOSE)
+        try {
+            store.saveTimeAxisSettings(record, settings)
+            assertEquals(settings, store.timeAxisSettings(record))
+            assertEquals(null, store.timeAxisSettings(record.copy(sha256 = "f".repeat(64))))
         } finally {
             store.clearAll()
         }
