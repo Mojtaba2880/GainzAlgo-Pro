@@ -48,3 +48,15 @@ The detector segments high-contrast chromatic connected components. It has not b
 5. Complete scenario/UI integration, regression, API 36 emulator, and target-device verification.
 
 No screenshot-derived OHLC, trading scenario, or signal is enabled by this bridge.
+
+## User-supplied real-chart screenshot reconnaissance (2026-12-20)
+
+The user explicitly authorized a technical review/test of five supplied XAUUSD chart screenshots. The files are JPEG images, each 1536 × 689 pixels, with the following visible timeframe labels: H1, H4, D1, M5, and M15. They provide useful real-chart examples for qualitative review of the screenshot intake surface, chart viewport boundaries, axis placement, timeframe labelling, and the presence of non-plot UI regions.
+
+They are **not yet a labelled extraction benchmark**:
+- None of the five images includes a ground-truth per-candle OHLC table or pixel-level candle annotations. Visual inspection alone cannot establish exact candle counts, OHLC accuracy, precision, or recall.
+- JPEG compression produces multiple nearby RGB values around candle bodies and wicks. The current detector's explicit color profile uses exact RGB equality, so a single sampled RGB value cannot be assumed to cover all pixels belonging to a candle in these compressed images. No tolerance was introduced because a safe tolerance must be measured against labelled examples and confounders, not guessed.
+- The images show the chart axes and trade/quote controls outside the plot. Plot bounds must exclude those UI regions. D1 remains outside the current candidate extraction action.
+- The visible 'market closed' overlay is not evidence about candle values and remains ignored, consistent with the project requirement.
+
+The five images were inspected in the current conversation only. They were **not copied into the repository**, and no permission to redistribute them is assumed. They can support qualitative intake/layout review, but cannot independently unlock VerifiedScreenshotExtraction, calibrate detector thresholds, or open AnalysisGate. The labelled real-chart corpus and exact visible-candle validation blockers remain open.
