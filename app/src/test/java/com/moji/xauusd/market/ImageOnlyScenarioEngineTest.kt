@@ -27,7 +27,13 @@ class ImageOnlyScenarioEngineTest {
         }
         return ScreenshotTimeframeData(
             timeframe = timeframe,
-            sourceImageSha256 = "a".repeat(64),
+            sourceImageSha256 = when (timeframe) {
+                "D1" -> "a"
+                "H4" -> "b"
+                "H1" -> "c"
+                "M15" -> "d"
+                else -> "e"
+            }.repeat(64),
             imageWidthPx = 1200,
             imageHeightPx = 800,
             plotBounds = ScreenshotPixelBounds(0, 0, 1000, 700),
@@ -64,6 +70,18 @@ class ImageOnlyScenarioEngineTest {
         assertTrue(assessment.bearish.strengthPercent in 0.0..100.0)
         assertTrue(assessment.noTradePercent in 0.0..100.0)
         assertTrue(assessment.scoreLabel.contains("احتمال واقعی برد"))
+    }
+
+    @Test fun rejectsSameSourceImageReusedAcrossTimeframes() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["H1"] = screenshots.getValue("H1").copy(
+            sourceImageSha256 = screenshots.getValue("H4").sourceImageSha256
+        )
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("تصویر تکراری") })
     }
 
     @Test fun rejectsAnyMismatchBetweenVisibleCandlesAndExtractedOhlc() {
