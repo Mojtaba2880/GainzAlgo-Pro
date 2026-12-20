@@ -34,6 +34,7 @@ class ImageOnlyScenarioEngineTest {
                 "M15" -> "d"
                 else -> "e"
             }.repeat(64),
+            timeAxisZoneId = "UTC",
             imageWidthPx = 1200,
             imageHeightPx = 800,
             plotBounds = ScreenshotPixelBounds(0, 0, 1000, 700),
@@ -89,6 +90,31 @@ class ImageOnlyScenarioEngineTest {
         // Forty bars on one day are not enough to call hour/weekday behavior statistically sampled.
         assertTrue(temporal.hourOfDay.none { it.sufficientlySampled })
         assertTrue(temporal.dayOfWeek.none { it.sufficientlySampled })
+    }
+
+    @Test fun usesTheExplicitM5ChartTimezoneForTemporalBuckets() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["M5"] = screenshots.getValue("M5").copy(timeAxisZoneId = "Asia/Tokyo")
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Expected valid analysis: $result", result is ImageOnlyScenarioResult.Valid)
+
+        val temporal = (result as ImageOnlyScenarioResult.Valid).assessment.temporalAnalysis
+        assertEquals("Asia/Tokyo", temporal.bucketZone)
+        // The fixture begins at 08:00 UTC, which is 17:00 in Tokyo.
+        assertTrue(temporal.hourOfDay.any { it.bucket == "Hour 17" })
+        assertTrue(temporal.dayOfWeek.any { it.bucket == "MONDAY" })
+    }
+
+    @Test fun rejectsAnInvalidM5ChartTimezoneInsteadOfFallingBackToUtc() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["M5"] = screenshots.getValue("M5").copy(timeAxisZoneId = "Not/ARealZone")
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("منطقهٔ زمانی نمودار M5")
+        })
     }
 
     @Test fun rejectsSameSourceImageReusedAcrossTimeframes() {
