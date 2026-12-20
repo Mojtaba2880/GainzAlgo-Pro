@@ -105,4 +105,17 @@ class ImageOnlyScenarioEngineTest {
         val result = ImageOnlyScenarioEngine.analyze(validScreenshots())
         assertTrue(result is ImageOnlyScenarioResult.Valid)
     }
+
+    @Test fun malformedOptionalDailyImageIsIgnoredWithoutBlockingCoreAnalysis() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["D1"] = series("D1", -1.0).copy(
+            extractionVerified = false,
+            priceAxisCalibrationVerified = false,
+            timeAxisCalibrationVerified = false
+        )
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Optional D1 must not block required timeframes: $result", result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any { it.contains("D1") })
+    }
 }
