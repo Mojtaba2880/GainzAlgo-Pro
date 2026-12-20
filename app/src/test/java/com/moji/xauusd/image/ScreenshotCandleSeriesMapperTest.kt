@@ -40,6 +40,28 @@ class ScreenshotCandleSeriesMapperTest {
         assertEquals(millis(10,0), result.getOrThrow()[1].timestampEpochMillis)
     }
 
+    @Test fun segmentedMappingPreservesOnlyObservedCandlesAcrossUnclassifiedGaps() {
+        val result = ScreenshotCandleSeriesMapper.mapSegmented(
+            listOf(candidate(100,100), candidate(300,300)),
+            timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+
+        assertTrue(result.isSuccess)
+        val series = result.getOrThrow()
+        assertEquals(2, series.candles.size)
+        assertEquals(listOf(
+            ScreenshotCandleSegment(0, 0),
+            ScreenshotCandleSegment(1, 1)
+        ), series.segments)
+        assertEquals(1, series.gaps.size)
+        val gap = series.gaps.single()
+        assertEquals(0, gap.afterCandleIndex)
+        assertEquals(1, gap.beforeCandleIndex)
+        assertEquals(1L, gap.unobservedBarIntervals)
+        assertEquals(millis(10,0), series.candles[0].timestampEpochMillis)
+        assertEquals(millis(10,10), series.candles[1].timestampEpochMillis)
+    }
+
     @Test fun rejectsSessionGapRatherThanFillingUnseenBars() {
         val result = ScreenshotCandleSeriesMapper.map(
             listOf(candidate(100,100), candidate(300,300)),
