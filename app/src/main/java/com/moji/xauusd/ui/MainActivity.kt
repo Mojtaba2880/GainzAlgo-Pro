@@ -310,8 +310,8 @@ class MainActivity : ComponentActivity() {
             card.addView(selectPlot, layoutParams(top = 4))
             val savedProfile = store.colorProfile(record)
             card.addView(text(
-                if (savedProfile == null) "پروفایل رنگ کندل‌ها: تنظیم نشده" else
-                    "رنگ کندل صعودی و نزولی برای همین تصویر ثبت شده است.",
+                if (savedProfile == null) "رنگ کندل‌ها: تشخیص خودکار از تصویر (بدون نمونه‌برداری دستی)" else
+                    "پروفایل رنگ کندل صعودی/نزولی برای همین تصویر ثبت شده است.",
                 12, if (savedProfile == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
             ))
             val selectColors = Button(this).apply {
@@ -335,7 +335,7 @@ class MainActivity : ComponentActivity() {
             val geometryButton = Button(this).apply {
                 text = "آزمایش هندسهٔ پیکسلی نمودار"
                 isAllCaps = false
-                isEnabled = savedBounds != null && savedProfile != null
+                isEnabled = savedBounds != null
                 alpha = if (isEnabled) 1f else 0.45f
                 setOnClickListener { runGeometryDiagnostic(record) }
             }
@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
                 11, Color.GRAY, top = 2
             ))
             val extractionReady = timeframe != Timeframe.D1 &&
-                savedBounds != null && savedProfile != null && timeSettings != null && ocr?.accepted == true
+                savedBounds != null && timeSettings != null && ocr?.accepted == true
             val extractionButton = Button(this).apply {
                 text = "آزمایش استخراج اولیهٔ OHLC (غیرتأییدشده)"
                 isAllCaps = false
@@ -414,7 +414,7 @@ class MainActivity : ComponentActivity() {
         val plotBounds = store.plotBounds(record)
         val colorProfile = store.colorProfile(record)
         val timeSettings = store.timeAxisSettings(record)
-        if (plotBounds == null || colorProfile == null || timeSettings == null ||
+        if (plotBounds == null || timeSettings == null ||
             !assessment.accepted || record.timeframe == Timeframe.D1
         ) {
             Toast.makeText(this, "تنظیمات تصویر یا OCR برای استخراج اولیه کامل نیست.", Toast.LENGTH_LONG).show()
