@@ -25,6 +25,8 @@ object MarketStructureEngine {
         var swingHigh: Pair<Int, Double>? = null
         var swingLow: Pair<Int, Double>? = null
         var trend = Direction.NEUTRAL
+        val confirmedSwingHighs = mutableListOf<Pair<Int, Double>>()
+        val confirmedSwingLows = mutableListOf<Pair<Int, Double>>()
         val sweptHighs = mutableSetOf<Int>()
         val sweptLows = mutableSetOf<Int>()
         val brokenHighs = mutableSetOf<Int>()
@@ -39,10 +41,12 @@ object MarketStructureEngine {
                 val right = candles.subList(pivotIndex + 1, i + 1)
                 if (left.all { p.high > it.high } && right.all { p.high > it.high }) {
                     swingHigh = pivotIndex to p.high
+                    confirmedSwingHighs += pivotIndex to p.high
                     events += event(EventType.SWING_HIGH, Direction.BEARISH, pivotIndex, i, p.high, "structure")
                 }
                 if (left.all { p.low < it.low } && right.all { p.low < it.low }) {
                     swingLow = pivotIndex to p.low
+                    confirmedSwingLows += pivotIndex to p.low
                     events += event(EventType.SWING_LOW, Direction.BULLISH, pivotIndex, i, p.low, "structure")
                 }
             }
@@ -66,15 +70,28 @@ object MarketStructureEngine {
                 }
             }
 
-            // A sweep requires penetration by the wick and a close back inside the confirmed level.
-            swingHigh?.let { (idx, level) ->
-                if (i > idx && idx !in sweptHighs && c.high > level && c.close < level) {
+            // Retain every confirmed, not-yet-broken swing as a distinct liquidity level.
+            // A newer lower high (or higher low) must not hide an older unswept level.
+            confirmedSwingHighs.forEach { (idx, level) ->
+                if (i > idx && c.close > level) brokenHighs += idx
+            }
+            confirmedSwingLows.forEach { (idx, level) ->
+                if (i > idx && c.close < level) brokenLows += idx
+            }
+
+            // A sweep requires wick penetration and a close back inside an active confirmed level.
+            confirmedSwingHighs.forEach { (idx, level) ->
+                if (i > idx && idx !in brokenHighs && idx !in sweptHighs &&
+                    c.high > level && c.close < level
+                ) {
                     events += event(EventType.LIQUIDITY_SWEEP, Direction.BEARISH, idx, i, level, "smc", "ict", "liquidity")
                     sweptHighs += idx
                 }
             }
-            swingLow?.let { (idx, level) ->
-                if (i > idx && idx !in sweptLows && c.low < level && c.close > level) {
+            confirmedSwingLows.forEach { (idx, level) ->
+                if (i > idx && idx !in brokenLows && idx !in sweptLows &&
+                    c.low < level && c.close > level
+                ) {
                     events += event(EventType.LIQUIDITY_SWEEP, Direction.BULLISH, idx, i, level, "smc", "ict", "liquidity")
                     sweptLows += idx
                 }
