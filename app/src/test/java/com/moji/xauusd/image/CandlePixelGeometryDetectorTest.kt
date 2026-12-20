@@ -74,6 +74,36 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(15, result.candidates[1].right)
     }
 
+    @Test fun explicitColorProfileExcludesOtherChromaticAnnotations() {
+        val width = 64
+        val height = 48
+        val pixels = canvas(width, height)
+        paint(pixels, width, 8, 12, 16, 25, bullishColor)
+        paint(pixels, width, 10, 10, 12, 29, bullishColor)
+        paint(pixels, width, 30, 34, 8, 28, 0xff2080e0.toInt())
+        paint(pixels, width, 32, 32, 5, 32, 0xff2080e0.toInt())
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 60, 44,
+            allowedRgbColors = setOf(bullishColor and 0x00ffffff)
+        )
+
+        assertEquals(1, result.candidates.size)
+        assertEquals(bullishColor and 0x00ffffff, result.candidates.single().dominantRgb)
+    }
+
+    @Test fun explicitColorProfileRejectsEmptyOrInvalidProfiles() {
+        val pixels = canvas(20, 20)
+        val empty = CandlePixelGeometryDetector.detect(
+            pixels, 20, 20, 1, 1, 18, 18, allowedRgbColors = emptySet()
+        )
+        val invalid = CandlePixelGeometryDetector.detect(
+            pixels, 20, 20, 1, 1, 18, 18, allowedRgbColors = setOf(-1)
+        )
+        assertTrue(empty.reason.orEmpty().contains("explicit"))
+        assertTrue(invalid.reason.orEmpty().contains("explicit"))
+    }
+
     @Test fun rejectsGrayGridLinesAndLowContrastNoise() {
         val width = 40
         val height = 40
