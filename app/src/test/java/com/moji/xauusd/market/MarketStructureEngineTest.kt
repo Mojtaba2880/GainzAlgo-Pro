@@ -51,6 +51,15 @@ class MarketStructureEngineTest {
         assertNotNull("Older high should remain a detectable liquidity level.", sweep)
         assertEquals(10.0, sweep!!.price, 1e-8)
         assertEquals(10, sweep.confirmedAtIndex)
+
+        val olderHigh = result.activeSwingHighs.singleOrNull { it.sourceIndex == 2 }
+        assertNotNull("The wick-swept level remains unbroken because the candle closed below it.", olderHigh)
+        assertEquals(10.0, olderHigh!!.price, 1e-8)
+        assertTrue(olderHigh.swept)
+        assertFalse(
+            "The newer 8.5 swing was broken by a close above it and must not remain active.",
+            result.activeSwingHighs.any { it.sourceIndex == 7 }
+        )
     }
 
     @Test fun labelsDoNotCreateDuplicateVotes() {
