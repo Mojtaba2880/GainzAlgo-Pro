@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.moji.xauusd.ui.PlotAreaSelectionView
+import com.moji.xauusd.ui.CandleColorSampleView
 import com.moji.xauusd.storage.ChartSessionStore
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
@@ -96,6 +97,30 @@ class PlotAreaSelectionViewTest {
             assertEquals(null, store.timeAxisSettings(record.copy(sha256 = "f".repeat(64))))
         } finally {
             store.clearAll()
+        }
+    }
+
+    @Test fun colorSampleTapMapsToOriginalScreenshotPixelCoordinates() {
+        val preview = Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888)
+        try {
+            val view = CandleColorSampleView(
+                ApplicationProvider.getApplicationContext(), preview, 400, 200
+            )
+            view.layout(0, 0, 400, 300)
+            val surface = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(surface))
+            surface.recycle()
+            val now = android.os.SystemClock.uptimeMillis()
+            MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 200f, 150f, 0)
+                .also { view.dispatchTouchEvent(it); it.recycle() }
+            MotionEvent.obtain(now, now + 10, MotionEvent.ACTION_UP, 200f, 150f, 0)
+                .also { view.dispatchTouchEvent(it); it.recycle() }
+            val point = view.selectedSourcePoint()
+            assertNotNull(point)
+            assertEquals(200, point!!.x)
+            assertEquals(100, point.y)
+        } finally {
+            preview.recycle()
         }
     }
 
