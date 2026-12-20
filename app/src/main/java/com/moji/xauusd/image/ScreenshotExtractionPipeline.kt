@@ -231,7 +231,7 @@ object ScreenshotExtractionPipeline {
             "Mapped OHLC/time candle count differs from detected visible candle count."
         }
         require(series.segments.isNotEmpty() &&
-            series.segments.sumOf { it.lastCandleIndex - it.firstCandleIndex + 1 } == series.candles.size
+            series.segments.sumOf { it.lastIndex - it.firstIndex + 1 } == series.candles.size
         ) {
             "Visible candle segment boundaries do not cover the extracted candle series exactly."
         }
