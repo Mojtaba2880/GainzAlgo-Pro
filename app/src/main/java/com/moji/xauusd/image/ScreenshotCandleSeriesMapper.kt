@@ -1,5 +1,6 @@
 package com.moji.xauusd.image
 
+import com.moji.xauusd.market.CandleIndexSegment
 import java.time.Duration
 
 enum class ScreenshotTimestampConvention { BAR_OPEN, BAR_CLOSE }
@@ -13,11 +14,6 @@ data class ScreenshotCandleOhlcTime(
     val timestampEpochMillis: Long
 )
 
-data class ScreenshotCandleSegment(
-    val firstCandleIndex: Int,
-    val lastCandleIndex: Int
-)
-
 data class ScreenshotCandleTimeGap(
     val afterCandleIndex: Int,
     val beforeCandleIndex: Int,
@@ -29,7 +25,7 @@ data class ScreenshotCandleTimeGap(
 
 data class SegmentedScreenshotCandleSeries(
     val candles: List<ScreenshotCandleOhlcTime>,
-    val segments: List<ScreenshotCandleSegment>,
+    val segments: List<CandleIndexSegment>,
     val gaps: List<ScreenshotCandleTimeGap>
 )
 
@@ -100,7 +96,7 @@ object ScreenshotCandleSeriesMapper {
             return Result.failure(IllegalArgumentException("A mapped candle timestamp is not a positive epoch value."))
         }
 
-        val segments = mutableListOf<ScreenshotCandleSegment>()
+        val segments = mutableListOf<CandleIndexSegment>()
         val gaps = mutableListOf<ScreenshotCandleTimeGap>()
         var segmentStart = 0
         for (index in 1 until mapped.size) {
@@ -116,7 +112,7 @@ object ScreenshotCandleSeriesMapper {
             when {
                 delta == expectedBarDurationMillis -> Unit
                 delta > expectedBarDurationMillis && delta % expectedBarDurationMillis == 0L -> {
-                    segments += ScreenshotCandleSegment(segmentStart, index - 1)
+                    segments += CandleIndexSegment(segmentStart, index - 1)
                     gaps += ScreenshotCandleTimeGap(
                         afterCandleIndex = index - 1,
                         beforeCandleIndex = index,
@@ -131,7 +127,7 @@ object ScreenshotCandleSeriesMapper {
                 ))
             }
         }
-        segments += ScreenshotCandleSegment(segmentStart, mapped.lastIndex)
+        segments += CandleIndexSegment(segmentStart, mapped.lastIndex)
         return Result.success(SegmentedScreenshotCandleSeries(mapped, segments, gaps))
     }
 }
