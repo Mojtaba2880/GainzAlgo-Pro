@@ -16,6 +16,7 @@ class VerifiedScreenshotExtraction private constructor(
 ) {
     internal fun validates(records: Map<Timeframe, ChartImageRecord>): Boolean {
         val required = setOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+        if (records.any { (key, record) -> key != record.timeframe }) return false
         if (!sourceImageSha256ByTimeframe.keys.containsAll(required) ||
             !visibleCandleCounts.keys.containsAll(required) ||
             !priceAxisVerified.containsAll(required) ||
@@ -25,6 +26,7 @@ class VerifiedScreenshotExtraction private constructor(
 
         return required.all { timeframe ->
             val record = records[timeframe] ?: return@all false
+            if (record.timeframe != timeframe) return@all false
             val sourceHash = sourceImageSha256ByTimeframe[timeframe] ?: return@all false
             val count = visibleCandleCounts[timeframe] ?: return@all false
             sourceHash.equals(record.sha256, ignoreCase = true) &&
