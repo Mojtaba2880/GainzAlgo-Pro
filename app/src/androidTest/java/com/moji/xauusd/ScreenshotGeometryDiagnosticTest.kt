@@ -69,6 +69,43 @@ class ScreenshotGeometryDiagnosticTest {
         }
     }
 
+    @Test fun infersConventionalGreenRedPaletteWhenNoManualProfileExists() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = ChartSessionStore(context)
+        store.clearAll()
+        val sourceFile = File.createTempFile("geometry-auto-palette", ".png", context.cacheDir)
+        val bitmap = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        val bullish = 0xff20c060.toInt()
+        val bearish = 0xffe04444.toInt()
+        try {
+            bitmap.eraseColor(0xff202830.toInt())
+            fun candle(centerX: Int, top: Int, bottom: Int, color: Int) {
+                for (y in top - 8..bottom + 8) bitmap.setPixel(centerX, y, color)
+                for (y in top..bottom) for (x in centerX - 2..centerX + 2) {
+                    bitmap.setPixel(x, y, color)
+                }
+            }
+            candle(30, 30, 40, bullish)
+            candle(70, 42, 52, bearish)
+            sourceFile.outputStream().use { output ->
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+
+            val record = store.saveImage(Uri.fromFile(sourceFile), Timeframe.M5)
+            val plot = BitmapPlotBounds(10, 10, 120, 80)
+            store.savePlotBounds(record, plot)
+            assertEquals(null, store.colorProfile(record))
+
+            val result = ScreenshotGeometryDiagnostic(store).inspect(record).getOrThrow()
+            assertEquals(plot, result.plotBounds)
+            assertEquals(2, result.detection.candidates.size)
+        } finally {
+            bitmap.recycle()
+            sourceFile.delete()
+            store.clearAll()
+        }
+    }
+
     @Test fun rejectsAStaleScreenshotRecordAfterReplacement() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val store = ChartSessionStore(context)
