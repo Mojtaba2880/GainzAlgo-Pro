@@ -209,6 +209,10 @@ object ScreenshotExtractionPipeline {
         require(geometry.candidates.size >= MINIMUM_CANDLES) {
             "Fewer than $MINIMUM_CANDLES visible candle candidates were detected."
         }
+        val clippedVisibleCandidates = geometry.candidates.count { it.touchesPlotBoundary }
+        require(clippedVisibleCandidates == 0) {
+            "$clippedVisibleCandidates visible candle-like candidate(s) touch the selected plot boundary; they are counted as incomplete but cannot be converted to complete OHLC."
+        }
 
         // Prefer an explicitly selected profile when available; otherwise infer only
         // an unambiguous conventional green/red theme from all detected candle components.
