@@ -17,6 +17,14 @@ data class Candle(
             (tickVolume == null || tickVolume.isFinite() && tickVolume >= 0.0)
 }
 
+/** A contiguous run of visible candle indexes; gaps are boundaries, never synthetic bars. */
+data class CandleIndexSegment(
+    val firstIndex: Int,
+    val lastIndex: Int
+) {
+    val candleCount: Int get() = lastIndex - firstIndex + 1
+}
+
 enum class Direction { BULLISH, BEARISH, NEUTRAL }
 enum class EventType { SWING_HIGH, SWING_LOW, BOS, CHOCH, LIQUIDITY_SWEEP, FVG, DISPLACEMENT, ORDER_BLOCK_CANDIDATE }
 
