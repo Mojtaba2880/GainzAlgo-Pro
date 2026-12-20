@@ -129,7 +129,11 @@ class ChartSessionStore(context: Context) {
     }
 
     /** Verify both the expected private path and the content hash before OCR/analysis. */
-    fun verifyIntegrity(record: ChartImageRecord): Boolean = runCatching {
+    fun verifyIntegrity(record: ChartImageRecord): Boolean {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot integrity hashing must run off the Android main thread."
+        }
+        return runCatching {
         val expected = File(root, "${record.timeframe.name.lowercase()}.image").canonicalFile
         val actual = File(appContext.filesDir, record.relativePath).canonicalFile
         if (actual != expected || !actual.isFile || actual.length() <= 0L) return@runCatching false
@@ -144,7 +148,8 @@ class ChartSessionStore(context: Context) {
             }
         }
         digest.digest().joinToString("") { "%02x".format(it) }.equals(record.sha256, ignoreCase = true)
-    }.getOrDefault(false)
+        }.getOrDefault(false)
+    }
 
     fun imageFile(record: ChartImageRecord): File = File(appContext.filesDir, record.relativePath)
 
