@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -316,18 +317,35 @@ class MainActivity : ComponentActivity() {
             val image = ImageView(this).apply {
                 adjustViewBounds = true
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                val file = store.imageFile(record)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1000, 360)
-                val bitmap = BitmapFactory.decodeFile(
-                    file.absolutePath,
-                    BitmapFactory.Options().apply { inSampleSize = sample }
-                )
-                setImageBitmap(bitmap)
+                tag = record.sha256
+                setBackgroundColor(Color.rgb(236, 240, 244))
+                contentDescription = "پیش‌نمایش نمودار ${record.timeframe.name}"
                 maxHeight = dp(170)
             }
             card.addView(image, LinearLayout.LayoutParams(-1, dp(170)))
+            Thread({
+                val decoded = runCatching { decodeVerifiedPreview(record, 1000, 360) }
+                runOnUiThread {
+                    val bitmap = decoded.getOrNull()
+                    if (bitmap == null) {
+                        if (!isFinishing && !isDestroyed && image.parent != null &&
+                            image.tag == record.sha256 &&
+                            store.records()[timeframe]?.sha256 == record.sha256
+                        ) {
+                            image.contentDescription = "خواندن پیش‌نمایش تصویر ناموفق بود."
+                        }
+                        return@runOnUiThread
+                    }
+                    if (isFinishing || isDestroyed || image.parent == null ||
+                        image.tag != record.sha256 ||
+                        store.records()[timeframe]?.sha256 != record.sha256
+                    ) {
+                        bitmap.recycle()
+                    } else {
+                        image.setImageBitmap(bitmap)
+                    }
+                }
+            }, "chart-preview-${timeframe.name}").start()
             val savedBounds = store.plotBounds(record)
             card.addView(text(
                 if (savedBounds == null) "محدودهٔ نمودار: انتخاب نشده" else
@@ -441,8 +459,8 @@ class MainActivity : ComponentActivity() {
         assessment: ChartTextAssessment
     ) {
         val current = store.records()[record.timeframe]
-        if (current?.sha256 != record.sha256 || !store.verifyIntegrity(record)) {
-            Toast.makeText(this, "تصویر تغییر کرده یا هش آن معتبر نیست؛ استخراج لغو شد.", Toast.LENGTH_LONG).show()
+        if (current?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ استخراج لغو شد.", Toast.LENGTH_LONG).show()
             return
         }
         val plotBounds = store.plotBounds(record)
@@ -466,6 +484,12 @@ class MainActivity : ComponentActivity() {
         )
         Thread({
             val result = runCatching {
+                require(store.verifyIntegrity(record)) {
+                    "Stored screenshot changed or failed its SHA-256 integrity check; extraction cancelled."
+                }
+                require(store.records()[record.timeframe]?.sha256 == record.sha256) {
+                    "Screenshot was replaced before candidate extraction began."
+                }
                 val crop = ScreenshotExtractionPipeline.decodePlotCrop(
                     store.imageFile(record), record, plotBounds
                 ).getOrThrow()
@@ -524,21 +548,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPlotSelector(record: ChartImageRecord) {
-        if (!store.verifyIntegrity(record)) {
-            Toast.makeText(this, "هش تصویر معتبر نیست؛ ابتدا تصویر را دوباره بارگذاری کن.", Toast.LENGTH_LONG).show()
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ انتخاب محدوده لغو شد.", Toast.LENGTH_LONG).show()
             return
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(store.imageFile(record).absolutePath, bounds)
-        val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1400, 900)
-        val preview = BitmapFactory.decodeFile(
-            store.imageFile(record).absolutePath,
-            BitmapFactory.Options().apply { inSampleSize = sample }
-        )
-        if (preview == null) {
-            Toast.makeText(this, "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
-            return
-        }
+        Thread({
+            val decoded = runCatching { decodeVerifiedPreview(record, 1400, 900) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed ||
+                    store.records()[record.timeframe]?.sha256 != record.sha256
+                ) {
+                    decoded.getOrNull()?.recycle()
+                    return@runOnUiThread
+                }
+                val preview = decoded.getOrElse {
+                    Toast.makeText(this, it.message ?: "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                showPlotSelector(record, preview)
+            }
+        }, "plot-selector-preview").start()
+    }
+
+    private fun showPlotSelector(record: ChartImageRecord, preview: android.graphics.Bitmap) {
         val selector = PlotAreaSelectionView(this, preview, record.widthPx, record.heightPx).apply {
             layoutParams = android.view.ViewGroup.LayoutParams(-1, dp(420))
         }
@@ -572,22 +604,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showColorProfileSelector(record: ChartImageRecord) {
-        if (!store.verifyIntegrity(record)) {
-            Toast.makeText(this, "هش تصویر معتبر نیست؛ ابتدا تصویر را دوباره بارگذاری کن.", Toast.LENGTH_LONG).show()
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ نمونه‌برداری رنگ لغو شد.", Toast.LENGTH_LONG).show()
             return
         }
-        val file = store.imageFile(record)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1400, 900)
-        val preview = BitmapFactory.decodeFile(
-            file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }
-        )
-        if (preview == null) {
-            Toast.makeText(this, "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
-            return
-        }
+        Thread({
+            val decoded = runCatching { decodeVerifiedPreview(record, 1400, 900) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed ||
+                    store.records()[record.timeframe]?.sha256 != record.sha256
+                ) {
+                    decoded.getOrNull()?.recycle()
+                    return@runOnUiThread
+                }
+                val preview = decoded.getOrElse {
+                    Toast.makeText(this, it.message ?: "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                showColorProfileSelector(record, preview)
+            }
+        }, "color-selector-preview").start()
+    }
 
+    private fun showColorProfileSelector(record: ChartImageRecord, preview: android.graphics.Bitmap) {
+        val file = store.imageFile(record)
         val selector = CandleColorSampleView(this, preview, record.widthPx, record.heightPx).apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(360))
         }
@@ -774,6 +814,40 @@ class MainActivity : ComponentActivity() {
             }
         }
         dialog.show()
+    }
+
+    /** Decode a bounded image preview only from the exact, integrity-checked screenshot. */
+    private fun decodeVerifiedPreview(
+        record: ChartImageRecord,
+        requestedWidth: Int,
+        requestedHeight: Int
+    ): android.graphics.Bitmap {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot preview decoding must run off the Android main thread."
+        }
+        require(store.verifyIntegrity(record)) {
+            "Stored screenshot failed its SHA-256 integrity check."
+        }
+        val file = store.imageFile(record)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        require(bounds.outWidth == record.widthPx && bounds.outHeight == record.heightPx) {
+            "Screenshot dimensions differ from its stored intake record."
+        }
+        val sample = calculateInSampleSize(
+            bounds.outWidth, bounds.outHeight, requestedWidth, requestedHeight
+        )
+        val preview = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: error("Screenshot preview decoding failed.")
+        if (!store.verifyIntegrity(record) ||
+            store.records()[record.timeframe]?.sha256 != record.sha256
+        ) {
+            preview.recycle()
+            error("Screenshot changed while its preview was being decoded.")
+        }
+        return preview
     }
 
     private fun sampleSourceRgb(path: String, x: Int, y: Int): Int? = runCatching {
