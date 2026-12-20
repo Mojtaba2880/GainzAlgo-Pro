@@ -33,6 +33,7 @@ import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ChartOcrInspector
+import com.moji.xauusd.image.BitmapPreviewSampling
 import com.moji.xauusd.image.ChartTextAssessment
 import com.moji.xauusd.image.CandlePixelColorProfile
 import com.moji.xauusd.image.CandlePixelDirection
@@ -762,15 +763,8 @@ class MainActivity : ComponentActivity() {
         }
     }.getOrNull()
 
-    private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
-        var sample = 1
-        if (height > reqHeight || width > reqWidth) {
-            var halfHeight = height / 2
-            var halfWidth = width / 2
-            while (halfHeight / sample >= reqHeight && halfWidth / sample >= reqWidth) sample *= 2
-        }
-        return sample.coerceAtLeast(1)
-    }
+    private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int =
+        BitmapPreviewSampling.calculate(width, height, reqWidth, reqHeight)
 
     private fun sectionTitle(value: String, top: Int = 0) = text(value, 18, Color.rgb(24, 39, 58), true, top)
 
