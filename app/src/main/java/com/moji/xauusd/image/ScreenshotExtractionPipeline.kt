@@ -60,7 +60,7 @@ object ScreenshotExtractionPipeline {
             ocr.detectedTimeframe == config.timeframe.name) {
             "OCR did not validate XAUUSD and the expected screenshot timeframe."
         }
-        require(ocr.imageWidthPx == bitmap.width && ocr.imageHeightPx == bitmap.height) {
+        require(ocr.imageWidthPx == record.widthPx && ocr.imageHeightPx == record.heightPx) {
             "OCR anchors are not expressed in original screenshot coordinates."
         }
         require(config.timeframeDurationMillis > 0L) {
@@ -144,8 +144,8 @@ object ScreenshotExtractionPipeline {
         ScreenshotExtractionCandidate(
             sourceImageSha256 = record.sha256,
             timeframe = config.timeframe,
-            imageWidthPx = bitmap.width,
-            imageHeightPx = bitmap.height,
+            imageWidthPx = record.widthPx,
+            imageHeightPx = record.heightPx,
             plotBounds = config.plotBounds,
             candles = series.map {
                 Candle(
