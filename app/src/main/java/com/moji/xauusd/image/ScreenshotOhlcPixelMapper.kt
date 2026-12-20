@@ -10,7 +10,9 @@ data class CandlePixelColorProfile(
     val directionByRgb: Map<Int, CandlePixelDirection>
 ) {
     fun validate(): String? {
-        if (directionByRgb.isEmpty()) return "A chart-specific candle color profile is required."
+        if (directionByRgb.values.toSet() != CandlePixelDirection.entries.toSet()) {
+            return "Explicit bullish and bearish candle colors are both required."
+        }
         if (directionByRgb.keys.any { it !in 0x000000..0xFFFFFF }) {
             return "Candle profile colors must be 24-bit RGB values."
         }
