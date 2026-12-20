@@ -69,6 +69,8 @@ object ChartOcrInspector {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) { "فایل تصویر قابل رمزگشایی نیست." }
+            val sourceWidth = bounds.outWidth
+            val sourceHeight = bounds.outHeight
             var sample = 1
             while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_OCR_DIMENSION) {
                 sample *= 2
@@ -100,11 +102,13 @@ object ChartOcrInspector {
                             val box = line.boundingBox ?: return@mapNotNull null
                             OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
                         }.filter { it.text.isNotEmpty() }
-                        callback(Result.success(assess(chartLines, bitmap.width, bitmap.height, headerLines)))
+                        val assessment = assess(chartLines, bitmap.width, bitmap.height, headerLines)
+                        callback(Result.success(assessment.toSourceCoordinates(sourceWidth, sourceHeight)))
                     }
                     .addOnFailureListener {
                         // Full-frame OCR remains a conservative fallback if crop OCR fails.
-                        callback(Result.success(assess(chartLines, bitmap.width, bitmap.height)))
+                        val assessment = assess(chartLines, bitmap.width, bitmap.height)
+                        callback(Result.success(assessment.toSourceCoordinates(sourceWidth, sourceHeight)))
                     }
                     .addOnCompleteListener {
                         headerBitmap.recycle()
@@ -117,6 +121,33 @@ object ChartOcrInspector {
                 recognizer.close()
                 callback(Result.failure(it))
             }
+    }
+
+    /**
+     * OCR may run on a downsampled bitmap for memory safety. Convert every anchor and
+     * reported dimension back to the original decoded screenshot coordinate space before
+     * those coordinates are combined with full-resolution pixel geometry.
+     */
+    internal fun ChartTextAssessment.toSourceCoordinates(
+        sourceWidthPx: Int,
+        sourceHeightPx: Int
+    ): ChartTextAssessment {
+        require(sourceWidthPx > 0 && sourceHeightPx > 0)
+        require(imageWidthPx > 0 && imageHeightPx > 0)
+        val scaleX = sourceWidthPx.toDouble() / imageWidthPx
+        val scaleY = sourceHeightPx.toDouble() / imageHeightPx
+        fun x(value: Int) = (value * scaleX).toInt().coerceIn(0, sourceWidthPx - 1)
+        fun y(value: Int) = (value * scaleY).toInt().coerceIn(0, sourceHeightPx - 1)
+        return copy(
+            imageWidthPx = sourceWidthPx,
+            imageHeightPx = sourceHeightPx,
+            priceAxisAnchors = priceAxisAnchors.map {
+                it.copy(xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx))
+            },
+            timeAxisAnchors = timeAxisAnchors.map {
+                it.copy(xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx))
+            }
+        )
     }
 
     private fun isMarketStatusOverlay(text: String): Boolean {
