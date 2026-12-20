@@ -246,19 +246,28 @@ object ImageOnlyScenarioEngine {
 
         val percentages = normalizedPercentages(bullishPoints, bearishPoints, noTradePoints)
         val currentPrice = m5Candles.last().close
-        val swingHighsAbove = m5Structure.events
-            .filter { it.type == EventType.SWING_HIGH && it.price > currentPrice }
+        // Only confirmed, close-unbroken, unswept levels can be future activation/target
+        // candidates. A wick-swept level has already been reached and is not a future target.
+        val swingHighsAbove = m5Structure.activeSwingHighs
+            .filter { it.price > currentPrice && !it.swept }
             .map { it.price }.distinct().sorted().take(2)
-        val swingLowsBelow = m5Structure.events
-            .filter { it.type == EventType.SWING_LOW && it.price < currentPrice }
+        val swingLowsBelow = m5Structure.activeSwingLows
+            .filter { it.price < currentPrice && !it.swept }
             .map { it.price }.distinct().sortedDescending().take(2)
 
-        // A trigger must still be ahead of the visible last close. A broken or already
-        // crossed swing is not presented as a future activation level.
+        // Invalidation levels must also be on the structurally correct side of the
+        // reference close. Sweeps remain valid invalidation candidates until a close breaks them.
+        val activeLowsBelow = m5Structure.activeSwingLows
+            .filter { it.price < currentPrice }
+            .map { it.price }.distinct().sortedDescending()
+        val activeHighsAbove = m5Structure.activeSwingHighs
+            .filter { it.price > currentPrice }
+            .map { it.price }.distinct().sorted()
+
         val bullActivation = swingHighsAbove.firstOrNull()
-        val bullInvalidation = m5Structure.latestConfirmedSwingLow
+        val bullInvalidation = activeLowsBelow.firstOrNull()
         val bearActivation = swingLowsBelow.firstOrNull()
-        val bearInvalidation = m5Structure.latestConfirmedSwingHigh
+        val bearInvalidation = activeHighsAbove.firstOrNull()
 
         val assessment = ImageOnlyScenarioAssessment(
             referencePrice = currentPrice,
