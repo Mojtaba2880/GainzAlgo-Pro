@@ -1,6 +1,8 @@
 package com.moji.xauusd.ui
 
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
@@ -27,6 +29,8 @@ import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.image.ChartTextAssessment
+import com.moji.xauusd.image.CandlePixelColorProfile
+import com.moji.xauusd.image.CandlePixelDirection
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -293,6 +297,18 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { showPlotSelector(record) }
             }
             card.addView(selectPlot, layoutParams(top = 4))
+            val savedProfile = store.colorProfile(record)
+            card.addView(text(
+                if (savedProfile == null) "پروفایل رنگ کندل‌ها: تنظیم نشده" else
+                    "رنگ کندل صعودی و نزولی برای همین تصویر ثبت شده است.",
+                12, if (savedProfile == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+            ))
+            val selectColors = Button(this).apply {
+                text = if (savedProfile == null) "تعیین رنگ کندل صعودی/نزولی" else "اصلاح پروفایل رنگ کندل‌ها"
+                isAllCaps = false
+                setOnClickListener { showColorProfileSelector(record) }
+            }
+            card.addView(selectColors, layoutParams(top = 4))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -348,6 +364,141 @@ class MainActivity : ComponentActivity() {
         dialog.setOnDismissListener { if (!preview.isRecycled) preview.recycle() }
         dialog.show()
     }
+
+    private fun showColorProfileSelector(record: ChartImageRecord) {
+        if (!store.verifyIntegrity(record)) {
+            Toast.makeText(this, "هش تصویر معتبر نیست؛ ابتدا تصویر را دوباره بارگذاری کن.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val file = store.imageFile(record)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1400, 900)
+        val preview = BitmapFactory.decodeFile(
+            file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+        if (preview == null) {
+            Toast.makeText(this, "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val selector = CandleColorSampleView(this, preview, record.widthPx, record.heightPx).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(360))
+        }
+        var bullishRgb: Int? = null
+        var bearishRgb: Int? = null
+        val status = text("روی مرکز بدنهٔ یک کندل صعودی یا نزولی بزن، سپس نوع آن را ثبت کن.", 13, Color.DKGRAY, top = 6)
+        val bullishButton = Button(this).apply {
+            text = "ثبت رنگ کندل صعودی"
+            isAllCaps = false
+        }
+        val bearishButton = Button(this).apply {
+            text = "ثبت رنگ کندل نزولی"
+            isAllCaps = false
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bullishButton, layoutParams())
+            addView(bearishButton, layoutParams(top = 4))
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            addView(selector)
+            addView(status)
+            addView(controls)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("نمونه‌برداری رنگ کندل ${record.timeframe.name}")
+            .setMessage("از هر رنگ، وسط بدنهٔ یک کندل واضح را انتخاب کن. رنگ از پیکسل اصلی تصویر خوانده می‌شود.")
+            .setView(panel)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره پروفایل", null)
+            .create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.isEnabled = false
+            fun updateStatus() {
+                status.text = buildString {
+                    append("صعودی: ")
+                    append(bullishRgb?.let { "#%06X".format(it) } ?: "ثبت نشده")
+                    append("  |  نزولی: ")
+                    append(bearishRgb?.let { "#%06X".format(it) } ?: "ثبت نشده")
+                }
+                save.isEnabled = bullishRgb != null && bearishRgb != null && bullishRgb != bearishRgb
+            }
+            bullishButton.setOnClickListener {
+                val point = selector.selectedSourcePoint()
+                if (point == null) {
+                    Toast.makeText(this, "ابتدا روی بدنهٔ یک کندل صعودی بزن.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val rgb = sampleSourceRgb(file.absolutePath, point.x, point.y)
+                if (rgb == null) {
+                    Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                bullishRgb = rgb
+                updateStatus()
+            }
+            bearishButton.setOnClickListener {
+                val point = selector.selectedSourcePoint()
+                if (point == null) {
+                    Toast.makeText(this, "ابتدا روی بدنهٔ یک کندل نزولی بزن.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val rgb = sampleSourceRgb(file.absolutePath, point.x, point.y)
+                if (rgb == null) {
+                    Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                bearishRgb = rgb
+                updateStatus()
+            }
+            save.setOnClickListener {
+                val up = bullishRgb
+                val down = bearishRgb
+                if (up == null || down == null || up == down) {
+                    Toast.makeText(this, "دو رنگ متفاوت برای کندل‌های صعودی و نزولی لازم است.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val profile = CandlePixelColorProfile(
+                    mapOf(up to CandlePixelDirection.BULLISH, down to CandlePixelDirection.BEARISH)
+                )
+                runCatching { store.saveColorProfile(record, profile) }
+                    .onSuccess {
+                        dialog.dismiss()
+                        Toast.makeText(this, "پروفایل رنگ برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        render()
+                    }
+                    .onFailure {
+                        Toast.makeText(this, it.message ?: "ذخیره پروفایل ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+        dialog.setOnDismissListener { if (!preview.isRecycled) preview.recycle() }
+        dialog.show()
+    }
+
+    private fun sampleSourceRgb(path: String, x: Int, y: Int): Int? = runCatching {
+        val decoder = BitmapRegionDecoder.newInstance(path, false)
+            ?: error("ساخت decoder تصویر ناموفق بود.")
+        try {
+            val sample = decoder.decodeRegion(
+                Rect(x, y, x + 1, y + 1),
+                BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+            ) ?: error("خواندن پیکسل تصویر ناموفق بود.")
+            try {
+                val color = sample.getPixel(0, 0)
+                require(android.graphics.Color.alpha(color) >= 200) { "Pixel is transparent." }
+                color and 0x00FFFFFF
+            } finally {
+                sample.recycle()
+            }
+        } finally {
+            decoder.recycle()
+        }
+    }.getOrNull()
 
     private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
         var sample = 1
