@@ -94,6 +94,86 @@ class ScreenshotExtractionPipelineTest {
         }
     }
 
+    @Test fun preservesScreenshotTimeGapAsSegmentsWithoutSynthesizingCandles() {
+        val width = 91
+        val height = 96
+        val sourceWidth = 160
+        val sourceHeight = 120
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bullish = 0xff20c060.toInt()
+        try {
+            val pixels = IntArray(width * height) { 0xff202830.toInt() }
+            val sourceCenters = listOf(16, 24, 32, 48, 56, 64, 72, 80, 88, 96)
+            sourceCenters.forEachIndexed { index, sourceCenter ->
+                val centerX = sourceCenter - 10
+                val bodyTop = 28 + (index % 3)
+                val bodyBottom = bodyTop + 3
+                for (y in bodyTop - 5..bodyBottom + 5) pixels[y * width + centerX] = bullish
+                for (y in bodyTop..bodyBottom) {
+                    for (x in centerX - 1..centerX + 1) pixels[y * width + x] = bullish
+                }
+            }
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+
+            val hash = "c".repeat(64)
+            val ocr = ChartTextAssessment(
+                rawText = "XAUUSD M5",
+                detectedSymbol = "XAUUSD",
+                detectedTimeframe = "M5",
+                priceLabels = listOf("2402.0", "2401.0", "2400.0"),
+                timeLabels = listOf("10:00", "10:50"),
+                accepted = true,
+                rejectionReasons = emptyList(),
+                imageWidthPx = sourceWidth,
+                imageHeightPx = sourceHeight,
+                sourceImageSha256 = hash,
+                priceAxisAnchors = listOf(
+                    PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                    PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                    PriceAxisAnchor(2400.0, "2400.0", 150, 95, PriceAxisSide.RIGHT, "2400.0", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+                ),
+                timeAxisAnchors = listOf(
+                    TimeAxisAnchor("01 Oct 2026 10:00", 16, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:00", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                    TimeAxisAnchor("01 Oct 2026 10:50", 96, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:50", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+                )
+            )
+            val record = ChartImageRecord(
+                timeframe = Timeframe.M5, relativePath = "unused-in-memory-gap-test",
+                sha256 = hash, widthPx = sourceWidth, heightPx = sourceHeight,
+                savedAtEpochMs = 1L, horizontalLayout = true, resolutionAdequate = true
+            )
+            val config = ScreenshotExtractionConfig(
+                timeframe = Timeframe.M5,
+                plotBounds = BitmapPlotBounds(10, 10, 100, 105),
+                colorProfile = CandlePixelColorProfile(mapOf(
+                    bullish and 0x00ffffff to CandlePixelDirection.BULLISH,
+                    0xE04444 to CandlePixelDirection.BEARISH
+                )),
+                timeframeDurationMillis = 300_000L,
+                zoneId = ZoneId.of("UTC"),
+                timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
+                maximumPriceResidualPixels = 0.1,
+                maximumTimeResidualPixels = 0.1
+            )
+
+            val candidate = ScreenshotExtractionPipeline.extract(bitmap, record, ocr, config).getOrThrow()
+
+            assertEquals(10, candidate.detectedCandleCount)
+            assertEquals(10, candidate.candles.size)
+            assertEquals(listOf(
+                ScreenshotCandleSegment(0, 2),
+                ScreenshotCandleSegment(3, 9)
+            ), candidate.segments)
+            assertEquals(1, candidate.timeGaps.size)
+            assertEquals(1L, candidate.timeGaps.single().unobservedBarIntervals)
+            assertEquals(600_000L,
+                candidate.candles[3].epochMillis - candidate.candles[2].epochMillis
+            )
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun rejectsPlotBoundsOutsideSourceImageEvenWhenCropDimensionsMatch() {
         val bitmap = Bitmap.createBitmap(91, 96, Bitmap.Config.ARGB_8888)
         try {
