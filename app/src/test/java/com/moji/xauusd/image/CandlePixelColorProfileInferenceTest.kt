@@ -39,6 +39,33 @@ class CandlePixelColorProfileInferenceTest {
         assertTrue(monochrome.isFailure)
     }
 
+    @Test fun rejectsYellowAndOrangeAnnotationsInsteadOfTreatingThemAsBearish() {
+        val result = CandlePixelColorProfileInference.infer(
+            listOf(
+                candle(0x20c060),
+                candle(0xe04444),
+                candle(0xffcc00),
+                candle(0xff9900)
+            )
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("green/red hue families"))
+    }
+
+    @Test fun rejectsLowContrastColorsBeforeInferringDirection() {
+        val result = CandlePixelColorProfileInference.infer(
+            listOf(
+                candle(0x20c060),
+                candle(0xe04444),
+                candle(0x705050)
+            )
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("insufficient contrast"))
+    }
+
     @Test fun rejectsSingleDirectionPalette() {
         val result = CandlePixelColorProfileInference.infer(
             listOf(candle(0x20c060), candle(0x27bb64))
