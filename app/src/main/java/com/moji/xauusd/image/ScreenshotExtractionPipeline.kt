@@ -1,9 +1,13 @@
 package com.moji.xauusd.image
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.market.Candle
+import java.io.File
 import java.time.ZoneId
 
 /**
@@ -47,6 +51,53 @@ data class ScreenshotExtractionCandidate(
 )
 
 object ScreenshotExtractionPipeline {
+    /**
+     * Decode exactly the user-selected plot rectangle at native resolution.
+     * Bounds are inclusive and screenshot-relative. The file's decoded dimensions must
+     * match the immutable intake record; oversized crops are rejected before allocation.
+     * The caller remains responsible for verifying the file SHA-256 immediately beforehand.
+     */
+    fun decodePlotCrop(
+        imageFile: File,
+        record: ChartImageRecord,
+        plotBounds: BitmapPlotBounds
+    ): Result<Bitmap> = runCatching {
+        require(imageFile.isFile && imageFile.length() > 0L) {
+            "Stored screenshot file is missing or empty."
+        }
+        require(record.widthPx > 0 && record.heightPx > 0 &&
+            plotBounds.isInside(record.widthPx, record.heightPx)) {
+            "Selected plot bounds are invalid for the stored screenshot dimensions."
+        }
+        val cropWidth = plotBounds.right - plotBounds.left + 1
+        val cropHeight = plotBounds.bottom - plotBounds.top + 1
+        require(cropWidth.toLong() * cropHeight.toLong() <= MAX_PLOT_PIXELS) {
+            "Selected plot crop exceeds the safe pixel-processing limit."
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(imageFile.absolutePath, bounds)
+        require(bounds.outWidth == record.widthPx && bounds.outHeight == record.heightPx) {
+            "Stored screenshot dimensions do not match the intake record."
+        }
+
+        val decoder = BitmapRegionDecoder.newInstance(imageFile.absolutePath, false)
+            ?: error("Unable to create screenshot region decoder.")
+        try {
+            val crop = decoder.decodeRegion(
+                Rect(plotBounds.left, plotBounds.top, plotBounds.right + 1, plotBounds.bottom + 1),
+                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            ) ?: error("Unable to decode the selected plot crop.")
+            if (crop.width != cropWidth || crop.height != cropHeight) {
+                crop.recycle()
+                error("Decoded plot crop dimensions differ from the selected bounds.")
+            }
+            crop
+        } finally {
+            decoder.recycle()
+        }
+    }
+
     fun extract(
         bitmap: Bitmap,
         record: ChartImageRecord,
@@ -172,4 +223,5 @@ object ScreenshotExtractionPipeline {
     }
 
     private const val MINIMUM_CANDLES = 10
+    private const val MAX_PLOT_PIXELS = 4_000_000L
 }
