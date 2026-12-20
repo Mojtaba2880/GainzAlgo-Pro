@@ -78,7 +78,7 @@ class ChartOcrInspectorTest {
         val lines = listOf(
             header,
             OcrLine("بازار بسته است", 600, 400, 760, 430),
-            OcrLine("بازار بسته\\u200cاست", 780, 400, 940, 430),
+            OcrLine("بازار بسته\u200cاست", 780, 400, 940, 430),
             priceLine("3,350.00", 220),
             priceLine("3,345.00", 420),
             timeLine("10:00", 500),
