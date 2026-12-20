@@ -45,8 +45,13 @@ data class ScreenshotExtractionCandidate(
     val imageWidthPx: Int,
     val imageHeightPx: Int,
     val plotBounds: BitmapPlotBounds,
+    /** Exactly the OHLC bars visible in the screenshot; no bars are synthesized across gaps. */
     val candles: List<Candle>,
     val candlePixelBounds: List<CandlePixelCandidate>,
+    /** Contiguous runs of visible candles; analysis must not form patterns across these boundaries. */
+    val segments: List<ScreenshotCandleSegment>,
+    /** Explicitly unclassified time gaps between visible segments. */
+    val timeGaps: List<ScreenshotCandleTimeGap>,
     val priceAxisResidualPixels: Double,
     val timeAxisResidualPixels: Double,
     val detectedCandleCount: Int
@@ -215,14 +220,19 @@ object ScreenshotExtractionPipeline {
             colorProfile = colorProfile,
             calibration = priceCalibration
         ).getOrThrow()
-        val series = ScreenshotCandleSeriesMapper.map(
+        val series = ScreenshotCandleSeriesMapper.mapSegmented(
             ohlc = ohlc,
             timeAxis = timeCalibration,
             expectedBarDurationMillis = config.timeframeDurationMillis,
             convention = config.timestampConvention
         ).getOrThrow()
-        require(series.size == geometry.candidates.size) {
+        require(series.candles.size == geometry.candidates.size) {
             "Mapped OHLC/time candle count differs from detected visible candle count."
+        }
+        require(series.segments.isNotEmpty() &&
+            series.segments.sumOf { it.lastCandleIndex - it.firstCandleIndex + 1 } == series.candles.size
+        ) {
+            "Visible candle segment boundaries do not cover the extracted candle series exactly."
         }
 
         ScreenshotExtractionCandidate(
@@ -231,7 +241,7 @@ object ScreenshotExtractionPipeline {
             imageWidthPx = record.widthPx,
             imageHeightPx = record.heightPx,
             plotBounds = config.plotBounds,
-            candles = series.map {
+            candles = series.candles.map {
                 Candle(
                     epochMillis = it.timestampEpochMillis,
                     open = it.open,
@@ -241,6 +251,8 @@ object ScreenshotExtractionPipeline {
                 )
             },
             candlePixelBounds = geometry.candidates,
+            segments = series.segments,
+            timeGaps = series.gaps,
             priceAxisResidualPixels = priceCalibration.maximumResidualPixels,
             timeAxisResidualPixels = timeCalibration.maximumResidualPixels,
             detectedCandleCount = geometry.candidates.size
