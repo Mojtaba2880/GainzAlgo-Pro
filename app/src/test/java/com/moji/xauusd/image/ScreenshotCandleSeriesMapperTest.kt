@@ -1,5 +1,6 @@
 package com.moji.xauusd.image
 
+import com.moji.xauusd.market.CandleIndexSegment
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.ZoneId
