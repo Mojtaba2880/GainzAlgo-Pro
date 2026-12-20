@@ -74,6 +74,26 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun ignoresPersianMarketClosedOverlayWithAndWithoutZeroWidthJoiner() {
+        val lines = listOf(
+            header,
+            OcrLine("بازار بسته است", 600, 400, 760, 430),
+            OcrLine("بازار بسته\\u200cاست", 780, 400, 940, 430),
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 420),
+            timeLine("10:00", 500),
+            timeLine("10:05", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertFalse(result.rawText.contains("بازار بسته"))
+        assertEquals(2, result.priceAxisAnchors.size)
+        assertEquals(2, result.timeAxisAnchors.size)
+    }
+
+    @Test
     fun acceptsD1UsingDateLabelsRatherThanClockLabels() {
         val lines = listOf(
             OcrLine("XAUUSD D1", 20, 12, 220, 42),
