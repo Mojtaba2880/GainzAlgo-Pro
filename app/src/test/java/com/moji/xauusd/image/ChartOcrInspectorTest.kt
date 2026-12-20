@@ -148,6 +148,60 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun usesExactMlKitElementBoxesForMultiplePriceLabelsInOneOcrLine() {
+        val lines = listOf(
+            header,
+            OcrLine(
+                "3,350.00 3,345.00", 1450, 300, 1590, 325,
+                elements = listOf(
+                    OcrElementBox("3,350.00", 1450, 300, 1510, 325),
+                    OcrElementBox("3,345.00", 1520, 300, 1590, 325)
+                )
+            ),
+            timeLine("10:00", 500),
+            timeLine("10:05", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertEquals(2, result.priceAxisAnchors.size)
+        assertEquals(listOf(1480, 1555), result.priceAxisAnchors.map { it.xCenterPx })
+        assertTrue(result.priceAxisAnchors.all {
+            it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+        })
+    }
+
+    @Test
+    fun usesElementBoxUnionForCompositeDateTimeTicksInOneOcrLine() {
+        val elements = listOf(
+            OcrElementBox("20", 100, 850, 120, 875),
+            OcrElementBox("Dec", 122, 850, 150, 875),
+            OcrElementBox("2026", 152, 850, 190, 875),
+            OcrElementBox("10:00", 192, 850, 235, 875),
+            OcrElementBox("20", 300, 850, 320, 875),
+            OcrElementBox("Dec", 322, 850, 350, 875),
+            OcrElementBox("2026", 352, 850, 390, 875),
+            OcrElementBox("10:05", 392, 850, 435, 875)
+        )
+        val lines = listOf(
+            header,
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 420),
+            OcrLine("20 Dec 2026 10:00 20 Dec 2026 10:05", 100, 850, 435, 875, elements)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertEquals(2, result.timeAxisAnchors.size)
+        assertEquals(listOf("20 Dec 2026 10:00", "20 Dec 2026 10:05"),
+            result.timeAxisAnchors.map { it.label })
+        assertEquals(listOf(167, 367), result.timeAxisAnchors.map { it.xCenterPx })
+        assertTrue(result.timeAxisAnchors.all {
+            it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+        })
+    }
+
+    @Test
     fun marksTokenPositionEstimatedWhenOneOcrLineContainsMultiplePriceLabels() {
         val lines = listOf(
             header,
