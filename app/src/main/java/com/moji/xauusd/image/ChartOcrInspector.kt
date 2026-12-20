@@ -419,15 +419,48 @@ object ChartOcrInspector {
         val dates = timeAxisLines.flatMap { line ->
             dateRegex.findAll(line.text).map { it.value }.toList()
         }.distinct()
-        val hasEnoughTimeAxisLabels = if (timeframe == "D1") dates.size >= 2 else times.size >= 2
+        // Keep OCR acceptance aligned with the downstream calibrators. Both price and
+        // intraday time fits require at least three exact OCR boxes; a line-level text-offset
+        // estimate is not sufficient geometry and clock-only labels cannot define absolute time.
+        val exactPriceAnchors = priceAxisAnchors.filter {
+            it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+        }
+        val timeCalibrationAnchors = when (timeframe) {
+            "D1" -> timeAxisAnchors.filter {
+                it.kind == TimeAxisLabelKind.DATE &&
+                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+            }
+            else -> timeAxisAnchors.filter {
+                it.kind == TimeAxisLabelKind.DATE_TIME &&
+                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+            }
+        }
 
         val reasons = buildList {
             if (symbol == null) add("برچسب دقیق XAUUSD در تصویر خوانده نشد.")
             if (timeframe == null) add("تایم‌فریم از نوشتهٔ تصویر قابل تشخیص نیست.")
-            if (prices.size < 2) add("حداقل دو برچسب قیمت در حاشیهٔ محور قیمت پیدا نشد.")
-            if (!hasEnoughTimeAxisLabels) {
-                add(if (timeframe == "D1") "حداقل دو برچسب تاریخ در محور افقی نمودار روزانه پیدا نشد."
-                    else "حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
+            if (priceAxisAnchors.size < 3) {
+                add("حداقل سه برچسب قیمت برای کالیبراسیون محور لازم است.")
+            }
+            if (exactPriceAnchors.size != priceAxisAnchors.size) {
+                add("موقعیت حداقل یک برچسب قیمت فقط تخمینی است؛ مختصات دقیق OCR لازم است.")
+            }
+            if (priceAxisAnchors.map { it.side }.distinct().size > 1) {
+                add("برچسب‌های دو محور قیمت چپ و راست قابل ترکیب نیستند.")
+            }
+            if (timeCalibrationAnchors.size < 3) {
+                add(if (timeframe == "D1") {
+                    "حداقل سه لنگر دقیق تاریخ برای محور روزانه لازم است."
+                } else {
+                    "حداقل سه لنگر دقیق شامل تاریخ و ساعت برای کالیبراسیون محور زمان لازم است."
+                })
+            }
+            if (timeCalibrationAnchors.size != timeAxisAnchors.size) {
+                add(if (timeframe == "D1") {
+                    "برچسب‌های تاریخ/زمان روزانه مختلط یا دارای مختصات تخمینی‌اند."
+                } else {
+                    "محور زمان شامل برچسب ساعتِ بدون تاریخ یا مختصات تخمینی است."
+                })
             }
         }
         return ChartTextAssessment(
