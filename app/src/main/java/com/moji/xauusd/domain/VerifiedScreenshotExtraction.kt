@@ -2,9 +2,12 @@ package com.moji.xauusd.domain
 
 /**
  * Provenance envelope for a complete screenshot-derived candle series.
- * Only the verified extraction pipeline should create this after pixel/OHLC/time checks.
+ *
+ * The constructor is deliberately private. Until the real bitmap -> geometry -> axis ->
+ * OHLC/time pipeline is implemented and independently validated, no application caller
+ * can manufacture evidence that opens AnalysisGate.
  */
-class VerifiedScreenshotExtraction internal constructor(
+class VerifiedScreenshotExtraction private constructor(
     val sourceImageSha256ByTimeframe: Map<Timeframe, String>,
     val visibleCandleCounts: Map<Timeframe, Int>,
     val priceAxisVerified: Set<Timeframe>,
