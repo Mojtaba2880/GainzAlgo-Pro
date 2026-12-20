@@ -68,8 +68,30 @@ object ScreenshotCandleSeriesMapper {
         if (ohlc.isEmpty()) {
             return Result.failure(IllegalArgumentException("No screenshot-derived OHLC candidates were supplied."))
         }
-        if (ohlc.zipWithNext().any { (a, b) -> a.pixelBounds.left >= b.pixelBounds.left }) {
-            return Result.failure(IllegalArgumentException("Candle pixels are not ordered left to right."))
+        if (ohlc.any { it.pixelBounds.left < 0 || it.pixelBounds.left > it.pixelBounds.right }) {
+            return Result.failure(IllegalArgumentException("A candle has invalid horizontal pixel bounds."))
+        }
+        if (ohlc.zipWithNext().any { (a, b) ->
+                a.pixelBounds.left >= b.pixelBounds.left || a.pixelBounds.right >= b.pixelBounds.left
+            }) {
+            return Result.failure(IllegalArgumentException("Candle pixels overlap or are not ordered left to right."))
+        }
+        for ((index, candle) in ohlc.withIndex()) {
+            val values = listOf(candle.open, candle.high, candle.low, candle.close)
+            if (values.any { !it.isFinite() || it <= 0.0 } ||
+                candle.high < maxOf(candle.open, candle.close) ||
+                candle.low > minOf(candle.open, candle.close) ||
+                candle.high <= candle.low
+            ) {
+                return Result.failure(IllegalArgumentException("Candle $index contains invalid OHLC values."))
+            }
+            val directionMatchesBody = when (candle.direction) {
+                CandlePixelDirection.BULLISH -> candle.close > candle.open
+                CandlePixelDirection.BEARISH -> candle.close < candle.open
+            }
+            if (!directionMatchesBody) {
+                return Result.failure(IllegalArgumentException("Candle $index body conflicts with its pixel direction."))
+            }
         }
 
         val mapped = mutableListOf<ScreenshotCandleOhlcTime>()
