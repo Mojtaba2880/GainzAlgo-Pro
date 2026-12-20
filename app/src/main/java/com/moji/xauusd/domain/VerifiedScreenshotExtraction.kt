@@ -24,6 +24,11 @@ class VerifiedScreenshotExtraction private constructor(
             !ohlcSeriesVerified.containsAll(required)
         ) return false
 
+        val requiredHashes = required.map { timeframe ->
+            sourceImageSha256ByTimeframe[timeframe]?.lowercase() ?: return false
+        }
+        if (requiredHashes.distinct().size != requiredHashes.size) return false
+
         return required.all { timeframe ->
             val record = records[timeframe] ?: return@all false
             if (record.timeframe != timeframe) return@all false
