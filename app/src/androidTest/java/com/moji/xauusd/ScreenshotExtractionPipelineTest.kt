@@ -44,6 +44,7 @@ class ScreenshotExtractionPipelineTest {
                 rejectionReasons = emptyList(),
                 imageWidthPx = sourceWidth,
                 imageHeightPx = sourceHeight,
+                sourceImageSha256 = "a".repeat(64),
                 priceAxisAnchors = listOf(
                     PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
                     PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
@@ -91,6 +92,30 @@ class ScreenshotExtractionPipelineTest {
         }
     }
 
+    @Test fun rejectsOcrAssessmentFromDifferentScreenshotWithMatchingDimensions() {
+        val bitmap = Bitmap.createBitmap(91, 96, Bitmap.Config.ARGB_8888)
+        try {
+            val record = ChartImageRecord(
+                Timeframe.M5, "unused", "b".repeat(64), 160, 120, 1L, true, true
+            )
+            val ocr = ChartTextAssessment(
+                "XAUUSD M5", "XAUUSD", "M5", emptyList(), emptyList(), true, emptyList(),
+                imageWidthPx = 160, imageHeightPx = 120,
+                sourceImageSha256 = "c".repeat(64)
+            )
+            val config = ScreenshotExtractionConfig(
+                Timeframe.M5, BitmapPlotBounds(10, 10, 100, 105),
+                CandlePixelColorProfile(mapOf(0x20c060 to CandlePixelDirection.BULLISH, 0xe04444 to CandlePixelDirection.BEARISH)),
+                300_000L, ZoneId.of("UTC"), ScreenshotTimestampConvention.BAR_OPEN, 1.0, 1.0
+            )
+            val result = ScreenshotExtractionPipeline.extract(bitmap, record, ocr, config)
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("exact source screenshot SHA-256"))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun rejectsWhenOcrCoordinatesAreNotInOriginalScreenshotSpace() {
         val bitmap = Bitmap.createBitmap(91, 96, Bitmap.Config.ARGB_8888)
         try {
@@ -99,7 +124,8 @@ class ScreenshotExtractionPipelineTest {
             )
             val ocr = ChartTextAssessment(
                 "XAUUSD M5", "XAUUSD", "M5", emptyList(), emptyList(), true, emptyList(),
-                imageWidthPx = 80, imageHeightPx = 60
+                imageWidthPx = 80, imageHeightPx = 60,
+                sourceImageSha256 = "b".repeat(64)
             )
             val config = ScreenshotExtractionConfig(
                 Timeframe.M5, BitmapPlotBounds(10, 10, 100, 105),
