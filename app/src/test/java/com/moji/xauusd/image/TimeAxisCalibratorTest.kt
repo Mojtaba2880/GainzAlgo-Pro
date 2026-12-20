@@ -22,6 +22,44 @@ class TimeAxisCalibratorTest {
         assertNull(model.pixelXAt(model.minimumEpochMillis - 1))
     }
 
+    @Test fun rejectsImpossibleCalendarDatesInsteadOfNormalizingToMonthEnd() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("31 Feb 2026 10:00", 100),
+                anchor("01 Mar 2026 11:00", 200),
+                anchor("02 Mar 2026 12:00", 300)
+            ),
+            800, 900, zone, 1.0
+        )
+
+        assertTrue(result is TimeAxisCalibrationResult.Rejected)
+        assertTrue((result as TimeAxisCalibrationResult.Rejected).reasons.any {
+            it.contains("Every time-axis label")
+        })
+    }
+
+    @Test fun acceptsLeapDayOnlyForLeapYears() {
+        val validLeapYear = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("28 Feb 2024 10:00", 100),
+                anchor("29 Feb 2024 10:00", 200),
+                anchor("01 Mar 2024 10:00", 300)
+            ),
+            800, 900, zone, 1.0
+        )
+        val invalidCommonYear = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("28 Feb 2023 10:00", 100),
+                anchor("29 Feb 2023 10:00", 200),
+                anchor("01 Mar 2023 10:00", 300)
+            ),
+            800, 900, zone, 1.0
+        )
+
+        assertTrue(validLeapYear is TimeAxisCalibrationResult.Candidate)
+        assertTrue(invalidCommonYear is TimeAxisCalibrationResult.Rejected)
+    }
+
     @Test fun rejectsDateOnlyClockOnlyAndMissingYearLabels() {
         val result = TimeAxisCalibrator.fit(
             listOf(
