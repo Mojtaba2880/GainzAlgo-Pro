@@ -57,7 +57,7 @@ object ScreenshotExtractionPipeline {
      * Decode exactly the user-selected plot rectangle at native resolution.
      * Bounds are inclusive and screenshot-relative. The file's decoded dimensions must
      * match the immutable intake record; oversized crops are rejected before allocation.
-     * The caller remains responsible for verifying the file SHA-256 immediately beforehand.
+     * The decoder verifies the file SHA-256 itself before decoding the selected region.
      */
     fun decodePlotCrop(
         imageFile: File,
