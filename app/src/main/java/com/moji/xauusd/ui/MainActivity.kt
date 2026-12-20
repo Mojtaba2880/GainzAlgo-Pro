@@ -38,6 +38,7 @@ import com.moji.xauusd.image.CandlePixelColorProfile
 import com.moji.xauusd.image.CandlePixelDirection
 import com.moji.xauusd.image.ScreenshotTimeAxisSettings
 import com.moji.xauusd.image.ScreenshotTimestampConvention
+import com.moji.xauusd.image.ScreenshotGeometryDiagnostic
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -329,12 +330,57 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { showTimeAxisSettings(record) }
             }
             card.addView(timeButton, layoutParams(top = 4))
+            val geometryButton = Button(this).apply {
+                text = "آزمایش هندسهٔ پیکسلی نمودار"
+                isAllCaps = false
+                isEnabled = savedBounds != null && savedProfile != null
+                alpha = if (isEnabled) 1f else 0.45f
+                setOnClickListener { runGeometryDiagnostic(record) }
+            }
+            card.addView(geometryButton, layoutParams(top = 4))
+            card.addView(text(
+                "این بررسی فقط اجزای رنگیِ کاندیدا را می‌شمارد؛ تأیید کندل یا استخراج OHLC نیست.",
+                11, Color.GRAY, top = 2
+            ))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(card)
             setPadding(0, dp(6), 0, 0)
         }
+    }
+
+    private fun runGeometryDiagnostic(record: ChartImageRecord) {
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ بررسی لغو شد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread({
+            val result = ScreenshotGeometryDiagnostic(store).inspect(record)
+            runOnUiThread {
+                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
+                result.onSuccess { geometry ->
+                    val detection = geometry.detection
+                    val message = buildString {
+                        append("اجزای هندسی کاندیدا: ${detection.candidates.size}")
+                        append("\\nگروه‌های رنگی ردشده: ${detection.rejectedColumnGroups}")
+                        detection.reason?.let { append("\\nنتیجه: ").append(it) }
+                        append("\\n\\nاین خروجی صرفاً تشخیصی است؛ تعداد کاندیداها معادل تعداد کندل‌های واقعی نیست و هیچ OHLC یا سیگنالی تولید نمی‌کند.")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("گزارش هندسهٔ تصویر ${record.timeframe.name}")
+                        .setMessage(message)
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }.onFailure { error ->
+                    Toast.makeText(
+                        this,
+                        error.message ?: "بررسی هندسهٔ تصویر ناموفق بود.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, "screenshot-geometry-diagnostic").start()
     }
 
     private fun showPlotSelector(record: ChartImageRecord) {
