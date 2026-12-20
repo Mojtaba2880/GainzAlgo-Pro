@@ -68,7 +68,7 @@ class ScreenshotExtractionPipelineTest {
                 timeframe = Timeframe.M5,
                 plotBounds = BitmapPlotBounds(10, 10, 100, 105),
                 colorProfile = CandlePixelColorProfile(
-                    mapOf(bullish and 0x00ffffff to CandlePixelDirection.BULLISH)
+                    mapOf(bullish and 0x00ffffff to CandlePixelDirection.BULLISH, 0xE04444 to CandlePixelDirection.BEARISH)
                 ),
                 timeframeDurationMillis = 300_000L,
                 zoneId = ZoneId.of("UTC"),
