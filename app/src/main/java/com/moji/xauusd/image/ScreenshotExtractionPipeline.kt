@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
+import android.os.Looper
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.market.Candle
@@ -70,6 +71,9 @@ object ScreenshotExtractionPipeline {
         record: ChartImageRecord,
         plotBounds: BitmapPlotBounds
     ): Result<Bitmap> = runCatching {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot plot decoding must run off the Android main thread."
+        }
         require(imageFile.isFile && imageFile.length() > 0L) {
             "Stored screenshot file is missing or empty."
         }
