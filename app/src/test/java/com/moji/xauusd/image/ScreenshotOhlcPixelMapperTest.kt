@@ -35,6 +35,29 @@ class ScreenshotOhlcPixelMapperTest {
         assertEquals(2399.0, candles[1].close, 1e-8)
     }
 
+    @Test fun acceptsMultipleObservedJpegShadesForEachDirection() {
+        val greenA = 0x20C060
+        val greenB = 0x24C365
+        val redA = 0xE04444
+        val redB = 0xE64A49
+        val candidates = listOf(
+            CandlePixelCandidate(10, 14, 120, 280, 160, 240, greenA, 40),
+            CandlePixelCandidate(20, 24, 180, 340, 220, 300, redB, 40)
+        )
+        val profile = CandlePixelColorProfile(
+            mapOf(
+                greenA to CandlePixelDirection.BULLISH,
+                greenB to CandlePixelDirection.BULLISH,
+                redA to CandlePixelDirection.BEARISH,
+                redB to CandlePixelDirection.BEARISH
+            )
+        )
+        val result = ScreenshotOhlcPixelMapper.map(candidates, profile, calibration())
+        assertTrue(result.isSuccess)
+        assertEquals(CandlePixelDirection.BULLISH, result.getOrThrow()[0].direction)
+        assertEquals(CandlePixelDirection.BEARISH, result.getOrThrow()[1].direction)
+    }
+
     @Test fun rejectsUnknownColorInsteadOfGuessingDirection() {
         val candidate = CandlePixelCandidate(10, 14, 120, 280, 160, 240, 0x123456, 40)
         val result = ScreenshotOhlcPixelMapper.map(
