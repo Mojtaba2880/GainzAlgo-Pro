@@ -18,9 +18,10 @@ The detector segments high-contrast chromatic connected components. It has not b
 
 ## Required before enabling analysis
 
-1. Validate the in-app plot selector on device and add supported chart-style/color-profile selection with ambiguity rejection; never infer bullish/bearish semantics from generic RGB thresholds.
-2. Validate detector precision/recall and exact visible-candle count against a labelled real-chart corpus spanning supported layouts, zoom levels, themes, annotations, and partial edge candles.
-3. Connect only fully verified OHLC/time series to `ImageOnlyScenarioEngine`; only that pipeline may construct provenance evidence and AnalysisGate must remain closed for incomplete results.
-4. Run regression, API 36 emulator, and physical-device verification.
+1. Validate plot selection, exact color sampling, timezone selection, and coordinate mapping across real device layouts. The current profile supports only chart bodies matching the two exact sampled colors; unsupported hollow/gradient styles must be rejected.
+2. Measure detector precision/recall and exact visible-candle count against a labelled real XAUUSD screenshot corpus spanning supported layouts, zoom levels, themes, annotations, partial edge candles, and chart providers. Synthetic fixtures are not a substitute.
+3. Derive price/time residual limits from the labelled corpus; independently verify timezone, timestamp convention, candle closure, and missing-bar/session-gap handling.
+4. Only after independent validation may the production provenance factory be added and validated OHLC/time series connected to `ImageOnlyScenarioEngine`; `AnalysisGate` must remain closed for incomplete or unvalidated results.
+5. Complete scenario/UI integration, regression, API 36 emulator, and target-device verification.
 
 No screenshot-derived OHLC, trading scenario, or signal is enabled by this bridge.
