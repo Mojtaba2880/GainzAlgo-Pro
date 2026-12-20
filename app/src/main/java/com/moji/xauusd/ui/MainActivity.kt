@@ -54,23 +54,41 @@ class MainActivity : ComponentActivity() {
     private var pendingTimeframe: Timeframe? = null
     private val ocrResults = mutableMapOf<Timeframe, ChartTextAssessment>()
 
+    private companion object {
+        // Prevent overlapping writes even if Android recreates the Activity during a save.
+        val imageSaveInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
         pendingTimeframe = null
         if (uri == null || timeframe == null) return@registerForActivityResult
-        runCatching { store.saveImage(uri, timeframe) }
-            .onSuccess { record ->
-                ocrResults.keys.filter { key ->
-                    key == record.timeframe ||
-                        (record.timeframe != Timeframe.D1 && key != Timeframe.D1 && key.order > record.timeframe.order)
-                }.toList().forEach(ocrResults::remove)
-                Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
-                render()
-                inspectRecord(record)
+        if (!imageSaveInProgress.compareAndSet(false, true)) {
+            Toast.makeText(this, "ذخیرهٔ تصویر قبلی هنوز در حال انجام است.", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        Toast.makeText(this, "ذخیرهٔ تصویر در پس‌زمینه آغاز شد.", Toast.LENGTH_SHORT).show()
+        Thread({
+            val saveResult = runCatching { store.saveImage(uri, timeframe) }
+            runOnUiThread {
+                try {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    saveResult.onSuccess { record ->
+                        ocrResults.keys.filter { key ->
+                            key == record.timeframe ||
+                                (record.timeframe != Timeframe.D1 && key != Timeframe.D1 && key.order > record.timeframe.order)
+                        }.toList().forEach(ocrResults::remove)
+                        Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
+                        render()
+                        inspectRecord(record)
+                    }.onFailure { error ->
+                        Toast.makeText(this, error.message ?: "ذخیره تصویر ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    imageSaveInProgress.set(false)
+                }
             }
-            .onFailure { error ->
-                Toast.makeText(this, error.message ?: "ذخیره تصویر ناموفق بود.", Toast.LENGTH_LONG).show()
-            }
+        }, "chart-image-save").start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -259,6 +277,10 @@ class MainActivity : ComponentActivity() {
             isEnabled = IntakePolicy.canAdd(timeframe, records)
             alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener {
+                if (imageSaveInProgress.get()) {
+                    Toast.makeText(this@MainActivity, "ذخیرهٔ تصویر قبلی هنوز در حال انجام است.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 pendingTimeframe = timeframe
                 imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
