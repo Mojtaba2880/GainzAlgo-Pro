@@ -101,7 +101,7 @@ class ScreenshotExtractionPipelineTest {
             )
             val config = ScreenshotExtractionConfig(
                 Timeframe.M5, BitmapPlotBounds(10, 10, 100, 105),
-                CandlePixelColorProfile(mapOf(0x20c060 to CandlePixelDirection.BULLISH)),
+                CandlePixelColorProfile(mapOf(0x20c060 to CandlePixelDirection.BULLISH, 0xe04444 to CandlePixelDirection.BEARISH)),
                 300_000L, ZoneId.of("UTC"), ScreenshotTimestampConvention.BAR_OPEN, 1.0, 1.0
             )
             val result = ScreenshotExtractionPipeline.extract(bitmap, record, ocr, config)
