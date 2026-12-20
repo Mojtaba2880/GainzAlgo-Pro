@@ -11,12 +11,21 @@ import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
 
-internal data class OcrLine(
+internal data class OcrElementBox(
     val text: String,
     val left: Int,
     val top: Int,
     val right: Int,
     val bottom: Int
+)
+
+internal data class OcrLine(
+    val text: String,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val elements: List<OcrElementBox> = emptyList()
 )
 
 enum class PriceAxisSide { LEFT, RIGHT }
@@ -128,7 +137,17 @@ object ChartOcrInspector {
             .addOnSuccessListener { result ->
                 val chartLines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                     val box = line.boundingBox ?: return@mapNotNull null
-                    OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
+                    OcrLine(
+                        line.text.trim(), box.left, box.top, box.right, box.bottom,
+                        line.elements.mapNotNull { element ->
+                            element.boundingBox?.let { elementBox ->
+                                OcrElementBox(
+                                    element.text.trim(), elementBox.left, elementBox.top,
+                                    elementBox.right, elementBox.bottom
+                                )
+                            }
+                        }
+                    )
                 }.filter { it.text.isNotEmpty() }
                 // A tight top-left crop improves timeframe recognition (notably M15 versus M5)
                 // when the full chart contains dense candles and a small title.
@@ -242,8 +261,43 @@ object ChartOcrInspector {
                 return (((line.left + line.right) / 2).coerceIn(0, imageWidth - 1)) to
                     AxisAnchorPositionMethod.OCR_LINE_CENTER
             }
-            // OCR supplies a box for the complete text line rather than each token.
-            // This is explicitly marked as an estimate; it is not an exact glyph coordinate.
+
+            // ML Kit exposes exact boxes for individual OCR elements. Use their union
+            // for a token or composite date-time label instead of estimating a character
+            // offset inside the much wider line box.
+            val elementRanges = mutableListOf<Pair<IntRange, OcrElementBox>>()
+            var searchFrom = 0
+            line.elements.forEach { element ->
+                val token = element.text.trim()
+                if (token.isNotEmpty()) {
+                    val tokenStart = line.text.indexOf(token, searchFrom, ignoreCase = true)
+                    if (tokenStart >= 0) {
+                        val tokenEnd = tokenStart + token.length
+                        elementRanges += (tokenStart until tokenEnd) to element
+                        searchFrom = tokenEnd
+                    }
+                }
+            }
+            val relevantElements = elementRanges.filter { (range, _) ->
+                range.first < endExclusive && range.last + 1 > start
+            }
+            if (relevantElements.isNotEmpty()) {
+                val coveredCharacters = relevantElements.flatMap { (range, _) ->
+                    (maxOf(range.first, start) until minOf(range.last + 1, endExclusive)).toList()
+                }.toSet()
+                val allLabelCharactersCovered = (start until endExclusive)
+                    .filter { !line.text[it].isWhitespace() }
+                    .all { it in coveredCharacters }
+                if (allLabelCharactersCovered) {
+                    val left = relevantElements.minOf { it.second.left }
+                    val right = relevantElements.maxOf { it.second.right }
+                    return ((left + right) / 2).coerceIn(0, imageWidth - 1) to
+                        AxisAnchorPositionMethod.OCR_LINE_CENTER
+                }
+            }
+
+            // The line box is not sufficient to locate one of several tokens. Keep the
+            // legacy estimate explicitly marked so calibrators continue rejecting it.
             val textLength = line.text.length.coerceAtLeast(1)
             val fraction = ((start + endExclusive) / 2.0 / textLength).coerceIn(0.0, 1.0)
             return (line.left + (line.right - line.left) * fraction).toInt()
