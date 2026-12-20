@@ -127,7 +127,7 @@ object ScreenshotCandleSeriesMapper {
                     segmentStart = index
                 }
                 else -> return Result.failure(IllegalArgumentException(
-                    "Visible candle interval at index $index is irregular or not aligned to the declared timeframe."
+                    "Visible candle interval at index $index is not exactly the declared timeframe; series rejected as irregular or unaligned."
                 ))
             }
         }
