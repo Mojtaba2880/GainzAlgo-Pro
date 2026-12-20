@@ -75,6 +75,12 @@ object ImageOnlyScenarioEngine {
         val optionalDailyRejection = screenshots["D1"]?.let(::optionalDailyRejection)
         val usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
         val errors = mutableListOf<String>()
+        val repeatedSourceHashes = usableScreenshots.values
+            .groupBy { it.sourceImageSha256.lowercase() }
+            .filterValues { it.size > 1 }
+        if (repeatedSourceHashes.isNotEmpty()) {
+            errors += "یک تصویر تکراری نمی‌تواند دادهٔ چند تایم‌فریم را تأمین کند."
+        }
         requiredTimeframes.filter { it !in usableScreenshots }
             .forEach { errors += "تصویر تایم‌فریم $it موجود نیست." }
 
