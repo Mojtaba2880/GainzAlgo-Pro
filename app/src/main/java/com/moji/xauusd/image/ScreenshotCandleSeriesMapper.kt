@@ -71,6 +71,12 @@ object ScreenshotCandleSeriesMapper {
         if (ohlc.any { it.pixelBounds.left < 0 || it.pixelBounds.left > it.pixelBounds.right }) {
             return Result.failure(IllegalArgumentException("A candle has invalid horizontal pixel bounds."))
         }
+        val clippedIndex = ohlc.indexOfFirst { it.pixelBounds.touchesPlotBoundary }
+        if (clippedIndex >= 0) {
+            return Result.failure(IllegalArgumentException(
+                "Candle $clippedIndex touches the plot boundary; its incomplete geometry cannot be assigned a timestamp."
+            ))
+        }
         if (ohlc.zipWithNext().any { (a, b) ->
                 a.pixelBounds.left >= b.pixelBounds.left || a.pixelBounds.right >= b.pixelBounds.left
             }) {
