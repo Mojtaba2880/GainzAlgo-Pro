@@ -43,6 +43,7 @@ class ImageOnlyScenarioEngineTest {
             },
             visibleCandleCount = candles.size,
             candles = candles,
+            segments = listOf(CandleIndexSegment(0, candles.lastIndex)),
             lastVisibleCandleClosed = true,
             extractionVerified = true,
             priceAxisCalibrationVerified = true,
@@ -117,6 +118,94 @@ class ImageOnlyScenarioEngineTest {
         val unfinishedResult = ImageOnlyScenarioEngine.analyze(unfinished)
         assertTrue(unfinishedResult is ImageOnlyScenarioResult.Rejected)
         assertTrue((unfinishedResult as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("بسته نشده") })
+    }
+
+    @Test fun scenarioUsesOnlyTheLatestContiguousSegmentAfterAnUnclassifiedGap() {
+        val screenshotsWithGap = validScreenshots().toMutableMap()
+        val originalM5 = screenshotsWithGap.getValue("M5")
+        val splitIndex = 20
+        val shiftedCandles = originalM5.candles.mapIndexed { index, candle ->
+            if (index >= splitIndex) candle.copy(epochMillis = candle.epochMillis + 300_000L)
+            else candle
+        }
+        screenshotsWithGap["M5"] = originalM5.copy(
+            candles = shiftedCandles,
+            segments = listOf(
+                CandleIndexSegment(0, splitIndex - 1),
+                CandleIndexSegment(splitIndex, shiftedCandles.lastIndex)
+            )
+        )
+
+        val latestOnlyScreenshots = validScreenshots().toMutableMap()
+        latestOnlyScreenshots["M5"] = originalM5.copy(
+            candles = shiftedCandles.drop(splitIndex),
+            candlePixelBounds = originalM5.candlePixelBounds.drop(splitIndex),
+            visibleCandleCount = shiftedCandles.size - splitIndex,
+            segments = listOf(CandleIndexSegment(0, shiftedCandles.size - splitIndex - 1))
+        )
+
+        val segmented = ImageOnlyScenarioEngine.analyze(screenshotsWithGap)
+        val latestOnly = ImageOnlyScenarioEngine.analyze(latestOnlyScreenshots)
+        assertTrue("Segmented input should remain analyzable when its latest segment is sufficient: $segmented",
+            segmented is ImageOnlyScenarioResult.Valid)
+        assertTrue(latestOnly is ImageOnlyScenarioResult.Valid)
+        val actual = (segmented as ImageOnlyScenarioResult.Valid).assessment
+        val expected = (latestOnly as ImageOnlyScenarioResult.Valid).assessment
+        assertEquals(expected.referencePrice, actual.referencePrice, 0.0)
+        assertEquals(expected.bullish.strengthPercent, actual.bullish.strengthPercent, 0.0)
+        assertEquals(expected.bearish.strengthPercent, actual.bearish.strengthPercent, 0.0)
+        assertEquals(expected.noTradePercent, actual.noTradePercent, 0.0)
+        assertEquals(expected.bullish.evidence, actual.bullish.evidence)
+        assertEquals(expected.bearish.evidence, actual.bearish.evidence)
+        assertTrue(actual.limitations.any {
+            it.contains("M5") && it.contains("فاصلهٔ زمانی نامشخص")
+        })
+    }
+
+    @Test fun rejectsWhenLatestContiguousSegmentHasFewerThanTenCandles() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        val splitIndex = 35
+        val shifted = m5.candles.mapIndexed { index, candle ->
+            if (index >= splitIndex) candle.copy(epochMillis = candle.epochMillis + 300_000L)
+            else candle
+        }
+        screenshots["M5"] = m5.copy(
+            candles = shifted,
+            segments = listOf(
+                CandleIndexSegment(0, splitIndex - 1),
+                CandleIndexSegment(splitIndex, shifted.lastIndex)
+            )
+        )
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("آخرین بخش پیوسته") && it.contains("۱۰ کندل")
+        })
+    }
+
+    @Test fun rejectsUnclassifiedGapThatIsNotAnExactTimeframeMultiple() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        val splitIndex = 20
+        val shifted = m5.candles.mapIndexed { index, candle ->
+            if (index >= splitIndex) candle.copy(epochMillis = candle.epochMillis + 60_000L)
+            else candle
+        }
+        screenshots["M5"] = m5.copy(
+            candles = shifted,
+            segments = listOf(
+                CandleIndexSegment(0, splitIndex - 1),
+                CandleIndexSegment(splitIndex, shifted.lastIndex)
+            )
+        )
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("مضرب صحیح تایم‌فریم")
+        })
     }
 
     @Test fun brokerOrLiveFeedIsNotAnInputToImageOnlyScenarioEngine() {
