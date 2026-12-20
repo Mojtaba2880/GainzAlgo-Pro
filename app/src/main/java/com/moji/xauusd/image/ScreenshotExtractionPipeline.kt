@@ -18,7 +18,7 @@ import java.time.ZoneId
 data class ScreenshotExtractionConfig(
     val timeframe: Timeframe,
     val plotBounds: BitmapPlotBounds,
-    val colorProfile: CandlePixelColorProfile,
+    val colorProfile: CandlePixelColorProfile? = null,
     val timeframeDurationMillis: Long,
     val zoneId: ZoneId,
     val timestampConvention: ScreenshotTimestampConvention,
@@ -150,10 +150,6 @@ object ScreenshotExtractionPipeline {
             config.maximumTimeResidualPixels > 0.0) {
             "Explicit positive axis calibration residual limits are required."
         }
-        require(config.colorProfile.validate() == null) {
-            config.colorProfile.validate() ?: "Explicit candle color profile is invalid."
-        }
-
         val priceCalibration = when (val result = PriceAxisCalibrator.fit(
             anchors = ocr.priceAxisAnchors,
             imageWidthPx = record.widthPx,
@@ -180,7 +176,6 @@ object ScreenshotExtractionPipeline {
         val localGeometry = BitmapCandleGeometryAdapter.detect(
             bitmap = bitmap,
             plotBounds = localBounds,
-            allowedRgbColors = config.colorProfile.directionByRgb.keys
         ).getOrThrow().detection
         val geometry = localGeometry.copy(
             candidates = localGeometry.candidates.map { candidate ->
@@ -204,9 +199,15 @@ object ScreenshotExtractionPipeline {
             "Fewer than $MINIMUM_CANDLES visible candle candidates were detected."
         }
 
+        // Prefer an explicitly selected profile when available; otherwise infer only
+        // an unambiguous conventional green/red theme from all detected candle components.
+        // Unknown palettes fail closed rather than assigning bullish/bearish direction.
+        val colorProfile = config.colorProfile ?: CandlePixelColorProfileInference
+            .infer(geometry.candidates).getOrThrow()
+
         val ohlc = ScreenshotOhlcPixelMapper.map(
             candidates = geometry.candidates,
-            colorProfile = config.colorProfile,
+            colorProfile = colorProfile,
             calibration = priceCalibration
         ).getOrThrow()
         val series = ScreenshotCandleSeriesMapper.map(
