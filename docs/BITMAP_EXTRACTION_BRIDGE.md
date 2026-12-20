@@ -10,6 +10,10 @@
 
 `MainActivity` also connects the stored image, saved plot bounds, optional explicit or inferred color profile, saved timezone/timestamp convention, and existing OCR assessment to `ScreenshotExtractionPipeline.extract`. The in-app action decodes the hash-verified native-resolution crop, maps candidate pixel geometry through OCR-derived price/time axis fits, and reports only the candidate count and fit residuals. Its residual ceiling is the image diagonal solely to expose candidate diagnostics; it is deliberately not a calibrated acceptance threshold. The output remains explicitly unverified, does not expose a trade signal, does not construct `VerifiedScreenshotExtraction`, and cannot open `AnalysisGate`. D1 is excluded from this candidate action because its daily-axis/date-label handling is not production-ready.
 
+Automatic candle-direction inference is limited to narrow green/red hue families: green 90–165 degrees and red at or below 12 degrees or at or above 348 degrees. Yellow/orange, blue/cyan, purple/pink, low-contrast and ambiguous colors fail closed rather than becoming bullish/bearish annotations.
+
+Time-axis date parsing uses strict calendar resolution. Impossible OCR dates (for example 31 February) and non-leap-year 29 February are rejected rather than normalized to another calendar date; valid leap-day handling is covered by regression tests.
+
 The OCR inspection now computes SHA-256 from the exact image file and attaches it to the assessment. The candidate pipeline rejects OCR anchors unless that hash matches the intake record, preventing same-dimension OCR results from another screenshot being reused. Time-axis calibration now requires at least three exact date-time OCR line-center anchors, allowing a fit residual to expose internal inconsistency; this geometric condition is not independent proof of OCR accuracy. Instrumentation coverage includes explicit rejection of cross-image OCR provenance.
 
 ## Corpus-source reconnaissance (2026-12-20)
@@ -82,3 +86,10 @@ ImageOnlyScenarioEngine now validates that those segments partition the complete
 `MarketStructureEngine` now exposes historical latest confirmed pivots separately from close-unbroken active swing levels, including a wick-swept flag. `ImageOnlyScenarioEngine` selects future activation/target candidates only from unbroken unswept levels; invalidation levels must be unbroken and lie on the structurally correct side of the reference close. Regression tests cover a wick-swept older high, a newer close-broken high, and a close-broken swing-low that must not become a bullish invalidation.
 
 These changes improve gap safety but do not validate chart extraction accuracy. They remain candidate/prototype functionality: no real-chart labelled benchmark, production provenance factory, scenario-pipeline/UI integration, release signing, or physical-device verification has been completed.
+
+
+## Latest verified CI evidence (2026-12-20)
+
+- CI #513: commit `e3a66223143e5d5c08a44c8b9ef751980ac2d168`; full success including hue-family rejection tests; debug artifact only.
+- CI #514: commit `5b0f188212467e2a8978d3e91e814c50e74bb541`; full success including strict impossible-date and leap-year tests; debug artifact only.
+- Neither CI run validates extraction accuracy on real charts or the target physical device. No production provenance factory or scenario pipeline/UI integration exists yet.
