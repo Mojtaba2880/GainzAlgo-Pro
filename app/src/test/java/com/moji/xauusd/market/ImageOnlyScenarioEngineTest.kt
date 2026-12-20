@@ -208,6 +208,53 @@ class ImageOnlyScenarioEngineTest {
         })
     }
 
+    @Test fun scenarioNeverUsesCloseBrokenSwingAsAnInvalidationLevel() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        val previous = m5.candles.dropLast(1)
+        val finalBar = m5.candles.last().copy(
+            open = 2301.0,
+            high = 2302.0,
+            low = 2298.0,
+            close = 2300.0
+        )
+        val dumpedCandles = previous + finalBar
+        val structure = MarketStructureEngine.analyze(dumpedCandles)
+        assertTrue(structure.dataValid)
+        assertTrue(
+            "The fixture must make the last confirmed swing low stale and above the final close.",
+            structure.latestConfirmedSwingLow!! > finalBar.close
+        )
+        assertTrue(
+            "Every prior swing low above the final close must be close-broken, not active.",
+            structure.activeSwingLows.none { it.price > finalBar.close }
+        )
+        screenshots["M5"] = m5.copy(candles = dumpedCandles)
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("The scenario should remain valid with unavailable bullish invalidation: $result",
+            result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+
+        assertEquals(finalBar.close, assessment.referencePrice, 0.0)
+        assertNull("A broken swing above price must not be used as bullish invalidation.",
+            assessment.bullish.invalidationLevel)
+        assessment.bullish.invalidationLevel?.let {
+            assertTrue(it < assessment.referencePrice)
+        }
+        assessment.bearish.invalidationLevel?.let {
+            assertTrue("Bearish invalidation must be above reference price.", it > assessment.referencePrice)
+        }
+        assessment.bullish.activationLevel?.let {
+            assertTrue("Bullish activation must be above reference price.", it > assessment.referencePrice)
+        }
+        assessment.bearish.activationLevel?.let {
+            assertTrue("Bearish activation must be below reference price.", it < assessment.referencePrice)
+        }
+        assertTrue(assessment.bullish.targetCandidates.all { it > assessment.referencePrice })
+        assertTrue(assessment.bearish.targetCandidates.all { it < assessment.referencePrice })
+    }
+
     @Test fun brokerOrLiveFeedIsNotAnInputToImageOnlyScenarioEngine() {
         val result = ImageOnlyScenarioEngine.analyze(validScreenshots())
         assertTrue(result is ImageOnlyScenarioResult.Valid)
