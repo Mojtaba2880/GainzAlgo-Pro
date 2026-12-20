@@ -381,8 +381,10 @@ class MainActivity : ComponentActivity() {
                 if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
                 result.onSuccess { geometry ->
                     val detection = geometry.detection
+                    val clippedCandidates = detection.candidates.count { it.touchesPlotBoundary }
                     val message = buildString {
                         append("اجزای هندسی کاندیدا: ${detection.candidates.size}")
+                        append("\nکاندیداهای بریده‌شده در لبه: ${clippedCandidates}")
                         append("\nگروه‌های رنگی ردشده: ${detection.rejectedColumnGroups}")
                         detection.reason?.let { append("\nنتیجه: ").append(it) }
                         append("\n\nاین خروجی صرفاً تشخیصی است؛ تعداد کاندیداها معادل تعداد کندل‌های واقعی نیست و هیچ OHLC یا سیگنالی تولید نمی‌کند.")
