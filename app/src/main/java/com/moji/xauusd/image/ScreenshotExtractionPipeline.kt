@@ -20,6 +20,14 @@ data class ScreenshotExtractionConfig(
     val maximumTimeResidualPixels: Double
 )
 
+data class ScreenshotTimeAxisSettings(
+    val zoneId: String,
+    val timestampConvention: ScreenshotTimestampConvention
+) {
+    fun validate(): String? = runCatching { ZoneId.of(zoneId) }
+        .fold(onSuccess = { null }, onFailure = { "An explicit valid chart timezone is required." })
+}
+
 /**
  * End-to-end screenshot extraction candidate. This is intentionally NOT verified provenance:
  * real-chart corpus validation, exact visible-candle recall, and device calibration are still
