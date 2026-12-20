@@ -53,7 +53,9 @@ data class ImageOnlyScenarioAssessment(
     val bearish: ScenarioCase,
     val noTradePercent: Double,
     val scoreLabel: String,
-    val limitations: List<String>
+    val limitations: List<String>,
+    /** Descriptive UTC/session statistics from the latest contiguous screenshot-derived M5 segment. */
+    val temporalAnalysis: TemporalAnalysisSnapshot
 )
 
 sealed interface ImageOnlyScenarioResult {
@@ -146,6 +148,19 @@ object ImageOnlyScenarioEngine {
         val m5Structure = structures.getValue("M5")
         val marketContext = runCatching { TechnicalFeatureEngine.analyze(m5Candles) }.getOrElse {
             return ImageOnlyScenarioResult.Rejected(listOf("ویژگی‌های تکنیکال M5 از تصویر قابل محاسبه نیست: ${it.message ?: "خطای نامشخص"}"))
+        }
+        // ScreenshotCandleSeriesMapper normalizes both BAR_OPEN and BAR_CLOSE source
+        // labels to the corresponding bar-open instant before constructing Candle.
+        // Temporal statistics therefore use normalized M5 timestamps and only the
+        // latest contiguous segment; no temporal pattern crosses an unclassified gap.
+        val temporalAnalysis = when (val temporal = TemporalAnalysisEngine.analyze(
+            m5Candles,
+            TemporalAnalysisConfig.xauusdM5Reference()
+        )) {
+            is TemporalAnalysisResult.Valid -> temporal.snapshot
+            is TemporalAnalysisResult.Rejected -> return ImageOnlyScenarioResult.Rejected(
+                listOf("تحلیل زمانی M5 از دادهٔ تصویری رد شد: ${temporal.reasons.joinToString("؛ ")}")
+            )
         }
 
         var bullishPoints = 0.0
@@ -304,10 +319,13 @@ object ImageOnlyScenarioEngine {
             limitations = listOf(
                 "فقط کندل‌ها و سطوح قابل‌مشاهده در تصاویر ورودی تحلیل شده‌اند؛ هیچ قیمت یا کندلی از بیرون تصویر افزوده نشده است.",
                 "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
-                "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است."
+                "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است.",
+                "تحلیل ساعت و روز صرفاً توصیفی است و فقط از آخرین بخش پیوستهٔ M5 تصویر محاسبه شده؛ زمان روز هیچ امتیاز یا جهت معاملاتی ایجاد نمی‌کند.",
+                "پنجره‌های توکیو، لندن و نیویورک زمان‌های مرجع عمومی‌اند، نه تقویم تعطیلات یا برنامهٔ معاملاتی بروکر."
             ) + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
                 "$timeframe: ${data.segments.size - 1} فاصلهٔ زمانی نامشخص؛ فقط آخرین قطعهٔ پیوسته تحلیل شد و نوع فاصله تعیین نشده است."
-            } + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" })
+            } + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" }),
+            temporalAnalysis = temporalAnalysis
         )
         return ImageOnlyScenarioResult.Valid(assessment)
     }
