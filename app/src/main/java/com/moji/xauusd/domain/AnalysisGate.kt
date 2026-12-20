@@ -19,6 +19,15 @@ object AnalysisGate {
             .filter { it !in records }
             .forEach { reasons += "تصویر تایم‌فریم ${it.name} دریافت نشده است." }
 
+        // A map key is not proof of the timeframe stored inside its value. Reject aliases
+        // and duplicate-image substitution instead of letting one screenshot satisfy several
+        // required timeframe slots.
+        records.forEach { (key, image) ->
+            if (key != image.timeframe) {
+                reasons += "کلید تایم‌فریم ${key.name} با تصویر ${image.timeframe.name} مطابقت ندارد."
+            }
+        }
+
         records.values.filter { it.timeframe != Timeframe.D1 }.forEach { image ->
             if (!image.horizontalLayout) reasons += "تصویر ${image.timeframe.name} افقی و عریض نیست."
             if (!image.resolutionAdequate) reasons += "وضوح تصویر ${image.timeframe.name} برای بررسی کافی نیست."
