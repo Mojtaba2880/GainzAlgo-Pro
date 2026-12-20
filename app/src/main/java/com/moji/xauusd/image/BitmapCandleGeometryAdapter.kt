@@ -33,7 +33,11 @@ data class BitmapCandleGeometryResult(
  * screenshot-relative coordinates. The detector enforces its 4-million-pixel cap.
  */
 object BitmapCandleGeometryAdapter {
-    fun detect(bitmap: Bitmap, plotBounds: BitmapPlotBounds): Result<BitmapCandleGeometryResult> {
+    fun detect(
+        bitmap: Bitmap,
+        plotBounds: BitmapPlotBounds,
+        allowedRgbColors: Set<Int>? = null
+    ): Result<BitmapCandleGeometryResult> {
         if (bitmap.isRecycled) {
             return Result.failure(IllegalArgumentException("Decoded chart bitmap has been recycled."))
         }
@@ -64,7 +68,8 @@ object BitmapCandleGeometryAdapter {
                 plotLeft = 0,
                 plotTop = 0,
                 plotRight = cropWidth - 1,
-                plotBottom = cropHeight - 1
+                plotBottom = cropHeight - 1,
+                allowedRgbColors = allowedRgbColors
             )
             val absolute = local.copy(
                 candidates = local.candidates.map { candidate ->
