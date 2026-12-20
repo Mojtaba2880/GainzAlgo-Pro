@@ -306,6 +306,20 @@ class ImageOnlyScenarioEngineTest {
         assertTrue(result is ImageOnlyScenarioResult.Valid)
     }
 
+    @Test fun optionalDailyImageWithInvalidTimezoneIsIgnoredWithoutBlockingCoreAnalysis() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["D1"] = series("D1", -1.0).copy(timeAxisZoneId = "Not/ARealZone")
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+
+        assertTrue("An invalid optional D1 timezone must not block required timeframes: $result",
+            result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any {
+            it.contains("D1") && it.contains("منطقهٔ زمانی محور D1 نامعتبر است")
+        })
+    }
+
     @Test fun malformedOptionalDailyImageIsIgnoredWithoutBlockingCoreAnalysis() {
         val screenshots = validScreenshots().toMutableMap()
         screenshots["D1"] = series("D1", -1.0).copy(
