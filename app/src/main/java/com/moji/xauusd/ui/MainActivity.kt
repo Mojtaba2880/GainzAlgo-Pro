@@ -10,6 +10,11 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.AdapterView
+import android.widget.Spinner
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.app.AlertDialog
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -31,10 +36,13 @@ import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.image.ChartTextAssessment
 import com.moji.xauusd.image.CandlePixelColorProfile
 import com.moji.xauusd.image.CandlePixelDirection
+import com.moji.xauusd.image.ScreenshotTimeAxisSettings
+import com.moji.xauusd.image.ScreenshotTimestampConvention
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ChartSessionStore
@@ -309,6 +317,18 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { showColorProfileSelector(record) }
             }
             card.addView(selectColors, layoutParams(top = 4))
+            val timeSettings = store.timeAxisSettings(record)
+            card.addView(text(
+                if (timeSettings == null) "منطقهٔ زمانی و مبنای زمان کندل: تنظیم نشده" else
+                    "منطقهٔ نمودار: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}",
+                12, if (timeSettings == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+            ))
+            val timeButton = Button(this).apply {
+                text = if (timeSettings == null) "تنظیم منطقهٔ زمانی نمودار" else "اصلاح تنظیمات زمان نمودار"
+                isAllCaps = false
+                setOnClickListener { showTimeAxisSettings(record) }
+            }
+            card.addView(timeButton, layoutParams(top = 4))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -477,6 +497,80 @@ class MainActivity : ComponentActivity() {
             }
         }
         dialog.setOnDismissListener { if (!preview.isRecycled) preview.recycle() }
+        dialog.show()
+    }
+
+    private fun showTimeAxisSettings(record: ChartImageRecord) {
+        val zones = listOf("انتخاب منطقهٔ زمانی نمودار…") + ZoneId.getAvailableZoneIds().sorted()
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                zones
+            )
+            setSelection(0)
+        }
+        val barOpen = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "زمان برچسب محور = زمان بازشدن کندل"
+        }
+        val barClose = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "زمان برچسب محور = زمان بسته‌شدن کندل"
+        }
+        val conventionGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            addView(barOpen)
+            addView(barClose)
+            clearCheck()
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            addView(text("منطقهٔ زمانی‌ای را انتخاب کن که خودِ نمودار با آن نمایش داده شده است؛ منطقهٔ زمانی گوشی لزوماً همان نیست.", 13, Color.DKGRAY))
+            addView(spinner, layoutParams(top = 8))
+            addView(text("مبنای timestamp برچسب‌های محور افقی:", 13, Color.DKGRAY, top = 12))
+            addView(conventionGroup)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("تنظیم محور زمان ${record.timeframe.name}")
+            .setView(panel)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره", null)
+            .create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.isEnabled = false
+            fun refreshEnabled() {
+                save.isEnabled = spinner.selectedItemPosition > 0 &&
+                    conventionGroup.checkedRadioButtonId != View.NO_ID
+            }
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) =
+                    refreshEnabled()
+                override fun onNothingSelected(parent: AdapterView<*>?) = refreshEnabled()
+            }
+            conventionGroup.setOnCheckedChangeListener { _, _ -> refreshEnabled() }
+            save.setOnClickListener {
+                val zone = zones.getOrNull(spinner.selectedItemPosition)
+                    ?.takeIf { spinner.selectedItemPosition > 0 } ?: return@setOnClickListener
+                val convention = when (conventionGroup.checkedRadioButtonId) {
+                    barOpen.id -> ScreenshotTimestampConvention.BAR_OPEN
+                    barClose.id -> ScreenshotTimestampConvention.BAR_CLOSE
+                    else -> return@setOnClickListener
+                }
+                val settings = ScreenshotTimeAxisSettings(zone, convention)
+                runCatching { store.saveTimeAxisSettings(record, settings) }
+                    .onSuccess {
+                        dialog.dismiss()
+                        Toast.makeText(this, "تنظیمات زمان برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        render()
+                    }
+                    .onFailure {
+                        Toast.makeText(this, it.message ?: "ذخیره تنظیمات زمان ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
         dialog.show()
     }
 
