@@ -10,11 +10,13 @@ data class CandlePixelColorProfile(
     val directionByRgb: Map<Int, CandlePixelDirection>
 ) {
     fun validate(): String? {
-        if (directionByRgb.size != 2 ||
-            directionByRgb.values.count { it == CandlePixelDirection.BULLISH } != 1 ||
-            directionByRgb.values.count { it == CandlePixelDirection.BEARISH } != 1
+        // JPEG palettes may contain multiple exact RGB shades for each direction.
+        // Preserve exact lookup so unobserved colors still fail closed.
+        if (directionByRgb.isEmpty() ||
+            directionByRgb.values.none { it == CandlePixelDirection.BULLISH } ||
+            directionByRgb.values.none { it == CandlePixelDirection.BEARISH }
         ) {
-            return "Explicit bullish and bearish candle colors are both required."
+            return "Observed bullish and bearish candle color families are both required."
         }
         if (directionByRgb.keys.any { it !in 0x000000..0xFFFFFF }) {
             return "Candle profile colors must be 24-bit RGB values."
