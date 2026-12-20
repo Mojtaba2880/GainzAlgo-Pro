@@ -12,6 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class ScreenshotPlotCropDecoderTest {
@@ -26,7 +28,7 @@ class ScreenshotPlotCropDecoderTest {
                 assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, output))
             }
             val record = ChartImageRecord(
-                Timeframe.M5, "unused", "a".repeat(64), 100, 80, 1L, true, true
+                Timeframe.M5, "unused", sha256(file), 100, 80, 1L, true, true
             )
             val crop = ScreenshotExtractionPipeline.decodePlotCrop(
                 file, record, BitmapPlotBounds(20, 10, 79, 59)
@@ -53,7 +55,7 @@ class ScreenshotPlotCropDecoderTest {
                 assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, output))
             }
             val record = ChartImageRecord(
-                Timeframe.H1, "unused", "b".repeat(64), 21, 20, 1L, true, true
+                Timeframe.H1, "unused", sha256(file), 21, 20, 1L, true, true
             )
             val result = ScreenshotExtractionPipeline.decodePlotCrop(
                 file, record, BitmapPlotBounds(1, 1, 18, 18)
@@ -75,7 +77,7 @@ class ScreenshotPlotCropDecoderTest {
                 assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, output))
             }
             val record = ChartImageRecord(
-                Timeframe.M5, "unused", "c".repeat(64), 2001, 2000, 1L, true, true
+                Timeframe.M5, "unused", sha256(file), 2001, 2000, 1L, true, true
             )
             val result = ScreenshotExtractionPipeline.decodePlotCrop(
                 file, record, BitmapPlotBounds(0, 0, 2000, 1999)
@@ -86,5 +88,40 @@ class ScreenshotPlotCropDecoderTest {
             source.recycle()
             file.delete()
         }
+    }
+
+    @Test fun rejectsScreenshotWhoseContentHashDoesNotMatchTheIntakeRecord() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("plot-crop-hash", ".png", context.cacheDir)
+        val source = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        try {
+            file.outputStream().use { output ->
+                assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+            val record = ChartImageRecord(
+                Timeframe.M5, "unused", "f".repeat(64), 24, 24, 1L, true, true
+            )
+            val result = ScreenshotExtractionPipeline.decodePlotCrop(
+                file, record, BitmapPlotBounds(1, 1, 20, 20)
+            )
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("SHA-256"))
+        } finally {
+            source.recycle()
+            file.delete()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
