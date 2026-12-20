@@ -13,20 +13,59 @@ data class ScreenshotCandleOhlcTime(
     val timestampEpochMillis: Long
 )
 
+data class ScreenshotCandleSegment(
+    val firstCandleIndex: Int,
+    val lastCandleIndex: Int
+)
+
+data class ScreenshotCandleTimeGap(
+    val afterCandleIndex: Int,
+    val beforeCandleIndex: Int,
+    val previousTimestampEpochMillis: Long,
+    val nextTimestampEpochMillis: Long,
+    /** Number of timeframe-sized timestamp slots between observed candles; no candles are synthesized. */
+    val unobservedBarIntervals: Long
+)
+
+data class SegmentedScreenshotCandleSeries(
+    val candles: List<ScreenshotCandleOhlcTime>,
+    val segments: List<ScreenshotCandleSegment>,
+    val gaps: List<ScreenshotCandleTimeGap>
+)
+
 /**
  * Joins pixel-derived OHLC candidates to the independently calibrated screenshot time axis.
- * The caller must supply the timeframe duration and timestamp convention explicitly.
- * Every candle center must lie inside observed time-axis coverage, and adjacent visible
- * candles must map to exactly one expected interval. Any gap/irregularity is rejected rather
- * than interpolated or silently repaired.
+ * Gaps that are exact multiples of the timeframe are retained as unclassified segment
+ * boundaries. The mapper never decides whether such a gap is a market closure or missing data,
+ * and never inserts, pads, or extrapolates candles across it.
  */
 object ScreenshotCandleSeriesMapper {
+    /** Strict legacy mapping: callers requiring a single continuous series still reject every gap. */
     fun map(
         ohlc: List<ScreenshotOhlcCandidate>,
         timeAxis: CalibratedTimeAxisCandidate,
         expectedBarDurationMillis: Long,
         convention: ScreenshotTimestampConvention
-    ): Result<List<ScreenshotCandleOhlcTime>> {
+    ): Result<List<ScreenshotCandleOhlcTime>> =
+        mapSegmented(ohlc, timeAxis, expectedBarDurationMillis, convention).mapCatching { series ->
+            if (series.gaps.isNotEmpty()) {
+                throw IllegalArgumentException(
+                    "Visible candle interval is not exactly the declared timeframe; series rejected."
+                )
+            }
+            series.candles
+        }
+
+    /**
+     * Preserves all and only visible OHLC candidates while partitioning them at exact,
+     * timeframe-aligned gaps. Non-integral or non-positive intervals remain hard failures.
+     */
+    fun mapSegmented(
+        ohlc: List<ScreenshotOhlcCandidate>,
+        timeAxis: CalibratedTimeAxisCandidate,
+        expectedBarDurationMillis: Long,
+        convention: ScreenshotTimestampConvention
+    ): Result<SegmentedScreenshotCandleSeries> {
         if (expectedBarDurationMillis <= 0L) {
             return Result.failure(IllegalArgumentException("Expected timeframe duration must be positive."))
         }
@@ -57,21 +96,42 @@ object ScreenshotCandleSeriesMapper {
             )
         }
 
-        for (index in 1 until mapped.size) {
-            val delta = runCatching {
-                Math.subtractExact(mapped[index].timestampEpochMillis, mapped[index - 1].timestampEpochMillis)
-            }.getOrElse {
-                return Result.failure(IllegalArgumentException("Visible candle timestamp difference overflows at index $index."))
-            }
-            if (delta != expectedBarDurationMillis) {
-                return Result.failure(IllegalArgumentException(
-                    "Visible candle interval at index $index is not exactly the declared timeframe; series rejected."
-                ))
-            }
-        }
         if (mapped.any { it.timestampEpochMillis <= 0L }) {
             return Result.failure(IllegalArgumentException("A mapped candle timestamp is not a positive epoch value."))
         }
-        return Result.success(mapped)
+
+        val segments = mutableListOf<ScreenshotCandleSegment>()
+        val gaps = mutableListOf<ScreenshotCandleTimeGap>()
+        var segmentStart = 0
+        for (index in 1 until mapped.size) {
+            val previous = mapped[index - 1]
+            val current = mapped[index]
+            val delta = runCatching {
+                Math.subtractExact(current.timestampEpochMillis, previous.timestampEpochMillis)
+            }.getOrElse {
+                return Result.failure(IllegalArgumentException(
+                    "Visible candle timestamp difference overflows at index $index."
+                ))
+            }
+            when {
+                delta == expectedBarDurationMillis -> Unit
+                delta > expectedBarDurationMillis && delta % expectedBarDurationMillis == 0L -> {
+                    segments += ScreenshotCandleSegment(segmentStart, index - 1)
+                    gaps += ScreenshotCandleTimeGap(
+                        afterCandleIndex = index - 1,
+                        beforeCandleIndex = index,
+                        previousTimestampEpochMillis = previous.timestampEpochMillis,
+                        nextTimestampEpochMillis = current.timestampEpochMillis,
+                        unobservedBarIntervals = delta / expectedBarDurationMillis - 1L
+                    )
+                    segmentStart = index
+                }
+                else -> return Result.failure(IllegalArgumentException(
+                    "Visible candle interval at index $index is irregular or not aligned to the declared timeframe."
+                ))
+            }
+        }
+        segments += ScreenshotCandleSegment(segmentStart, mapped.lastIndex)
+        return Result.success(SegmentedScreenshotCandleSeries(mapped, segments, gaps))
     }
 }
