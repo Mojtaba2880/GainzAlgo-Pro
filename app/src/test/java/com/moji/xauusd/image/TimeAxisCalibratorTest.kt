@@ -60,6 +60,17 @@ class TimeAxisCalibratorTest {
         assertTrue(invalidCommonYear is TimeAxisCalibrationResult.Rejected)
     }
 
+    @Test fun strictFullYearHelpersRejectYearlessAndImpossibleIntradayDates() {
+        assertTrue(TimeAxisCalibrator.hasStrictFullYearDateTime("20 Dec 2026 10:00"))
+        assertFalse(TimeAxisCalibrator.hasStrictFullYearDateTime("20 Dec 10:00"))
+        assertFalse(TimeAxisCalibrator.hasStrictFullYearDateTime("31 Feb 2026 10:00"))
+        assertFalse(TimeAxisCalibrator.hasStrictFullYearDateTime("20 Dec 2026"))
+
+        assertTrue(TimeAxisCalibrator.hasStrictFullYearDate("29 Feb 2024"))
+        assertFalse(TimeAxisCalibrator.hasStrictFullYearDate("29 Feb 2023"))
+        assertFalse(TimeAxisCalibrator.hasStrictFullYearDate("29 Feb"))
+    }
+
     @Test fun rejectsDateOnlyClockOnlyAndMissingYearLabels() {
         val result = TimeAxisCalibrator.fit(
             listOf(
