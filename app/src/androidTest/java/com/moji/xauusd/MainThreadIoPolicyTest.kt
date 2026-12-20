@@ -1,0 +1,45 @@
+package com.moji.xauusd
+
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.ChartOcrInspector
+import com.moji.xauusd.storage.ChartSessionStore
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class MainThreadIoPolicyTest {
+    private fun captureMainThreadFailure(action: () -> Unit): Throwable? {
+        var failure: Throwable? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            failure = runCatching(action).exceptionOrNull()
+        }
+        return failure
+    }
+
+    @Test fun imagePersistenceRejectsMainThreadInvocation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = ChartSessionStore(context)
+        val failure = captureMainThreadFailure {
+            store.saveImage(Uri.parse("content://must-not-be-opened"), Timeframe.M5)
+        }
+
+        assertTrue("Expected a main-thread policy failure, got: $failure", failure is IllegalStateException)
+        assertTrue(failure?.message.orEmpty().contains("Android main thread"))
+    }
+
+    @Test fun screenshotOcrRejectsMainThreadInvocationBeforeDecoding() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val missingFile = File(context.cacheDir, "must-not-be-opened.png")
+        val failure = captureMainThreadFailure {
+            ChartOcrInspector.inspect(context, missingFile) { }
+        }
+
+        assertTrue("Expected a main-thread policy failure, got: $failure", failure is IllegalStateException)
+        assertTrue(failure?.message.orEmpty().contains("Android main thread"))
+    }
+}
