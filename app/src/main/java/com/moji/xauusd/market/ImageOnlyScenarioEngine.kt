@@ -345,6 +345,9 @@ object ImageOnlyScenarioEngine {
     private fun optionalDailyRejection(data: ScreenshotTimeframeData): String? {
         if (data.timeframe != "D1") return "شناسهٔ تایم‌فریم نامعتبر است."
         if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) return "هش تصویر معتبر نیست."
+        if (runCatching { ZoneId.of(data.timeAxisZoneId) }.isFailure) {
+            return "منطقهٔ زمانی محور D1 نامعتبر است."
+        }
         if (data.imageWidthPx <= 0 || data.imageHeightPx <= 0 ||
             data.plotBounds.left < 0 || data.plotBounds.top < 0 ||
             data.plotBounds.right >= data.imageWidthPx || data.plotBounds.bottom >= data.imageHeightPx ||
