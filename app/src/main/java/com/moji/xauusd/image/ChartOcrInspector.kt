@@ -65,12 +65,14 @@ object ChartOcrInspector {
     private const val MAX_OCR_DIMENSION = 2048
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        var sourceWidth = 0
+        var sourceHeight = 0
         val bitmap = runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) { "فایل تصویر قابل رمزگشایی نیست." }
-            val sourceWidth = bounds.outWidth
-            val sourceHeight = bounds.outHeight
+            sourceWidth = bounds.outWidth
+            sourceHeight = bounds.outHeight
             var sample = 1
             while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_OCR_DIMENSION) {
                 sample *= 2
