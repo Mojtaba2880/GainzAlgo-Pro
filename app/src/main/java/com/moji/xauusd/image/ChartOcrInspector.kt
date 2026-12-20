@@ -81,6 +81,14 @@ object ChartOcrInspector {
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
+
+    /** Ensure the file still contains the bytes represented by the OCR provenance hash. */
+    internal fun matchesSourceSha256(file: File, expectedSha256: String): Boolean {
+        if (!expectedSha256.matches(Regex("[a-fA-F0-9]{64}"))) return false
+        return runCatching { sha256(file).equals(expectedSha256, ignoreCase = true) }
+            .getOrDefault(false)
+    }
+
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var sourceWidth = 0
@@ -97,10 +105,15 @@ object ChartOcrInspector {
             while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_OCR_DIMENSION) {
                 sample *= 2
             }
-            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }) ?: error("خواندن bitmap تصویر ناموفق بود.")
+            if (sourceImageSha256 == null || !matchesSourceSha256(file, sourceImageSha256!!)) {
+                decoded.recycle()
+                error("Screenshot changed while its OCR bitmap was being decoded.")
+            }
+            decoded
         }.getOrElse {
             recognizer.close()
             callback(Result.failure(it))
