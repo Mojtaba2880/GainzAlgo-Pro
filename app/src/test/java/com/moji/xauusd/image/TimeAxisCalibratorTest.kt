@@ -66,4 +66,29 @@ class TimeAxisCalibratorTest {
     private fun InstantMillis(label: String): Long =
         java.time.LocalDateTime.parse(label, java.time.format.DateTimeFormatter.ofPattern("d MMM uuuu HH:mm", java.util.Locale.ENGLISH))
             .atZone(zone).toInstant().toEpochMilli()
+
+    @Test fun rejectsLocalTimesInsideDaylightSavingGap() {
+        val dublin = ZoneId.of("Europe/Dublin")
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("29 Mar 2026 00:30", 100),
+                anchor("29 Mar 2026 01:30", 300)
+            ),
+            800, 900, dublin, 1.0
+        )
+        assertTrue(result is TimeAxisCalibrationResult.Rejected)
+    }
+
+    @Test fun rejectsLocalTimesAmbiguousDuringDaylightSavingOverlap() {
+        val dublin = ZoneId.of("Europe/Dublin")
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("25 Oct 2026 00:30", 100),
+                anchor("25 Oct 2026 01:30", 300),
+                anchor("25 Oct 2026 02:30", 500)
+            ),
+            800, 900, dublin, 1.0
+        )
+        assertTrue(result is TimeAxisCalibrationResult.Rejected)
+    }
 }
