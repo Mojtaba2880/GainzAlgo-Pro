@@ -87,6 +87,8 @@ class ScreenshotExtractionPipelineTest {
             assertEquals(16, candidate.candlePixelBounds.first().left + 1)
             assertEquals(88, candidate.candlePixelBounds.last().left + 1)
             assertEquals(300_000L, candidate.candles[1].epochMillis - candidate.candles[0].epochMillis)
+            assertEquals(listOf(ScreenshotCandleSegment(0, 9)), candidate.segments)
+            assertTrue(candidate.timeGaps.isEmpty())
         } finally {
             bitmap.recycle()
         }
