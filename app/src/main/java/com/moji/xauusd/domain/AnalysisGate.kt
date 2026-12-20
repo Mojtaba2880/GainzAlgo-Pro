@@ -29,12 +29,9 @@ object AnalysisGate {
             }
         }
 
-        val requiredHashes = records
-            .filterKeys { it in required }
-            .values
-            .map { it.sha256.lowercase() }
-        if (requiredHashes.size != requiredHashes.distinct().size) {
-            reasons += "یک تصویر تکراری نمی‌تواند بیش از یک تایم‌فریم الزامی را تأمین کند."
+        val sourceHashes = records.values.map { it.sha256.lowercase() }
+        if (sourceHashes.size != sourceHashes.distinct().size) {
+            reasons += "یک تصویر تکراری نمی‌تواند بیش از یک تایم‌فریم را تأمین کند."
         }
 
         records.values.filter { it.timeframe != Timeframe.D1 }.forEach { image ->
