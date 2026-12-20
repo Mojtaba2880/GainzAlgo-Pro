@@ -41,7 +41,7 @@ This is intentional: a same-module caller must not be able to fabricate booleans
 
 ## Why this is not production extraction
 
-The detector segments high-contrast chromatic connected components. It has not been validated against a labelled corpus of real XAUUSD screenshots and can confuse chart annotations, zones, or other colored objects with candles. A caller-supplied plot rectangle is still required. A saved chart-specific color profile is optional for the conventional green/red palette; unsupported or ambiguous palettes remain rejected. No automatic plot-bound detector has been validated or connected. OCR anchors and axis fits remain candidates until independently benchmarked.
+The detector segments high-contrast chromatic connected components. A geometrically valid component touching any selected-plot edge is now retained once as an incomplete visible candidate and marked `touchesPlotBoundary`; it contributes to the visible candidate diagnostic but cannot be mapped to OHLC. The pipeline and OHLC mapper fail closed when any such incomplete candidate is present. Edge components without a sufficiently dense visible body remain rejected. This boundary handling has synthetic regressions for all four edges and a bodyless wick. It has not been validated against a labelled corpus of real XAUUSD screenshots and can still confuse chart annotations, zones, or other colored objects with candles. A caller-supplied plot rectangle is still required. A saved chart-specific color profile is optional for the conventional green/red palette; unsupported or ambiguous palettes remain rejected. No automatic plot-bound detector has been validated or connected. OCR anchors and axis fits remain candidates until independently benchmarked.
 
 ## Required before enabling analysis
 
@@ -93,3 +93,10 @@ These changes improve gap safety but do not validate chart extraction accuracy. 
 - CI #513: commit `e3a66223143e5d5c08a44c8b9ef751980ac2d168`; full success including hue-family rejection tests; debug artifact only.
 - CI #514: commit `5b0f188212467e2a8978d3e91e814c50e74bb541`; full success including strict impossible-date and leap-year tests; debug artifact only.
 - Neither CI run validates extraction accuracy on real charts or the target physical device. No production provenance factory or scenario pipeline/UI integration exists yet.
+
+
+## Partial candle candidates at plot boundaries (2026-12-20)
+
+A valid candle-like component touching the selected plot boundary is no longer silently discarded. It is counted once in geometry diagnostics and carries `touchesPlotBoundary=true`, so the UI can report it separately as a clipped/incomplete candidate. This is not a complete OHLC bar: the extraction pipeline and `ScreenshotOhlcPixelMapper` explicitly reject any list containing such a candidate rather than reconstructing unseen body or wick pixels. An edge component without a sufficiently dense visible body remains rejected as ambiguous. Regression coverage exercises left, right, top and bottom plot edges, the bodyless-wick case, and explicit refusal to map clipped candidates to OHLC.
+
+CI #517 passed on commit `b0cfdcbc93eff971404ca8e390c960b63b1ff1d0`: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test. The artifact is debug-only; no real-chart recall or physical-device accuracy is implied.
