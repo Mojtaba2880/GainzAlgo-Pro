@@ -73,6 +73,24 @@ class ImageOnlyScenarioEngineTest {
         assertTrue(assessment.scoreLabel.contains("احتمال واقعی برد"))
     }
 
+    @Test fun includesDescriptiveTemporalAnalysisFromTheLatestVisibleM5Segment() {
+        val screenshots = validScreenshots()
+        val m5 = screenshots.getValue("M5")
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Expected a valid image-only analysis: $result", result is ImageOnlyScenarioResult.Valid)
+
+        val temporal = (result as ImageOnlyScenarioResult.Valid).assessment.temporalAnalysis
+        assertEquals(40, temporal.barCount)
+        assertEquals(m5.candles.first().epochMillis, temporal.firstBarOpenMillis)
+        assertEquals(m5.candles.last().epochMillis, temporal.lastBarOpenMillis)
+        assertEquals("UTC", temporal.bucketZone)
+        assertEquals(39, temporal.cadence.exactIntervals)
+        assertTrue(temporal.sessions.any { it.sessionId == "LONDON" })
+        // Forty bars on one day are not enough to call hour/weekday behavior statistically sampled.
+        assertTrue(temporal.hourOfDay.none { it.sufficientlySampled })
+        assertTrue(temporal.dayOfWeek.none { it.sufficientlySampled })
+    }
+
     @Test fun rejectsSameSourceImageReusedAcrossTimeframes() {
         val screenshots = validScreenshots().toMutableMap()
         screenshots["H1"] = screenshots.getValue("H1").copy(
@@ -157,6 +175,8 @@ class ImageOnlyScenarioEngineTest {
         assertEquals(expected.noTradePercent, actual.noTradePercent, 0.0)
         assertEquals(expected.bullish.evidence, actual.bullish.evidence)
         assertEquals(expected.bearish.evidence, actual.bearish.evidence)
+        assertEquals(20, actual.temporalAnalysis.barCount)
+        assertEquals(expected.temporalAnalysis, actual.temporalAnalysis)
         assertTrue(actual.limitations.any {
             it.contains("M5") && it.contains("فاصلهٔ زمانی نامشخص")
         })
