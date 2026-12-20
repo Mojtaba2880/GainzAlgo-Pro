@@ -15,7 +15,9 @@ data class CandlePixelCandidate(
     val bodyTopY: Int,
     val bodyBottomY: Int,
     val dominantRgb: Int,
-    val chromaticPixelCount: Int
+    val chromaticPixelCount: Int,
+    /** True when the component touches the selected plot crop and may be clipped. */
+    val touchesPlotBoundary: Boolean = false
 )
 
 data class CandlePixelDetectionResult(
@@ -137,12 +139,11 @@ object CandlePixelGeometryDetector {
                 }
             }
 
-            // A component touching any selected-plot edge may be a clipped candle:
-            // its wick/body extent is incomplete, so it must not be used as OHLC evidence.
-            if (left == plotLeft || right == plotRight || highY == plotTop || lowY == plotBottom) {
-                rejectedComponents++
-                continue
-            }
+            // Keep a valid candle-like component at the image edge in the visible
+            // candidate count, but mark it incomplete. OHLC mapping must fail closed
+            // because the unseen part of its body or wick cannot be reconstructed.
+            val touchesPlotBoundary =
+                left == plotLeft || right == plotRight || highY == plotTop || lowY == plotBottom
 
             val componentWidth = right - left + 1
             if (componentWidth !in 2..MAX_BODY_WIDTH) {
@@ -188,7 +189,8 @@ object CandlePixelGeometryDetector {
                 bodyTopY = body.first + plotTop,
                 bodyBottomY = body.last + plotTop,
                 dominantRgb = dominant,
-                chromaticPixelCount = total
+                chromaticPixelCount = total,
+                touchesPlotBoundary = touchesPlotBoundary
             )
         }
 
