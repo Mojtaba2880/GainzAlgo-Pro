@@ -22,3 +22,9 @@
 - [Android CI run #514](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50658572726) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
 - Artifact ID: `17379171656`; `xauusd-chart-analyst-debug`; ZIP size 23,298,414 bytes; SHA-256 `75d9e28e17e45f710e799b0d2b84e7cced0be350088e144b6b1ea3614a617f67`.
 - Date-time anchors now use strict calendar parsing: impossible dates such as 31 February are rejected, and leap-day validity is tested. The artifact is debug-only, not a signed release APK.
+
+## Android CI run #517 — clipped edge candidate handling
+- Commit: `b0cfdcbc93eff971404ca8e390c960b63b1ff1d0`.
+- [Android CI run #517](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50659749553) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17379762325`; `xauusd-chart-analyst-debug`; ZIP size 23,297,875 bytes; SHA-256 `dcfc1b751c2b40a931f610eca1a4d145fd8b1acded0c12eb9ac76c32372bd9de`.
+- The test set confirms four-edge candidate counting, incomplete-edge OHLC rejection, and rejection of an edge wick without a visible body. The artifact is debug-only, not a signed release APK.
