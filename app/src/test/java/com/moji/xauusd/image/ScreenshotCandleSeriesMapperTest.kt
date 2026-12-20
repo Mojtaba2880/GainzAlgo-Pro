@@ -50,8 +50,8 @@ class ScreenshotCandleSeriesMapperTest {
         val series = result.getOrThrow()
         assertEquals(2, series.candles.size)
         assertEquals(listOf(
-            ScreenshotCandleSegment(0, 0),
-            ScreenshotCandleSegment(1, 1)
+            CandleIndexSegment(0, 0),
+            CandleIndexSegment(1, 1)
         ), series.segments)
         assertEquals(1, series.gaps.size)
         val gap = series.gaps.single()
