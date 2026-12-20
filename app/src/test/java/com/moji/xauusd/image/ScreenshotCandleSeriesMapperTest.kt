@@ -19,7 +19,7 @@ class ScreenshotCandleSeriesMapperTest {
     private fun millis(hour: Int, minute: Int) =
         LocalDateTime.of(2026,12,20,hour,minute).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
     private fun candidate(left: Int, right: Int) =
-        ScreenshotOhlcCandidate(CandlePixelCandidate(left,right,120,280,160,240,0x20C060,40),2399.7,2399.9,2399.1,2399.3,CandlePixelDirection.BULLISH)
+        ScreenshotOhlcCandidate(CandlePixelCandidate(left,right,120,280,160,240,0x20C060,40),2399.3,2399.9,2399.1,2399.7,CandlePixelDirection.BULLISH)
 
     @Test fun mapsOnlyExactVisibleBarsUsingDeclaredConvention() {
         val result = ScreenshotCandleSeriesMapper.map(
@@ -87,6 +87,32 @@ class ScreenshotCandleSeriesMapperTest {
             timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
         )
         assertTrue(result.isFailure)
+    }
+
+    @Test fun rejectsOverlappingCandlePixelBoundsEvenWhenTheirLeftEdgesIncrease() {
+        val result = ScreenshotCandleSeriesMapper.mapSegmented(
+            listOf(candidate(100, 160), candidate(150, 250)),
+            timeAxis(), 210_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("overlap"))
+    }
+
+    @Test fun rejectsMalformedOhlcAndBodyDirectionMismatchBeforeTimeMapping() {
+        val malformedOhlc = candidate(100, 100).copy(high = 2399.2)
+        val invalidOhlcResult = ScreenshotCandleSeriesMapper.mapSegmented(
+            listOf(malformedOhlc), timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(invalidOhlcResult.isFailure)
+        assertTrue(invalidOhlcResult.exceptionOrNull()?.message.orEmpty().contains("invalid OHLC"))
+
+        val mismatchedDirection = candidate(100, 100).copy(direction = CandlePixelDirection.BEARISH)
+        val directionResult = ScreenshotCandleSeriesMapper.mapSegmented(
+            listOf(mismatchedDirection), timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(directionResult.isFailure)
+        assertTrue(directionResult.exceptionOrNull()?.message.orEmpty().contains("conflicts"))
     }
 
     @Test fun rejectsCandlesOutsideTimeAnchorCoverage() {
