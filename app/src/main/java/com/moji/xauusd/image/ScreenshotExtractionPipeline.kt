@@ -46,8 +46,9 @@ object ScreenshotExtractionPipeline {
         config: ScreenshotExtractionConfig
     ): Result<ScreenshotExtractionCandidate> = runCatching {
         require(!bitmap.isRecycled) { "Decoded chart bitmap has been recycled." }
-        require(bitmap.width == record.widthPx && bitmap.height == record.heightPx) {
-            "Decoded bitmap dimensions do not match the stored screenshot record."
+        require(bitmap.width == config.plotBounds.right - config.plotBounds.left + 1 &&
+            bitmap.height == config.plotBounds.bottom - config.plotBounds.top + 1) {
+            "Decoded plot crop dimensions do not match the selected source-image plot bounds."
         }
         require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
             "Stored screenshot SHA-256 is invalid."
@@ -77,8 +78,8 @@ object ScreenshotExtractionPipeline {
 
         val priceCalibration = when (val result = PriceAxisCalibrator.fit(
             anchors = ocr.priceAxisAnchors,
-            imageWidthPx = bitmap.width,
-            imageHeightPx = bitmap.height,
+            imageWidthPx = record.widthPx,
+            imageHeightPx = record.heightPx,
             maxResidualPixels = config.maximumPriceResidualPixels
         )) {
             is PriceAxisCalibrationResult.Candidate -> result.calibration
@@ -87,8 +88,8 @@ object ScreenshotExtractionPipeline {
         }
         val timeCalibration = when (val result = TimeAxisCalibrator.fit(
             anchors = ocr.timeAxisAnchors,
-            imageWidthPx = bitmap.width,
-            imageHeightPx = bitmap.height,
+            imageWidthPx = record.widthPx,
+            imageHeightPx = record.heightPx,
             zoneId = config.zoneId,
             maxResidualPixels = config.maximumTimeResidualPixels
         )) {
@@ -97,11 +98,24 @@ object ScreenshotExtractionPipeline {
                 error("Time-axis calibration rejected: ${result.reasons.joinToString("; ")}")
         }
 
-        val geometry = BitmapCandleGeometryAdapter.detect(
+        val localBounds = BitmapPlotBounds(0, 0, bitmap.width - 1, bitmap.height - 1)
+        val localGeometry = BitmapCandleGeometryAdapter.detect(
             bitmap = bitmap,
-            plotBounds = config.plotBounds,
+            plotBounds = localBounds,
             allowedRgbColors = config.colorProfile.directionByRgb.keys
         ).getOrThrow().detection
+        val geometry = localGeometry.copy(
+            candidates = localGeometry.candidates.map { candidate ->
+                candidate.copy(
+                    left = candidate.left + config.plotBounds.left,
+                    right = candidate.right + config.plotBounds.left,
+                    highY = candidate.highY + config.plotBounds.top,
+                    lowY = candidate.lowY + config.plotBounds.top,
+                    bodyTopY = candidate.bodyTopY + config.plotBounds.top,
+                    bodyBottomY = candidate.bodyBottomY + config.plotBounds.top
+                )
+            }
+        )
         require(geometry.reason == null) {
             geometry.reason ?: "Candle geometry detection was rejected."
         }
