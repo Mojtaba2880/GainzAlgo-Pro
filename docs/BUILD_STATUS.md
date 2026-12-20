@@ -1,5 +1,3 @@
-undefined
-
 ## اصلاحات PR6 — 2026-12-20
 - PR شمارهٔ 6، شاخهٔ `feature/bitmap-candle-intake-bridge`، commit تأییدشدهٔ `810f58140a73296ee119240b105c57356f3b691c`.
 - [Android CI run #507](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50656653360): کل workflow با نتیجهٔ success؛ Unit tests، Assemble debug APK، Upload debug APK و Android emulator smoke test با API 36 همگی PASS.
@@ -12,3 +10,15 @@ undefined
 - [Android CI run #511](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50657337285): completed with conclusion `success`; unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
 - Artifact ID: `17378387317`; name: `xauusd-chart-analyst-debug`; ZIP size: `23298882` bytes; SHA-256 ZIP digest: `e317c53e86cd295741e2e102b80af83c5db6ba962658bf5cfa4c4d9f3b726c13`.
 - The artifact is debug-only. This workflow does not validate real-chart OHLC accuracy, the production scenario pipeline, signed release output, or physical Galaxy M33 operation.
+
+## Android CI run #513 — hue-safe color inference
+- Commit: `e3a66223143e5d5c08a44c8b9ef751980ac2d168`.
+- [Android CI run #513](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50657994330) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17379281219`; `xauusd-chart-analyst-debug`; ZIP size 23,298,446 bytes; SHA-256 `5bca9b4a1f18c31084857f061ea01a56acde12704b5fbdefce530fad293ac832`.
+- Automatic palette inference rejects yellow/orange and low-contrast annotations rather than assigning bearish/bullish direction. The artifact is debug-only.
+
+## Android CI run #514 — strict calendar parsing
+- Commit: `5b0f188212467e2a8978d3e91e814c50e74bb541`.
+- [Android CI run #514](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50658572726) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17379171656`; `xauusd-chart-analyst-debug`; ZIP size 23,298,414 bytes; SHA-256 `75d9e28e17e45f710e799b0d2b84e7cced0be350088e144b6b1ea3614a617f67`.
+- Date-time anchors now use strict calendar parsing: impossible dates such as 31 February are rejected, and leap-day validity is tested. The artifact is debug-only, not a signed release APK.
