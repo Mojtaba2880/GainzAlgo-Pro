@@ -63,6 +63,7 @@ object TimeAxisCalibrator {
         strictFormatter("MMM d uuuu HH:mm"),
         strictFormatter("uuuu-MM-dd HH:mm"),
         strictFormatter("uuuu/MM/dd HH:mm"),
+        strictFormatter("uuuu.MM.dd HH:mm"),
         strictFormatter("d MMM uuuu HH:mm:ss"),
         strictFormatter("MMM d uuuu HH:mm:ss")
     )
@@ -71,7 +72,8 @@ object TimeAxisCalibrator {
         strictFormatter("d MMM uuuu"),
         strictFormatter("MMM d uuuu"),
         strictFormatter("uuuu-MM-dd"),
-        strictFormatter("uuuu/MM/dd")
+        strictFormatter("uuuu/MM/dd"),
+        strictFormatter("uuuu.MM.dd")
     )
 
     /** True only for a valid absolute date-time label with an explicit year. */
