@@ -6,6 +6,8 @@ import android.net.Uri
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.CandlePixelColorProfile
+import com.moji.xauusd.image.CandlePixelDirection
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -159,6 +161,45 @@ class ChartSessionStore(context: Context) {
         }
     }
 
+    /** Persist exact user-sampled candle colors against the screenshot hash. */
+    @Synchronized
+    fun saveColorProfile(record: ChartImageRecord, profile: CandlePixelColorProfile) {
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Source image SHA-256 is invalid." }
+        require(profile.validate() == null) { profile.validate() ?: "Chart color profile is invalid." }
+        val rootJson = runCatching {
+            JSONObject(prefs.getString(KEY_COLOR_PROFILES, "{}") ?: "{}")
+        }.getOrElse { JSONObject() }
+        val bullish = profile.directionByRgb.entries.single { it.value == CandlePixelDirection.BULLISH }.key
+        val bearish = profile.directionByRgb.entries.single { it.value == CandlePixelDirection.BEARISH }.key
+        rootJson.put(record.timeframe.name, JSONObject().apply {
+            put("sha256", record.sha256)
+            put("bullishRgb", bullish)
+            put("bearishRgb", bearish)
+        })
+        if (!prefs.edit().putString(KEY_COLOR_PROFILES, rootJson.toString()).commit()) {
+            throw IOException("ثبت پروفایل رنگ کندل‌ها ناموفق بود.")
+        }
+    }
+
+    /** Return a color profile only for the exact screenshot version it was sampled from. */
+    @Synchronized
+    fun colorProfile(record: ChartImageRecord): CandlePixelColorProfile? {
+        val item = runCatching {
+            JSONObject(prefs.getString(KEY_COLOR_PROFILES, "{}") ?: "{}")
+                .optJSONObject(record.timeframe.name)
+        }.getOrNull() ?: return null
+        if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
+        val profile = runCatching {
+            CandlePixelColorProfile(
+                mapOf(
+                    item.getInt("bullishRgb") to CandlePixelDirection.BULLISH,
+                    item.getInt("bearishRgb") to CandlePixelDirection.BEARISH
+                )
+            )
+        }.getOrNull() ?: return null
+        return profile.takeIf { it.validate() == null }
+    }
+
     /** Return bounds only when they still belong to the exact current image version. */
     @Synchronized
     fun plotBounds(record: ChartImageRecord): com.moji.xauusd.image.BitmapPlotBounds? {
@@ -179,7 +220,7 @@ class ChartSessionStore(context: Context) {
     @Synchronized
     fun clearAll() {
         root.deleteRecursively()
-        prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).apply()
+        prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).remove(KEY_COLOR_PROFILES).apply()
     }
 
     private fun writeRecords(records: Map<Timeframe, ChartImageRecord>) {
@@ -204,6 +245,7 @@ class ChartSessionStore(context: Context) {
     companion object {
         private const val KEY_RECORDS = "records_json"
         private const val KEY_PLOT_BOUNDS = "plot_bounds_json"
+        private const val KEY_COLOR_PROFILES = "color_profiles_json"
         private const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
     }
 }
