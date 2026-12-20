@@ -67,6 +67,25 @@ object TimeAxisCalibrator {
         strictFormatter("MMM d uuuu HH:mm:ss")
     )
 
+    private val dateOnlyFormatters = listOf(
+        strictFormatter("d MMM uuuu"),
+        strictFormatter("MMM d uuuu"),
+        strictFormatter("uuuu-MM-dd"),
+        strictFormatter("uuuu/MM/dd")
+    )
+
+    /** True only for a valid absolute date-time label with an explicit year. */
+    internal fun hasStrictFullYearDateTime(label: String): Boolean =
+        formatters.any { formatter ->
+            runCatching { LocalDateTime.parse(label.trim(), formatter) }.isSuccess
+        }
+
+    /** True only for a valid absolute calendar date with an explicit year. */
+    internal fun hasStrictFullYearDate(label: String): Boolean =
+        dateOnlyFormatters.any { formatter ->
+            runCatching { java.time.LocalDate.parse(label.trim(), formatter) }.isSuccess
+        }
+
     fun fit(
         anchors: List<TimeAxisAnchor>,
         imageWidthPx: Int,
