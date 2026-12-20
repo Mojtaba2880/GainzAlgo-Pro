@@ -10,6 +10,7 @@
 
 `MainActivity` also connects the stored image, saved plot bounds, exact color profile, saved timezone/timestamp convention, and existing OCR assessment to `ScreenshotExtractionPipeline.extract`. The in-app action decodes the hash-verified native-resolution crop, maps candidate pixel geometry through OCR-derived price/time axis fits, and reports only the candidate count and fit residuals. Its residual ceiling is the image diagonal solely to expose candidate diagnostics; it is deliberately not a calibrated acceptance threshold. The output remains explicitly unverified, does not expose a trade signal, does not construct `VerifiedScreenshotExtraction`, and cannot open `AnalysisGate`. D1 is excluded from this candidate action because its daily-axis/date-label handling is not production-ready.
 
+The OCR inspection now computes SHA-256 from the exact image file and attaches it to the assessment. The candidate pipeline rejects OCR anchors unless that hash matches the intake record, preventing same-dimension OCR results from another screenshot being reused. Instrumentation coverage includes explicit rejection of cross-image OCR provenance.
 ## Fail-closed provenance boundary
 
 `VerifiedScreenshotExtraction` has a private constructor. There is currently no production factory because the real bitmap-to-OHLC/time pipeline is not complete. Consequently, image intake alone cannot create a token that opens `AnalysisGate`. Tests explicitly assert that even a complete set of screenshots remains blocked.
