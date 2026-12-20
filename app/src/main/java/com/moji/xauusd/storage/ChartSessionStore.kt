@@ -139,10 +139,46 @@ class ChartSessionStore(context: Context) {
 
     fun imageFile(record: ChartImageRecord): File = File(appContext.filesDir, record.relativePath)
 
+    /** Persist plot bounds against both timeframe and the exact source image hash. */
+    @Synchronized
+    fun savePlotBounds(record: ChartImageRecord, bounds: com.moji.xauusd.image.BitmapPlotBounds) {
+        require(bounds.isInside(record.widthPx, record.heightPx)) { "Plot bounds are outside the source image." }
+        val rootJson = runCatching {
+            JSONObject(prefs.getString(KEY_PLOT_BOUNDS, "{}") ?: "{}")
+        }.getOrElse { JSONObject() }
+        rootJson.put(record.timeframe.name, JSONObject().apply {
+            put("sha256", record.sha256)
+            put("left", bounds.left)
+            put("top", bounds.top)
+            put("right", bounds.right)
+            put("bottom", bounds.bottom)
+        })
+        if (!prefs.edit().putString(KEY_PLOT_BOUNDS, rootJson.toString()).commit()) {
+            throw IOException("ثبت محدودهٔ نمودار ناموفق بود.")
+        }
+    }
+
+    /** Return bounds only when they still belong to the exact current image version. */
+    @Synchronized
+    fun plotBounds(record: ChartImageRecord): com.moji.xauusd.image.BitmapPlotBounds? {
+        val item = runCatching {
+            JSONObject(prefs.getString(KEY_PLOT_BOUNDS, "{}") ?: "{}")
+                .optJSONObject(record.timeframe.name)
+        }.getOrNull() ?: return null
+        if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
+        val bounds = runCatching {
+            com.moji.xauusd.image.BitmapPlotBounds(
+                item.getInt("left"), item.getInt("top"),
+                item.getInt("right"), item.getInt("bottom")
+            )
+        }.getOrNull() ?: return null
+        return bounds.takeIf { it.isInside(record.widthPx, record.heightPx) }
+    }
+
     @Synchronized
     fun clearAll() {
         root.deleteRecursively()
-        prefs.edit().remove(KEY_RECORDS).apply()
+        prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).apply()
     }
 
     private fun writeRecords(records: Map<Timeframe, ChartImageRecord>) {
@@ -166,6 +202,7 @@ class ChartSessionStore(context: Context) {
 
     companion object {
         private const val KEY_RECORDS = "records_json"
+        private const val KEY_PLOT_BOUNDS = "plot_bounds_json"
         private const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
     }
 }
