@@ -5,16 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.time.ZoneId
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class ScreenshotCandleSeriesMapperTest {
     private fun timeAxis(): CalibratedTimeAxisCandidate {
         val zone = ZoneId.of("UTC")
-        val formatter = DateTimeFormatter.ofPattern("d MMM uuuu HH:mm", Locale.ENGLISH)
-        val a = TimeAxisAnchor("20 Dec 2026 10:00", 100, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER)
-        val b = TimeAxisAnchor("20 Dec 2026 10:10", 300, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER)
-        return (TimeAxisCalibrator.fit(listOf(a,b),800,900,zone,1.0) as TimeAxisCalibrationResult.Candidate).calibration
+        val anchors = listOf(
+            TimeAxisAnchor("20 Dec 2026 10:00", 100, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+            TimeAxisAnchor("20 Dec 2026 10:05", 200, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+            TimeAxisAnchor("20 Dec 2026 10:10", 300, 700, TimeAxisLabelKind.DATE_TIME, "", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+        )
+        return (TimeAxisCalibrator.fit(anchors, 800, 900, zone, 1.0) as TimeAxisCalibrationResult.Candidate).calibration
     }
     private fun millis(hour: Int, minute: Int) =
         LocalDateTime.of(2026,12,20,hour,minute).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
