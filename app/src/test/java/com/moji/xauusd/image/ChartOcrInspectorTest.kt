@@ -85,6 +85,28 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun rescalesDownsampledOcrAnchorsIntoOriginalScreenshotCoordinates() {
+        val assessment = ChartOcrInspector.assess(
+            listOf(
+                OcrLine("XAUUSD M5", 10, 5, 110, 20),
+                OcrLine("3350.00", 740, 100, 790, 112),
+                OcrLine("3345.00", 740, 200, 790, 212),
+                OcrLine("10:00", 250, 425, 285, 438),
+                OcrLine("10:05", 450, 425, 485, 438)
+            ),
+            800, 450
+        )
+        val scaled = assessment.toSourceCoordinates(1600, 900)
+
+        assertEquals(1600, scaled.imageWidthPx)
+        assertEquals(900, scaled.imageHeightPx)
+        assertEquals(1500, scaled.priceAxisAnchors.first().xCenterPx)
+        assertEquals(212, scaled.priceAxisAnchors.first().yCenterPx)
+        assertEquals(535, scaled.timeAxisAnchors.first().xCenterPx)
+        assertEquals(863, scaled.timeAxisAnchors.first().yCenterPx)
+    }
+
+    @Test
     fun marksTokenPositionEstimatedWhenOneOcrLineContainsMultiplePriceLabels() {
         val lines = listOf(
             header,
