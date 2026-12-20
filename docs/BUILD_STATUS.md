@@ -28,3 +28,15 @@
 - [Android CI run #517](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50659749553) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
 - Artifact ID: `17379762325`; `xauusd-chart-analyst-debug`; ZIP size 23,297,875 bytes; SHA-256 `dcfc1b751c2b40a931f610eca1a4d145fd8b1acded0c12eb9ac76c32372bd9de`.
 - The test set confirms four-edge candidate counting, incomplete-edge OHLC rejection, and rejection of an edge wick without a visible body. The artifact is debug-only, not a signed release APK.
+
+
+## Android CI run #533 — current verified PR6 code
+- Commit: `1276d0c9d796548420879d36557985afc840a67d`.
+- [Android CI run #533](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50663977249) completed with conclusion `success`: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17381616509`; name: `xauusd-chart-analyst-debug`; ZIP size: 23,306,153 bytes; SHA-256: `692287b30df66bf7eaeadcade5b8ba459a4d15f232707192be7135f3ac3b7302`.
+- This is a debug-only artifact, not a signed Release APK. CI success does not prove real-chart OHLC precision/recall, production scenario integration, or physical Galaxy M33 behavior.
+
+## Changes included in CI #533
+- Temporal analysis is attached descriptively to the image-only M5 scenario prototype, using only the latest contiguous M5 segment and the explicit chart timezone saved against that screenshot. It does not affect directional scores.
+- Screenshot file save/delete, hashing, OCR decode, plot crop decode, previews, selector previews, color sampling, and time-axis verification/save are moved off the Android main thread. Instrumentation tests verify main-thread guards for persistence, deletion, hashing, OCR and crop decoding.
+- Remaining blockers: manual plot bounds, lack of labelled real-chart dataset and precision/recall, candidate-only extraction/no production provenance, no production UI scenario integration, incomplete analysis-family/OOS calibration work, no physical target-device test, and no signed Release APK.
