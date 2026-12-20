@@ -363,9 +363,9 @@ class MainActivity : ComponentActivity() {
                     val detection = geometry.detection
                     val message = buildString {
                         append("اجزای هندسی کاندیدا: ${detection.candidates.size}")
-                        append("\\nگروه‌های رنگی ردشده: ${detection.rejectedColumnGroups}")
-                        detection.reason?.let { append("\\nنتیجه: ").append(it) }
-                        append("\\n\\nاین خروجی صرفاً تشخیصی است؛ تعداد کاندیداها معادل تعداد کندل‌های واقعی نیست و هیچ OHLC یا سیگنالی تولید نمی‌کند.")
+                        append("\nگروه‌های رنگی ردشده: ${detection.rejectedColumnGroups}")
+                        detection.reason?.let { append("\nنتیجه: ").append(it) }
+                        append("\n\nاین خروجی صرفاً تشخیصی است؛ تعداد کاندیداها معادل تعداد کندل‌های واقعی نیست و هیچ OHLC یا سیگنالی تولید نمی‌کند.")
                     }
                     AlertDialog.Builder(this)
                         .setTitle("گزارش هندسهٔ تصویر ${record.timeframe.name}")
