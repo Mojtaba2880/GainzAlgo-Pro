@@ -13,15 +13,17 @@ import java.time.ZoneId
 @RunWith(AndroidJUnit4::class)
 class ScreenshotExtractionPipelineTest {
     @Test fun extractsOnlyProfileMatchedVisibleCandlesIntoCandidateSeries() {
-        val width = 160
-        val height = 120
+        val width = 91
+        val height = 96
+        val sourceWidth = 160
+        val sourceHeight = 120
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val bullish = 0xff20c060.toInt()
         try {
             val pixels = IntArray(width * height) { 0xff202830.toInt() }
             for (index in 0 until 10) {
-                val centerX = 16 + index * 8
-                val bodyTop = 38 + (index % 3)
+                val centerX = 16 + index * 8 - 10
+                val bodyTop = 38 + (index % 3) - 10
                 val bodyBottom = bodyTop + 3
                 for (y in bodyTop - 5..bodyBottom + 5) {
                     pixels[y * width + centerX] = bullish
@@ -40,8 +42,8 @@ class ScreenshotExtractionPipelineTest {
                 timeLabels = listOf("10:00", "10:45"),
                 accepted = true,
                 rejectionReasons = emptyList(),
-                imageWidthPx = width,
-                imageHeightPx = height,
+                imageWidthPx = sourceWidth,
+                imageHeightPx = sourceHeight,
                 priceAxisAnchors = listOf(
                     PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
                     PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
@@ -56,8 +58,8 @@ class ScreenshotExtractionPipelineTest {
                 timeframe = Timeframe.M5,
                 relativePath = "unused-in-memory-test",
                 sha256 = "a".repeat(64),
-                widthPx = width,
-                heightPx = height,
+                widthPx = sourceWidth,
+                heightPx = sourceHeight,
                 savedAtEpochMs = 1L,
                 horizontalLayout = true,
                 resolutionAdequate = true
@@ -90,7 +92,7 @@ class ScreenshotExtractionPipelineTest {
     }
 
     @Test fun rejectsWhenOcrCoordinatesAreNotInOriginalScreenshotSpace() {
-        val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(91, 96, Bitmap.Config.ARGB_8888)
         try {
             val record = ChartImageRecord(
                 Timeframe.M5, "unused", "b".repeat(64), 160, 120, 1L, true, true
