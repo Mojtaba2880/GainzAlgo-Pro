@@ -32,6 +32,15 @@ class MainThreadIoPolicyTest {
         assertTrue(failure?.message.orEmpty().contains("Android main thread"))
     }
 
+    @Test fun clearingChartImagesRejectsMainThreadInvocation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = ChartSessionStore(context)
+        val failure = captureMainThreadFailure { store.clearAll() }
+
+        assertTrue("Expected a main-thread policy failure, got: $failure", failure is IllegalStateException)
+        assertTrue(failure?.message.orEmpty().contains("Android main thread"))
+    }
+
     @Test fun screenshotOcrRejectsMainThreadInvocationBeforeDecoding() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val missingFile = File(context.cacheDir, "must-not-be-opened.png")
