@@ -138,6 +138,73 @@ class CandlePixelGeometryDetectorTest {
         assertTrue(result.reason.orEmpty().contains("safe pixel-processing limit"))
     }
 
+    @Test fun rejectsCandleComponentsClippedByAnyPlotEdge() {
+        val width = 40
+        val height = 40
+        val pixels = canvas(width, height)
+        // Left-edge component: its original candle may extend beyond the selected crop.
+        paint(pixels, width, 2, 6, 12, 20, bullishColor)
+        paint(pixels, width, 4, 4, 8, 24, bullishColor)
+        val left = CandlePixelGeometryDetector.detect(pixels, width, height, 2, 2, 37, 37)
+        assertTrue(left.candidates.isEmpty())
+        assertEquals(1, left.rejectedColumnGroups)
+
+        val topPixels = canvas(width, height)
+        paint(topPixels, width, 10, 14, 2, 12, bearishColor)
+        val top = CandlePixelGeometryDetector.detect(topPixels, width, height, 2, 2, 37, 37)
+        assertTrue(top.candidates.isEmpty())
+        assertEquals(1, top.rejectedColumnGroups)
+
+        val bottomPixels = canvas(width, height)
+        paint(bottomPixels, width, 20, 24, 25, 37, bullishColor)
+        val bottom = CandlePixelGeometryDetector.detect(bottomPixels, width, height, 2, 2, 37, 37)
+        assertTrue(bottom.candidates.isEmpty())
+        assertEquals(1, bottom.rejectedColumnGroups)
+
+        val rightPixels = canvas(width, height)
+        paint(rightPixels, width, 33, 37, 12, 20, bearishColor)
+        val right = CandlePixelGeometryDetector.detect(rightPixels, width, height, 2, 2, 37, 37)
+        assertTrue(right.candidates.isEmpty())
+        assertEquals(1, right.rejectedColumnGroups)
+    }
+
+    @Test fun detectsExactVisibleCandleCountInSyntheticPlotWithGridAndAnnotations() {
+        val width = 180
+        val height = 100
+        val pixels = canvas(width, height)
+        val gray = 0xff555b62.toInt()
+        val blue = 0xff2080e0.toInt()
+        // Horizontal gridlines and a blue annotation must not become candle candidates.
+        for (y in listOf(20, 40, 60, 80)) {
+            paint(pixels, width, 4, 175, y, y, gray)
+        }
+        paint(pixels, width, 90, 130, 12, 13, blue)
+        val expected = 12
+        repeat(expected) { index ->
+            val left = 12 + index * 12
+            val top = 25 + (index % 4) * 5
+            val bottom = top + 8
+            val high = top - 7
+            val low = bottom + 6
+            val color = if (index % 2 == 0) bullishColor else bearishColor
+            paint(pixels, width, left, left + 4, top, bottom, color)
+            paint(pixels, width, left + 2, left + 2, high, low, color)
+        }
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 4, 4, 175, 95,
+            allowedRgbColors = setOf(
+                bullishColor and 0x00ffffff,
+                bearishColor and 0x00ffffff
+            )
+        )
+
+        assertNull(result.reason)
+        assertEquals(expected, result.candidates.size)
+        assertEquals(0, result.rejectedColumnGroups)
+        assertEquals(expected, result.candidates.map { it.left }.distinct().size)
+    }
+
     @Test fun rejectsOverwideChromaticRegionsInsteadOfCallingThemCandles() {
         val width = 60
         val height = 40
