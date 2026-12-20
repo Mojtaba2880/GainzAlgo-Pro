@@ -87,7 +87,7 @@ class ScreenshotExtractionPipelineTest {
             assertEquals(16, candidate.candlePixelBounds.first().left + 1)
             assertEquals(88, candidate.candlePixelBounds.last().left + 1)
             assertEquals(300_000L, candidate.candles[1].epochMillis - candidate.candles[0].epochMillis)
-            assertEquals(listOf(ScreenshotCandleSegment(0, 9)), candidate.segments)
+            assertEquals(listOf(CandleIndexSegment(0, 9)), candidate.segments)
             assertTrue(candidate.timeGaps.isEmpty())
         } finally {
             bitmap.recycle()
@@ -161,8 +161,8 @@ class ScreenshotExtractionPipelineTest {
             assertEquals(10, candidate.detectedCandleCount)
             assertEquals(10, candidate.candles.size)
             assertEquals(listOf(
-                ScreenshotCandleSegment(0, 2),
-                ScreenshotCandleSegment(3, 9)
+                CandleIndexSegment(0, 2),
+                CandleIndexSegment(3, 9)
             ), candidate.segments)
             assertEquals(1, candidate.timeGaps.size)
             assertEquals(1L, candidate.timeGaps.single().unobservedBarIntervals)
