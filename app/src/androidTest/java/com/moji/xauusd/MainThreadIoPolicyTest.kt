@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.domain.ChartImageRecord
+import com.moji.xauusd.image.BitmapPlotBounds
+import com.moji.xauusd.image.ScreenshotExtractionPipeline
 import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.storage.ChartSessionStore
 import org.junit.Assert.assertTrue
@@ -36,6 +39,49 @@ class MainThreadIoPolicyTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = ChartSessionStore(context)
         val failure = captureMainThreadFailure { store.clearAll() }
+
+        assertTrue("Expected a main-thread policy failure, got: $failure", failure is IllegalStateException)
+        assertTrue(failure?.message.orEmpty().contains("Android main thread"))
+    }
+
+    @Test fun screenshotIntegrityHashingRejectsMainThreadInvocation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = ChartSessionStore(context)
+        val record = ChartImageRecord(
+            timeframe = Timeframe.M5,
+            relativePath = "charts/m5.image",
+            sha256 = "a".repeat(64),
+            widthPx = 100,
+            heightPx = 100,
+            savedAtEpochMs = 0L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val failure = captureMainThreadFailure { store.verifyIntegrity(record) }
+
+        assertTrue("Expected a main-thread policy failure, got: $failure", failure is IllegalStateException)
+        assertTrue(failure?.message.orEmpty().contains("Android main thread"))
+    }
+
+    @Test fun screenshotPlotDecodingRejectsMainThreadInvocationBeforeFileAccess() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val record = ChartImageRecord(
+            timeframe = Timeframe.M5,
+            relativePath = "charts/m5.image",
+            sha256 = "a".repeat(64),
+            widthPx = 100,
+            heightPx = 100,
+            savedAtEpochMs = 0L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val failure = captureMainThreadFailure {
+            ScreenshotExtractionPipeline.decodePlotCrop(
+                File(context.cacheDir, "must-not-be-read.png"),
+                record,
+                BitmapPlotBounds(1, 1, 90, 90)
+            ).getOrThrow()
+        }
 
         assertTrue("Expected a main-thread policy failure, got: $failure", failure is IllegalStateException)
         assertTrue(failure?.message.orEmpty().contains("Android main thread"))
