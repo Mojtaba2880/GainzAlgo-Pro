@@ -119,6 +119,36 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun rejectsYearlessOrImpossibleIntradayDateLabelsBeforeCalibration() {
+        fun assessmentWithTicks(ticks: List<String>): ChartTextAssessment {
+            return ChartOcrInspector.assess(
+                listOf(
+                    header,
+                    priceLine("3,350.00", 220),
+                    priceLine("3,345.00", 320),
+                    priceLine("3,340.00", 420),
+                    timeLine(ticks[0], 300),
+                    timeLine(ticks[1], 600),
+                    timeLine(ticks[2], 900)
+                ),
+                1600, 900
+            )
+        }
+
+        val yearless = assessmentWithTicks(
+            listOf("20 Dec 10:00", "20 Dec 10:05", "20 Dec 10:10")
+        )
+        val impossibleDate = assessmentWithTicks(
+            listOf("31 Feb 2026 10:00", "01 Mar 2026 10:05", "02 Mar 2026 10:10")
+        )
+
+        assertFalse(yearless.accepted)
+        assertFalse(impossibleDate.accepted)
+        assertTrue(yearless.rejectionReasons.any { it.contains("سال مشخص") })
+        assertTrue(impossibleDate.rejectionReasons.any { it.contains("سال مشخص") })
+    }
+
+    @Test
     fun rejectsTwoPriceOrTimeAnchorsThatCannotPassDownstreamCalibration() {
         val lines = listOf(
             header,
