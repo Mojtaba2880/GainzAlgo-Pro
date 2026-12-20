@@ -248,10 +248,29 @@ class MainActivity : ComponentActivity() {
             text = "پاک‌کردن تصاویر این پرونده"
             isAllCaps = false
             setOnClickListener {
-                store.clearAll()
-                ocrResults.clear()
-                Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
-                render()
+                if (!imageSaveInProgress.compareAndSet(false, true)) {
+                    Toast.makeText(this@MainActivity, "عملیات فایل قبلی هنوز در حال انجام است.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                Thread({
+                    val result = runCatching { store.clearAll() }
+                    runOnUiThread {
+                        try {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            result.onSuccess {
+                                ocrResults.clear()
+                                Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
+                                render()
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, it.message ?: "پاک‌کردن تصاویر ناموفق بود.", Toast.LENGTH_LONG).show()
+                                render()
+                            }
+                        } finally {
+                            imageSaveInProgress.set(false)
+                        }
+                    }
+                }, "chart-session-clear").start()
             }
         }
         content.addView(resetButton, layoutParams(top = 4))
@@ -679,13 +698,17 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(this, "ابتدا روی بدنهٔ یک کندل صعودی بزن.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val rgb = sampleSourceRgb(file.absolutePath, point.x, point.y)
-                if (rgb == null) {
-                    Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+                bullishButton.isEnabled = false
+                sampleSourceRgbAsync(file.absolutePath, point.x, point.y) { rgb ->
+                    bullishButton.isEnabled = true
+                    if (!dialog.isShowing) return@sampleSourceRgbAsync
+                    if (rgb == null) {
+                        Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        return@sampleSourceRgbAsync
+                    }
+                    bullishRgb = rgb
+                    updateStatus()
                 }
-                bullishRgb = rgb
-                updateStatus()
             }
             bearishButton.setOnClickListener {
                 val point = selector.selectedSourcePoint()
@@ -693,13 +716,17 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(this, "ابتدا روی بدنهٔ یک کندل نزولی بزن.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val rgb = sampleSourceRgb(file.absolutePath, point.x, point.y)
-                if (rgb == null) {
-                    Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+                bearishButton.isEnabled = false
+                sampleSourceRgbAsync(file.absolutePath, point.x, point.y) { rgb ->
+                    bearishButton.isEnabled = true
+                    if (!dialog.isShowing) return@sampleSourceRgbAsync
+                    if (rgb == null) {
+                        Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        return@sampleSourceRgbAsync
+                    }
+                    bearishRgb = rgb
+                    updateStatus()
                 }
-                bearishRgb = rgb
-                updateStatus()
             }
             save.setOnClickListener {
                 val up = bullishRgb
@@ -727,10 +754,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showTimeAxisSettings(record: ChartImageRecord) {
-        if (!store.verifyIntegrity(record) || store.records()[record.timeframe]?.sha256 != record.sha256) {
-            Toast.makeText(this, "هش تصویر معتبر نیست یا تصویر جایگزین شده است؛ تنظیم زمان ذخیره نشد.", Toast.LENGTH_LONG).show()
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ تنظیم زمان لغو شد.", Toast.LENGTH_LONG).show()
             return
         }
+        Thread({
+            val valid = store.verifyIntegrity(record) &&
+                store.records()[record.timeframe]?.sha256 == record.sha256
+            runOnUiThread {
+                if (isFinishing || isDestroyed ||
+                    store.records()[record.timeframe]?.sha256 != record.sha256
+                ) return@runOnUiThread
+                if (!valid) {
+                    Toast.makeText(this, "هش تصویر معتبر نیست یا تصویر جایگزین شده است؛ تنظیم زمان ذخیره نشد.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                showTimeAxisSettingsVerified(record)
+            }
+        }, "time-axis-integrity").start()
+    }
+
+    private fun showTimeAxisSettingsVerified(record: ChartImageRecord) {
         val saved = store.timeAxisSettings(record)
         val zones = listOf("انتخاب منطقهٔ زمانی نمودار…") + ZoneId.getAvailableZoneIds().sorted()
         val spinner = Spinner(this).apply {
@@ -796,21 +840,31 @@ class MainActivity : ComponentActivity() {
                     barClose.id -> ScreenshotTimestampConvention.BAR_CLOSE
                     else -> return@setOnClickListener
                 }
-                if (!store.verifyIntegrity(record) || store.records()[record.timeframe]?.sha256 != record.sha256) {
-                    Toast.makeText(this, "تصویر از زمان بازشدن پنجره تغییر کرده است؛ تنظیمات ذخیره نشد.", Toast.LENGTH_LONG).show()
-                    dialog.dismiss()
-                    return@setOnClickListener
-                }
                 val settings = ScreenshotTimeAxisSettings(zone, convention)
-                runCatching { store.saveTimeAxisSettings(record, settings) }
-                    .onSuccess {
-                        dialog.dismiss()
-                        Toast.makeText(this, "تنظیمات زمان برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
-                        render()
+                save.isEnabled = false
+                Thread({
+                    val valid = store.verifyIntegrity(record) &&
+                        store.records()[record.timeframe]?.sha256 == record.sha256
+                    val savedResult = if (valid) {
+                        runCatching { store.saveTimeAxisSettings(record, settings) }
+                    } else null
+                    runOnUiThread {
+                        if (!dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                        if (!valid) {
+                            Toast.makeText(this, "تصویر از زمان بازشدن پنجره تغییر کرده است؛ تنظیمات ذخیره نشد.", Toast.LENGTH_LONG).show()
+                            dialog.dismiss()
+                            return@runOnUiThread
+                        }
+                        savedResult!!.onSuccess {
+                            dialog.dismiss()
+                            Toast.makeText(this, "تنظیمات زمان برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                            render()
+                        }.onFailure {
+                            save.isEnabled = true
+                            Toast.makeText(this, it.message ?: "ذخیره تنظیمات زمان ناموفق بود.", Toast.LENGTH_LONG).show()
+                        }
                     }
-                    .onFailure {
-                        Toast.makeText(this, it.message ?: "ذخیره تنظیمات زمان ناموفق بود.", Toast.LENGTH_LONG).show()
-                    }
+                }, "time-axis-save").start()
             }
         }
         dialog.show()
@@ -850,7 +904,24 @@ class MainActivity : ComponentActivity() {
         return preview
     }
 
+    private fun sampleSourceRgbAsync(
+        path: String,
+        x: Int,
+        y: Int,
+        callback: (Int?) -> Unit
+    ) {
+        Thread({
+            val rgb = sampleSourceRgb(path, x, y)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) callback(rgb)
+            }
+        }, "chart-candle-color-sample").start()
+    }
+
     private fun sampleSourceRgb(path: String, x: Int, y: Int): Int? = runCatching {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Candle pixel sampling must run off the Android main thread."
+        }
         val decoder = BitmapRegionDecoder.newInstance(path, false)
             ?: error("ساخت decoder تصویر ناموفق بود.")
         try {
