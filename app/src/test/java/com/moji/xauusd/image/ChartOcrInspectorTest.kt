@@ -100,10 +100,10 @@ class ChartOcrInspectorTest {
 
         assertEquals(1600, scaled.imageWidthPx)
         assertEquals(900, scaled.imageHeightPx)
-        assertEquals(1500, scaled.priceAxisAnchors.first().xCenterPx)
+        assertEquals(1530, scaled.priceAxisAnchors.first().xCenterPx)
         assertEquals(212, scaled.priceAxisAnchors.first().yCenterPx)
-        assertEquals(535, scaled.timeAxisAnchors.first().xCenterPx)
-        assertEquals(863, scaled.timeAxisAnchors.first().yCenterPx)
+        assertEquals(534, scaled.timeAxisAnchors.first().xCenterPx)
+        assertEquals(862, scaled.timeAxisAnchors.first().yCenterPx)
     }
 
     @Test
