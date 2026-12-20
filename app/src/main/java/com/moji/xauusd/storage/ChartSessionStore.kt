@@ -275,6 +275,9 @@ class ChartSessionStore(context: Context) {
 
     @Synchronized
     fun clearAll() {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Chart image deletion must run off the Android main thread."
+        }
         root.deleteRecursively()
         prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).remove(KEY_COLOR_PROFILES).remove(KEY_TIME_SETTINGS).apply()
     }
