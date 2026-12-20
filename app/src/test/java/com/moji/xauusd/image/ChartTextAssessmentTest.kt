@@ -100,10 +100,10 @@ class ChartTextAssessmentTest {
         )
 
         assertEquals(2, result.timeAxisAnchors.size)
-        assertEquals(listOf("13 Nov 10:00", "16 Nov 18:00"), result.timeAxisAnchors.map { it.label })
+        assertEquals(listOf("13 Nov 2026 10:00", "16 Nov 2026 18:00"), result.timeAxisAnchors.map { it.label })
         assertTrue(result.timeAxisAnchors.all { it.kind == TimeAxisLabelKind.DATE_TIME })
         assertEquals(listOf("10:00", "18:00"), result.timeLabels)
-        assertEquals(listOf("13 Nov", "16 Nov"), result.dateLabels)
+        assertEquals(listOf("13 Nov 2026", "16 Nov 2026"), result.dateLabels)
     }
 
     @Test fun avoidsInventingDateTimePairsWhenOcrTokenCountsDiffer() {
