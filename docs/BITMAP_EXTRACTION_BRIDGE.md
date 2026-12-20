@@ -6,6 +6,8 @@
 
 `MainActivity` now provides a drag-to-select plot-area interaction. Selection coordinates are transformed from the downsampled preview back to the original screenshot dimensions and persisted by timeframe plus SHA-256; stale bounds are ignored when the source image changes. An Android instrumentation test covers reverse-direction drag mapping. The adapter still does not infer a chart theme, classify candle direction, map prices, assign timestamps, or create OHLC; it returns geometry-only candidates.
 
+`ScreenshotGeometryDiagnostic` is now called from each timeframe card after the user has selected plot bounds and sampled both exact candle colors. It rechecks the current record and stored-file hash, decodes only the saved native-resolution plot crop, runs the color-restricted geometry detector, restores screenshot-relative coordinates, and always recycles the crop bitmap. The UI labels its count as geometric candidates only; this diagnostic does not claim a candle count, produce OHLC, create provenance, or open the analysis gate. Instrumentation coverage includes source-coordinate restoration and rejection of a stale record after image replacement.
+
 ## Fail-closed provenance boundary
 
 `VerifiedScreenshotExtraction` has a private constructor. There is currently no production factory because the real bitmap-to-OHLC/time pipeline is not complete. Consequently, image intake alone cannot create a token that opens `AnalysisGate`. Tests explicitly assert that even a complete set of screenshots remains blocked.
