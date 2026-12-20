@@ -39,6 +39,8 @@ import com.moji.xauusd.image.CandlePixelDirection
 import com.moji.xauusd.image.ScreenshotTimeAxisSettings
 import com.moji.xauusd.image.ScreenshotTimestampConvention
 import com.moji.xauusd.image.ScreenshotGeometryDiagnostic
+import com.moji.xauusd.image.ScreenshotExtractionConfig
+import com.moji.xauusd.image.ScreenshotExtractionPipeline
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -342,6 +344,23 @@ class MainActivity : ComponentActivity() {
                 "این بررسی فقط اجزای رنگیِ کاندیدا را می‌شمارد؛ تأیید کندل یا استخراج OHLC نیست.",
                 11, Color.GRAY, top = 2
             ))
+            val extractionReady = timeframe != Timeframe.D1 &&
+                savedBounds != null && savedProfile != null && timeSettings != null && ocr?.accepted == true
+            val extractionButton = Button(this).apply {
+                text = "آزمایش استخراج اولیهٔ OHLC (غیرتأییدشده)"
+                isAllCaps = false
+                isEnabled = extractionReady
+                alpha = if (isEnabled) 1f else 0.45f
+                setOnClickListener {
+                    val assessment = ocrResults[timeframe] ?: return@setOnClickListener
+                    runExtractionCandidateDiagnostic(record, assessment)
+                }
+            }
+            card.addView(extractionButton, layoutParams(top = 4))
+            card.addView(text(
+                "این مسیر فقط کاندیدای OHLC می‌سازد؛ آستانهٔ کالیبراسیونِ اثبات‌شده یا تأیید استخراج واقعی ندارد و دروازهٔ تحلیل را باز نمی‌کند.",
+                11, Color.GRAY, top = 2
+            ))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -381,6 +400,87 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }, "screenshot-geometry-diagnostic").start()
+    }
+
+    private fun runExtractionCandidateDiagnostic(
+        record: ChartImageRecord,
+        assessment: ChartTextAssessment
+    ) {
+        val current = store.records()[record.timeframe]
+        if (current?.sha256 != record.sha256 || !store.verifyIntegrity(record)) {
+            Toast.makeText(this, "تصویر تغییر کرده یا هش آن معتبر نیست؛ استخراج لغو شد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val plotBounds = store.plotBounds(record)
+        val colorProfile = store.colorProfile(record)
+        val timeSettings = store.timeAxisSettings(record)
+        if (plotBounds == null || colorProfile == null || timeSettings == null ||
+            !assessment.accepted || record.timeframe == Timeframe.D1
+        ) {
+            Toast.makeText(this, "تنظیمات تصویر یا OCR برای استخراج اولیه کامل نیست.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val barDurationMillis = when (record.timeframe) {
+            Timeframe.M5 -> 5L * 60_000L
+            Timeframe.M15 -> 15L * 60_000L
+            Timeframe.H1 -> 60L * 60_000L
+            Timeframe.H4 -> 4L * 60L * 60_000L
+            Timeframe.D1 -> return
+        }
+        val diagnosticResidualCeiling = kotlin.math.hypot(
+            record.widthPx.toDouble(), record.heightPx.toDouble()
+        )
+        Thread({
+            val result = runCatching {
+                val crop = ScreenshotExtractionPipeline.decodePlotCrop(
+                    store.imageFile(record), record, plotBounds
+                ).getOrThrow()
+                try {
+                    ScreenshotExtractionPipeline.extract(
+                        bitmap = crop,
+                        record = record,
+                        ocr = assessment,
+                        config = ScreenshotExtractionConfig(
+                            timeframe = record.timeframe,
+                            plotBounds = plotBounds,
+                            colorProfile = colorProfile,
+                            timeframeDurationMillis = barDurationMillis,
+                            zoneId = ZoneId.of(timeSettings.zoneId),
+                            timestampConvention = timeSettings.timestampConvention,
+                            // The image diagonal is only a permissive diagnostic ceiling.
+                            // It is not a production calibration tolerance or a verification criterion.
+                            maximumPriceResidualPixels = diagnosticResidualCeiling,
+                            maximumTimeResidualPixels = diagnosticResidualCeiling
+                        )
+                    ).getOrThrow()
+                } finally {
+                    crop.recycle()
+                }
+            }
+            runOnUiThread {
+                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
+                result.onSuccess { candidate ->
+                    val message = buildString {
+                        append("کاندیداهای هندسی/OHLC: ${candidate.detectedCandleCount}")
+                        append("\\nباقی‌ماندهٔ محور قیمت: ${"%.3f".format(Locale.ROOT, candidate.priceAxisResidualPixels)} پیکسل")
+                        append("\\nباقی‌ماندهٔ محور زمان: ${"%.3f".format(Locale.ROOT, candidate.timeAxisResidualPixels)} پیکسل")
+                        append("\\n\\nهش منبع: ${candidate.sourceImageSha256.take(16)}…")
+                        append("\\n\\nهشدار: این فقط خروجی کاندیدا از یک تصویر است. آستانه‌ها با مجموعهٔ واقعی برچسب‌خورده کالیبره نشده‌اند؛ صحت تمام کندل‌های قابل‌مشاهده و بسته‌بودن کندل آخر مستقل تأیید نشده است. هیچ سیگنالی صادر نمی‌شود.")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("استخراج اولیهٔ ${record.timeframe.name}")
+                        .setMessage(message)
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }.onFailure { error ->
+                    AlertDialog.Builder(this)
+                        .setTitle("استخراج اولیه رد شد")
+                        .setMessage(error.message ?: "شرایط استخراج کاندیدا فراهم نیست.")
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }
+            }
+        }, "screenshot-ohlc-candidate").start()
     }
 
     private fun showPlotSelector(record: ChartImageRecord) {
