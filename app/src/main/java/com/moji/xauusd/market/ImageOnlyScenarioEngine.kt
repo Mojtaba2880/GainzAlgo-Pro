@@ -1,5 +1,7 @@
 package com.moji.xauusd.market
 
+import java.time.ZoneId
+
 data class ScreenshotPixelBounds(
     val left: Int,
     val top: Int,
@@ -22,6 +24,8 @@ data class ScreenshotPixelBounds(
 data class ScreenshotTimeframeData(
     val timeframe: String,
     val sourceImageSha256: String,
+    /** Explicit IANA timezone selected for this exact screenshot's time axis. */
+    val timeAxisZoneId: String,
     val imageWidthPx: Int,
     val imageHeightPx: Int,
     val plotBounds: ScreenshotPixelBounds,
@@ -54,7 +58,7 @@ data class ImageOnlyScenarioAssessment(
     val noTradePercent: Double,
     val scoreLabel: String,
     val limitations: List<String>,
-    /** Descriptive UTC/session statistics from the latest contiguous screenshot-derived M5 segment. */
+    /** Descriptive chart-timezone/session statistics from the latest contiguous screenshot-derived M5 segment. */
     val temporalAnalysis: TemporalAnalysisSnapshot
 )
 
@@ -92,6 +96,9 @@ object ImageOnlyScenarioEngine {
             if (key != data.timeframe) errors += "کلید تایم‌فریم $key با دادهٔ ${data.timeframe} یکسان نیست."
             if (data.timeframe !in setOf("D1", "H4", "H1", "M15", "M5")) {
                 errors += "تایم‌فریم ${data.timeframe} پشتیبانی نمی‌شود."
+            }
+            if (runCatching { ZoneId.of(data.timeAxisZoneId) }.isFailure) {
+                errors += "منطقهٔ زمانی نمودار $key نامعتبر است؛ منطقهٔ زمانی باید صریح و معتبر باشد."
             }
             if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) {
                 errors += "شناسهٔ تصویر $key معتبر نیست."
@@ -155,7 +162,7 @@ object ImageOnlyScenarioEngine {
         // latest contiguous segment; no temporal pattern crosses an unclassified gap.
         val temporalAnalysis = when (val temporal = TemporalAnalysisEngine.analyze(
             m5Candles,
-            TemporalAnalysisConfig.xauusdM5Reference()
+            TemporalAnalysisConfig.xauusdM5Reference(bucketZone = ZoneId.of(m5Data.timeAxisZoneId))
         )) {
             is TemporalAnalysisResult.Valid -> temporal.snapshot
             is TemporalAnalysisResult.Rejected -> return ImageOnlyScenarioResult.Rejected(
@@ -321,6 +328,7 @@ object ImageOnlyScenarioEngine {
                 "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
                 "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است.",
                 "تحلیل ساعت و روز صرفاً توصیفی است و فقط از آخرین بخش پیوستهٔ M5 تصویر محاسبه شده؛ زمان روز هیچ امتیاز یا جهت معاملاتی ایجاد نمی‌کند.",
+                "منطقهٔ زمانی دسته‌بندی ساعت و روز از تنظیم صریح محور زمانِ همان تصویر M5 گرفته شده؛ پنجره‌های سشن همچنان با منطقه‌های زمانی مستقل IANA محاسبه می‌شوند.",
                 "پنجره‌های توکیو، لندن و نیویورک زمان‌های مرجع عمومی‌اند، نه تقویم تعطیلات یا برنامهٔ معاملاتی بروکر."
             ) + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
                 "$timeframe: ${data.segments.size - 1} فاصلهٔ زمانی نامشخص؛ فقط آخرین قطعهٔ پیوسته تحلیل شد و نوع فاصله تعیین نشده است."
