@@ -20,15 +20,17 @@ class PlotAreaSelectionViewTest {
                 ApplicationProvider.getApplicationContext(), preview, 400, 200
             )
             view.layout(0, 0, 400, 300)
-            view.draw(Canvas(Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)))
+            val surface = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(surface))
+            surface.recycle()
 
             val downTime = android.os.SystemClock.uptimeMillis()
-            view.dispatchTouchEvent(MotionEvent.obtain(
+            MotionEvent.obtain(
                 downTime, downTime, MotionEvent.ACTION_DOWN, 300f, 200f, 0
-            ))
-            view.dispatchTouchEvent(MotionEvent.obtain(
+            ).also { view.dispatchTouchEvent(it); it.recycle() }
+            MotionEvent.obtain(
                 downTime, downTime + 20, MotionEvent.ACTION_UP, 100f, 100f, 0
-            ))
+            ).also { view.dispatchTouchEvent(it); it.recycle() }
 
             val bounds = view.selectedBounds()
             assertNotNull(bounds)
