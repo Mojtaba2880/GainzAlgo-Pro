@@ -428,11 +428,13 @@ object ChartOcrInspector {
         val timeCalibrationAnchors = when (timeframe) {
             "D1" -> timeAxisAnchors.filter {
                 it.kind == TimeAxisLabelKind.DATE &&
-                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
+                    TimeAxisCalibrator.hasStrictFullYearDate(it.label)
             }
             else -> timeAxisAnchors.filter {
                 it.kind == TimeAxisLabelKind.DATE_TIME &&
-                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
+                    TimeAxisCalibrator.hasStrictFullYearDateTime(it.label)
             }
         }
 
@@ -457,9 +459,9 @@ object ChartOcrInspector {
             }
             if (timeCalibrationAnchors.size != timeAxisAnchors.size) {
                 add(if (timeframe == "D1") {
-                    "برچسب‌های تاریخ/زمان روزانه مختلط یا دارای مختصات تخمینی‌اند."
+                    "همهٔ برچسب‌های روزانه باید تاریخ کاملِ معتبر با سال مشخص داشته باشند."
                 } else {
-                    "محور زمان شامل برچسب ساعتِ بدون تاریخ یا مختصات تخمینی است."
+                    "همهٔ برچسب‌های محور زمان باید تاریخ کاملِ معتبر با سال مشخص، ساعت و مختصات دقیق داشته باشند."
                 })
             }
         }
