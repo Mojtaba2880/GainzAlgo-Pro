@@ -5,6 +5,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -48,13 +49,22 @@ sealed interface TimeAxisCalibrationResult {
  * every candle is closed or that the chart's timestamp convention is bar-open/bar-close.
  */
 object TimeAxisCalibrator {
+    private fun strictFormatter(pattern: String): DateTimeFormatter =
+        DateTimeFormatterBuilder()
+            .parseCaseInsensitive()
+            .appendPattern(pattern)
+            .toFormatter(Locale.ENGLISH)
+            .withResolverStyle(ResolverStyle.STRICT)
+
+    // Strict calendar validation is essential: SMART parsing silently turns dates such
+    // as 31 Feb into the last day of February, which would fabricate a screenshot time.
     private val formatters = listOf(
-        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d MMM uuuu HH:mm").toFormatter(Locale.ENGLISH),
-        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d uuuu HH:mm").toFormatter(Locale.ENGLISH),
-        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("uuuu-MM-dd HH:mm").toFormatter(Locale.ENGLISH),
-        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("uuuu/MM/dd HH:mm").toFormatter(Locale.ENGLISH),
-        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d MMM uuuu HH:mm:ss").toFormatter(Locale.ENGLISH),
-        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d uuuu HH:mm:ss").toFormatter(Locale.ENGLISH)
+        strictFormatter("d MMM uuuu HH:mm"),
+        strictFormatter("MMM d uuuu HH:mm"),
+        strictFormatter("uuuu-MM-dd HH:mm"),
+        strictFormatter("uuuu/MM/dd HH:mm"),
+        strictFormatter("d MMM uuuu HH:mm:ss"),
+        strictFormatter("MMM d uuuu HH:mm:ss")
     )
 
     fun fit(
