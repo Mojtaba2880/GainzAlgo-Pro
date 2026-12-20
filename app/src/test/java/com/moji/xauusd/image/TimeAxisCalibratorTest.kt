@@ -60,6 +60,23 @@ class TimeAxisCalibratorTest {
         assertTrue(invalidCommonYear is TimeAxisCalibrationResult.Rejected)
     }
 
+    @Test fun acceptsDotSeparatedMetaTraderDateTimeAnchorsWithoutDateGuessing() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("2026.12.20 10:00", 100),
+                anchor("2026.12.20 10:05", 200),
+                anchor("2026.12.20 10:10", 300)
+            ),
+            800, 900, zone, 1.0
+        )
+
+        assertTrue("A strict year-first dotted MetaTrader date should calibrate: $result",
+            result is TimeAxisCalibrationResult.Candidate)
+        assertTrue(TimeAxisCalibrator.hasStrictFullYearDateTime("2026.12.20 10:00"))
+        assertTrue(TimeAxisCalibrator.hasStrictFullYearDate("2026.12.20"))
+        assertFalse(TimeAxisCalibrator.hasStrictFullYearDate("2026.02.31"))
+    }
+
     @Test fun strictFullYearHelpersRejectYearlessAndImpossibleIntradayDates() {
         assertTrue(TimeAxisCalibrator.hasStrictFullYearDateTime("20 Dec 2026 10:00"))
         assertFalse(TimeAxisCalibrator.hasStrictFullYearDateTime("20 Dec 10:00"))
