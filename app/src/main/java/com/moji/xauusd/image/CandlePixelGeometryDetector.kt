@@ -137,6 +137,13 @@ object CandlePixelGeometryDetector {
                 }
             }
 
+            // A component touching any selected-plot edge may be a clipped candle:
+            // its wick/body extent is incomplete, so it must not be used as OHLC evidence.
+            if (left == plotLeft || right == plotRight || highY == plotTop || lowY == plotBottom) {
+                rejectedComponents++
+                continue
+            }
+
             val componentWidth = right - left + 1
             if (componentWidth !in 2..MAX_BODY_WIDTH) {
                 rejectedComponents++
