@@ -76,6 +76,76 @@ class PlotAreaSelectionViewTest {
         }
     }
 
+    @Test fun multiShadeColorProfilesRoundTripWithoutDroppingJpegColors() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = ChartSessionStore(context)
+        store.clearAll()
+        val record = ChartImageRecord(
+            timeframe = Timeframe.H1,
+            relativePath = "unused-for-multi-shade-color-profile-test",
+            sha256 = "9".repeat(64),
+            widthPx = 1600,
+            heightPx = 900,
+            savedAtEpochMs = 1L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val profile = CandlePixelColorProfile(
+            mapOf(
+                0x20C060 to CandlePixelDirection.BULLISH,
+                0x24C365 to CandlePixelDirection.BULLISH,
+                0xE04444 to CandlePixelDirection.BEARISH,
+                0xE64A49 to CandlePixelDirection.BEARISH
+            )
+        )
+        try {
+            store.saveColorProfile(record, profile)
+            assertEquals(profile, store.colorProfile(record))
+            assertEquals(null, store.colorProfile(record.copy(sha256 = "8".repeat(64))))
+        } finally {
+            store.clearAll()
+        }
+    }
+
+    @Test fun legacySingleShadeColorProfilePreferencesRemainReadable() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = ChartSessionStore(context)
+        store.clearAll()
+        val hash = "7".repeat(64)
+        val record = ChartImageRecord(
+            timeframe = Timeframe.H1,
+            relativePath = "unused-for-legacy-color-profile-test",
+            sha256 = hash,
+            widthPx = 1600,
+            heightPx = 900,
+            savedAtEpochMs = 1L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val legacyJson = org.json.JSONObject().put(
+            "H1",
+            org.json.JSONObject()
+                .put("sha256", hash)
+                .put("bullishRgb", 0x20C060)
+                .put("bearishRgb", 0xE04444)
+        )
+        try {
+            check(context.getSharedPreferences("chart_session_v1", android.content.Context.MODE_PRIVATE)
+                .edit().putString("color_profiles_json", legacyJson.toString()).commit())
+            assertEquals(
+                CandlePixelColorProfile(
+                    mapOf(
+                        0x20C060 to CandlePixelDirection.BULLISH,
+                        0xE04444 to CandlePixelDirection.BEARISH
+                    )
+                ),
+                store.colorProfile(record)
+            )
+        } finally {
+            store.clearAll()
+        }
+    }
+
     @Test fun timeAxisSettingsAreBoundToTimeframeAndExactImageHash() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val store = ChartSessionStore(context)
