@@ -40,11 +40,22 @@ data class MarketEvent(
     val labels: Set<String>
 )
 
+/** A confirmed swing that has not been broken by a candle close. */
+data class ActiveSwingLevel(
+    val sourceIndex: Int,
+    val price: Double,
+    /** True when price wicked through the level but closed back inside it. */
+    val swept: Boolean
+)
+
 data class StructureSnapshot(
     val direction: Direction,
     val events: List<MarketEvent>,
     val latestConfirmedSwingHigh: Double?,
     val latestConfirmedSwingLow: Double?,
     val dataValid: Boolean,
-    val validationErrors: List<String>
+    val validationErrors: List<String>,
+    /** Active levels only; latestConfirmedSwing* remains for legacy descriptive callers. */
+    val activeSwingHighs: List<ActiveSwingLevel> = emptyList(),
+    val activeSwingLows: List<ActiveSwingLevel> = emptyList()
 )
