@@ -8,6 +8,8 @@ import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.market.Candle
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 import java.time.ZoneId
 
 /**
@@ -64,6 +66,22 @@ object ScreenshotExtractionPipeline {
     ): Result<Bitmap> = runCatching {
         require(imageFile.isFile && imageFile.length() > 0L) {
             "Stored screenshot file is missing or empty."
+        }
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
+            "Stored screenshot SHA-256 is invalid."
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(imageFile).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+        require(actualHash.equals(record.sha256, ignoreCase = true)) {
+            "Stored screenshot content does not match the intake SHA-256."
         }
         require(record.widthPx > 0 && record.heightPx > 0 &&
             plotBounds.isInside(record.widthPx, record.heightPx)) {
