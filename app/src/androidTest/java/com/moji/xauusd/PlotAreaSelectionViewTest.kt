@@ -6,6 +6,10 @@ import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.moji.xauusd.ui.PlotAreaSelectionView
+import com.moji.xauusd.storage.ChartSessionStore
+import com.moji.xauusd.domain.ChartImageRecord
+import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.BitmapPlotBounds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -13,6 +17,31 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlotAreaSelectionViewTest {
+    @Test fun persistedPlotBoundsAreBoundToTimeframeAndExactImageHash() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = ChartSessionStore(context)
+        store.clearAll()
+        val record = ChartImageRecord(
+            timeframe = Timeframe.H1,
+            relativePath = "unused-for-bounds-test",
+            sha256 = "a".repeat(64),
+            widthPx = 1600,
+            heightPx = 900,
+            savedAtEpochMs = 1L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val bounds = BitmapPlotBounds(120, 80, 1480, 820)
+        try {
+            store.savePlotBounds(record, bounds)
+            assertEquals(bounds, store.plotBounds(record))
+            val replacement = record.copy(sha256 = "b".repeat(64))
+            assertEquals(null, store.plotBounds(replacement))
+        } finally {
+            store.clearAll()
+        }
+    }
+
     @Test fun mapsReverseDragFromPreviewToOriginalScreenshotCoordinates() {
         val preview = Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888)
         try {
