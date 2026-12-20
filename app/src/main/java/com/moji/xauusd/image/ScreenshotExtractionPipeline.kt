@@ -176,6 +176,7 @@ object ScreenshotExtractionPipeline {
         val localGeometry = BitmapCandleGeometryAdapter.detect(
             bitmap = bitmap,
             plotBounds = localBounds,
+            allowedRgbColors = config.colorProfile?.directionByRgb?.keys
         ).getOrThrow().detection
         val geometry = localGeometry.copy(
             candidates = localGeometry.candidates.map { candidate ->
