@@ -70,16 +70,7 @@ object ScreenshotExtractionPipeline {
         require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
             "Stored screenshot SHA-256 is invalid."
         }
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(imageFile).use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+        val actualHash = sha256(imageFile)
         require(actualHash.equals(record.sha256, ignoreCase = true)) {
             "Stored screenshot content does not match the intake SHA-256."
         }
@@ -109,6 +100,13 @@ object ScreenshotExtractionPipeline {
             if (crop.width != cropWidth || crop.height != cropHeight) {
                 crop.recycle()
                 error("Decoded plot crop dimensions differ from the selected bounds.")
+            }
+            // Re-hash after region decoding to close the file-mutation race between the
+            // initial integrity check and BitmapRegionDecoder reading the image bytes.
+            val hashAfterDecode = sha256(imageFile)
+            if (!hashAfterDecode.equals(record.sha256, ignoreCase = true)) {
+                crop.recycle()
+                error("Stored screenshot changed while its plot region was being decoded.")
             }
             crop
         } finally {
@@ -241,6 +239,19 @@ object ScreenshotExtractionPipeline {
             timeAxisResidualPixels = timeCalibration.maximumResidualPixels,
             detectedCandleCount = geometry.candidates.size
         )
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private const val MINIMUM_CANDLES = 10
