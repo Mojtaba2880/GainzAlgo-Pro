@@ -21,10 +21,12 @@ class ScreenshotGeometryDiagnostic(private val store: ChartSessionStore) {
         }
         val plotBounds = store.plotBounds(record)
             ?: error("A plot area has not been selected for this screenshot.")
+        // A saved palette is an optional explicit override. Without one, detect all
+        // chromatic candle candidates and infer only a clearly separated green/red palette.
+        // Ambiguous or one-sided palettes fail closed instead of being assigned a direction.
         val profile = store.colorProfile(record)
-            ?: error("An explicit bullish/bearish candle color profile is required.")
-        require(profile.validate() == null) {
-            profile.validate() ?: "The saved candle color profile is invalid."
+        require(profile == null || profile.validate() == null) {
+            profile?.validate() ?: "The saved candle color profile is invalid."
         }
 
         val crop = ScreenshotExtractionPipeline.decodePlotCrop(
@@ -35,8 +37,11 @@ class ScreenshotGeometryDiagnostic(private val store: ChartSessionStore) {
             val local = BitmapCandleGeometryAdapter.detect(
                 bitmap = crop,
                 plotBounds = localBounds,
-                allowedRgbColors = profile.directionByRgb.keys
+                allowedRgbColors = profile?.directionByRgb?.keys
             ).getOrThrow()
+            if (profile == null) {
+                CandlePixelColorProfileInference.infer(local.detection.candidates).getOrThrow()
+            }
             val absoluteDetection = local.detection.copy(
                 candidates = local.detection.candidates.map { candidate ->
                     candidate.copy(
