@@ -42,7 +42,8 @@ object CandlePixelGeometryDetector {
         plotLeft: Int,
         plotTop: Int,
         plotRight: Int,
-        plotBottom: Int
+        plotBottom: Int,
+        allowedRgbColors: Set<Int>? = null
     ): CandlePixelDetectionResult {
         if (width <= 0 || height <= 0 || width.toLong() * height.toLong() != pixels.size.toLong()) {
             return rejected("Pixel buffer dimensions are invalid.")
@@ -59,9 +60,16 @@ object CandlePixelGeometryDetector {
         }
         val plotArea = plotAreaLong.toInt()
 
+        if (allowedRgbColors != null && (allowedRgbColors.isEmpty() ||
+                allowedRgbColors.any { it !in 0x000000..0xFFFFFF })) {
+            return rejected("An explicit, non-empty 24-bit candle color profile is required.")
+        }
+
         fun isCandleColor(argb: Int): Boolean {
             val alpha = (argb ushr 24) and 0xff
             if (alpha < 200) return false
+            val rgb = argb and 0x00ffffff
+            if (allowedRgbColors != null) return rgb in allowedRgbColors
             val red = (argb ushr 16) and 0xff
             val green = (argb ushr 8) and 0xff
             val blue = argb and 0xff
