@@ -3,6 +3,7 @@ package com.moji.xauusd.image
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Looper
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -90,6 +91,9 @@ object ChartOcrInspector {
     }
 
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot OCR decoding must run off the Android main thread."
+        }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var sourceWidth = 0
         var sourceHeight = 0
