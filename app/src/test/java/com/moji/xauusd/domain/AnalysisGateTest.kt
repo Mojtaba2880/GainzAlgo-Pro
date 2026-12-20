@@ -53,6 +53,17 @@ class AnalysisGateTest {
         assertTrue(result.reasons.any { it.contains("تصویر تکراری") })
     }
 
+    @Test fun optionalDailyScreenshotCannotReuseARequiredTimeframeImage() {
+        val records = allRequired() + (Timeframe.D1 to record(Timeframe.D1).copy(
+            sha256 = record(Timeframe.H4).sha256
+        ))
+
+        val result = AnalysisGate.evaluate(records)
+
+        assertFalse(result.mayAnalyze)
+        assertTrue(result.reasons.any { it.contains("تصویر تکراری") })
+    }
+
     @Test fun poorImageQualityBlocksAnalysis() {
         val records = allRequired() + (Timeframe.M15 to record(Timeframe.M15, horizontal = false))
         val result = AnalysisGate.evaluate(records)
