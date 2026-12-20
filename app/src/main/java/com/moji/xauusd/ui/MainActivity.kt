@@ -501,6 +501,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showTimeAxisSettings(record: ChartImageRecord) {
+        if (!store.verifyIntegrity(record) || store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "هش تصویر معتبر نیست یا تصویر جایگزین شده است؛ تنظیم زمان ذخیره نشد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val saved = store.timeAxisSettings(record)
         val zones = listOf("انتخاب منطقهٔ زمانی نمودار…") + ZoneId.getAvailableZoneIds().sorted()
         val spinner = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -508,7 +513,8 @@ class MainActivity : ComponentActivity() {
                 android.R.layout.simple_spinner_dropdown_item,
                 zones
             )
-            setSelection(0)
+            val savedIndex = saved?.let { zones.indexOf(it.zoneId) } ?: -1
+            setSelection(savedIndex.takeIf { it > 0 } ?: 0)
         }
         val barOpen = RadioButton(this).apply {
             id = View.generateViewId()
@@ -522,7 +528,11 @@ class MainActivity : ComponentActivity() {
             orientation = RadioGroup.VERTICAL
             addView(barOpen)
             addView(barClose)
-            clearCheck()
+            when (saved?.timestampConvention) {
+                ScreenshotTimestampConvention.BAR_OPEN -> check(barOpen.id)
+                ScreenshotTimestampConvention.BAR_CLOSE -> check(barClose.id)
+                null -> clearCheck()
+            }
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -551,6 +561,7 @@ class MainActivity : ComponentActivity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) = refreshEnabled()
             }
             conventionGroup.setOnCheckedChangeListener { _, _ -> refreshEnabled() }
+            refreshEnabled()
             save.setOnClickListener {
                 val zone = zones.getOrNull(spinner.selectedItemPosition)
                     ?.takeIf { spinner.selectedItemPosition > 0 } ?: return@setOnClickListener
@@ -558,6 +569,11 @@ class MainActivity : ComponentActivity() {
                     barOpen.id -> ScreenshotTimestampConvention.BAR_OPEN
                     barClose.id -> ScreenshotTimestampConvention.BAR_CLOSE
                     else -> return@setOnClickListener
+                }
+                if (!store.verifyIntegrity(record) || store.records()[record.timeframe]?.sha256 != record.sha256) {
+                    Toast.makeText(this, "تصویر از زمان بازشدن پنجره تغییر کرده است؛ تنظیمات ذخیره نشد.", Toast.LENGTH_LONG).show()
+                    dialog.dismiss()
+                    return@setOnClickListener
                 }
                 val settings = ScreenshotTimeAxisSettings(zone, convention)
                 runCatching { store.saveTimeAxisSettings(record, settings) }
