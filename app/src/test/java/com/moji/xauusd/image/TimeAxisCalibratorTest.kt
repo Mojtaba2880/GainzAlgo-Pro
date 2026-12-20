@@ -33,9 +33,24 @@ class TimeAxisCalibratorTest {
         assertTrue(result is TimeAxisCalibrationResult.Rejected)
     }
 
-    @Test fun pixelMappingDoesNotOverflowWhenEpochIsOutsideObservedRange() {
+    @Test fun rejectsTwoAnchorsBecauseResidualCannotBeIndependentlyChecked() {
         val result = TimeAxisCalibrator.fit(
             listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 300)),
+            800, 900, zone, 1.0
+        )
+        assertTrue(result is TimeAxisCalibrationResult.Rejected)
+        assertTrue((result as TimeAxisCalibrationResult.Rejected).reasons.any {
+            it.contains("At least three exact date-time anchors")
+        })
+    }
+
+    @Test fun pixelMappingDoesNotOverflowWhenEpochIsOutsideObservedRange() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                anchor("20 Dec 2026 10:00", 100),
+                anchor("20 Dec 2026 11:00", 300),
+                anchor("20 Dec 2026 12:00", 500)
+            ),
             800, 900, zone, 1.0
         ) as TimeAxisCalibrationResult.Candidate
         assertNull(result.calibration.pixelXAt(Long.MAX_VALUE))
@@ -44,7 +59,11 @@ class TimeAxisCalibratorTest {
 
     @Test fun rejectsEstimatedTokenCoordinates() {
         val result = TimeAxisCalibrator.fit(
-            listOf(anchor("20 Dec 2026 10:00", 100), anchor("20 Dec 2026 11:00", 300, AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE)),
+            listOf(
+                anchor("20 Dec 2026 10:00", 100),
+                anchor("20 Dec 2026 11:00", 300, AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE),
+                anchor("20 Dec 2026 12:00", 500)
+            ),
             800, 900, zone, 1.0
         )
         assertTrue(result is TimeAxisCalibrationResult.Rejected)
@@ -52,7 +71,11 @@ class TimeAxisCalibratorTest {
 
     @Test fun rejectsNonMonotonicLabelsAndNonlinearAxis() {
         val nonMonotonic = TimeAxisCalibrator.fit(
-            listOf(anchor("20 Dec 2026 11:00", 100), anchor("20 Dec 2026 10:00", 300)),
+            listOf(
+                anchor("20 Dec 2026 11:00", 100),
+                anchor("20 Dec 2026 10:00", 300),
+                anchor("20 Dec 2026 12:00", 500)
+            ),
             800, 900, zone, 1.0
         )
         val nonlinear = TimeAxisCalibrator.fit(
@@ -72,7 +95,8 @@ class TimeAxisCalibratorTest {
         val result = TimeAxisCalibrator.fit(
             listOf(
                 anchor("29 Mar 2026 00:30", 100),
-                anchor("29 Mar 2026 01:30", 300)
+                anchor("29 Mar 2026 01:30", 300),
+                anchor("29 Mar 2026 02:30", 500)
             ),
             800, 900, dublin, 1.0
         )
