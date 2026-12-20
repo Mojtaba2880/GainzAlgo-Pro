@@ -8,7 +8,7 @@ class AnalysisGateTest {
     private fun record(tf: Timeframe, horizontal: Boolean = true, resolution: Boolean = true) = ChartImageRecord(
         timeframe = tf,
         relativePath = "${tf.name}.image",
-        sha256 = "b".repeat(64),
+        sha256 = (tf.ordinal + 1).toString(16).repeat(64),
         widthPx = 1600,
         heightPx = 900,
         savedAtEpochMs = 1L,
@@ -39,6 +39,18 @@ class AnalysisGateTest {
 
         assertFalse(result.mayAnalyze)
         assertTrue(result.reasons.any { it.contains("H4") && it.contains("M5") })
+    }
+
+    @Test fun duplicateScreenshotCannotSatisfyTwoRequiredTimeframes() {
+        val records = allRequired().toMutableMap()
+        records[Timeframe.H1] = records.getValue(Timeframe.H1).copy(
+            sha256 = records.getValue(Timeframe.H4).sha256
+        )
+
+        val result = AnalysisGate.evaluate(records)
+
+        assertFalse(result.mayAnalyze)
+        assertTrue(result.reasons.any { it.contains("تصویر تکراری") })
     }
 
     @Test fun poorImageQualityBlocksAnalysis() {
