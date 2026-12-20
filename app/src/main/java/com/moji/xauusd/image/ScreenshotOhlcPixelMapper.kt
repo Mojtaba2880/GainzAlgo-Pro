@@ -50,6 +50,12 @@ object ScreenshotOhlcPixelMapper {
         if (candidates.isEmpty()) {
             return Result.failure(IllegalArgumentException("No candle pixel candidates were supplied."))
         }
+        val clippedIndex = candidates.indexOfFirst { it.touchesPlotBoundary }
+        if (clippedIndex >= 0) {
+            return Result.failure(IllegalArgumentException(
+                "Candle $clippedIndex touches the selected plot boundary; its body or wick may be clipped, so complete OHLC cannot be mapped safely."
+            ))
+        }
         if (candidates.zipWithNext().any { (a, b) ->
                 a.left >= b.left || a.right >= b.left
             }) {
