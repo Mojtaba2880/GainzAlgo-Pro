@@ -89,6 +89,19 @@ class ScreenshotCandleSeriesMapperTest {
         assertTrue(result.isFailure)
     }
 
+    @Test fun rejectsClippedCandleGeometryBeforeAssigningScreenshotTime() {
+        val clipped = candidate(100, 100).copy(
+            pixelBounds = candidate(100, 100).pixelBounds.copy(touchesPlotBoundary = true)
+        )
+
+        val result = ScreenshotCandleSeriesMapper.mapSegmented(
+            listOf(clipped), timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("touches the plot boundary"))
+    }
+
     @Test fun rejectsOverlappingCandlePixelBoundsEvenWhenTheirLeftEdgesIncrease() {
         val result = ScreenshotCandleSeriesMapper.mapSegmented(
             listOf(candidate(100, 160), candidate(150, 250)),
