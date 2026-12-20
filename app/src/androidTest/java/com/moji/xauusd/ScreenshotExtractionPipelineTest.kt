@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.*
+import com.moji.xauusd.market.CandleIndexSegment
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
