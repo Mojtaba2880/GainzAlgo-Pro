@@ -48,7 +48,7 @@ class ScreenshotOhlcPixelMapperTest {
     @Test fun rejectsCandlesOutsideObservedAxisAnchorRange() {
         val candidate = CandlePixelCandidate(10, 14, 80, 280, 160, 240, 0x20C060, 40)
         val result = ScreenshotOhlcPixelMapper.map(
-            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH)),
+            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH, 0xE04444 to CandlePixelDirection.BEARISH)),
             calibration()
         )
         assertTrue(result.isFailure)
