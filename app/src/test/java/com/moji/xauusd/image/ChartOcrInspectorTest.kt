@@ -96,7 +96,7 @@ class ChartOcrInspectorTest {
             ),
             800, 450
         )
-        val scaled = assessment.toSourceCoordinates(1600, 900)
+        val scaled = ChartOcrInspector.run { assessment.toSourceCoordinates(1600, 900) }
 
         assertEquals(1600, scaled.imageWidthPx)
         assertEquals(900, scaled.imageHeightPx)
