@@ -3,6 +3,7 @@ package com.moji.xauusd.storage
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Looper
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
@@ -48,6 +49,9 @@ class ChartSessionStore(context: Context) {
     @Synchronized
     @Throws(IOException::class)
     fun saveImage(uri: Uri, timeframe: Timeframe): ChartImageRecord {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Image persistence must run off the Android main thread."
+        }
         if (!root.exists() && !root.mkdirs()) throw IOException("ذخیره‌سازی داخلی در دسترس نیست.")
         val destination = File(root, "${timeframe.name.lowercase()}.image")
         val temp = File(root, "${timeframe.name.lowercase()}.tmp")
