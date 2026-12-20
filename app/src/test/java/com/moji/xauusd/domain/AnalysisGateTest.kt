@@ -31,6 +31,16 @@ class AnalysisGateTest {
         assertTrue(result.reasons.any { it.contains("استخراج OHLC") })
     }
 
+    @Test fun mismatchedMapKeyCannotAliasOneScreenshotIntoAnotherTimeframe() {
+        val records = allRequired().toMutableMap()
+        records[Timeframe.H4] = record(Timeframe.M5)
+
+        val result = AnalysisGate.evaluate(records)
+
+        assertFalse(result.mayAnalyze)
+        assertTrue(result.reasons.any { it.contains("H4") && it.contains("M5") })
+    }
+
     @Test fun poorImageQualityBlocksAnalysis() {
         val records = allRequired() + (Timeframe.M15 to record(Timeframe.M15, horizontal = false))
         val result = AnalysisGate.evaluate(records)
