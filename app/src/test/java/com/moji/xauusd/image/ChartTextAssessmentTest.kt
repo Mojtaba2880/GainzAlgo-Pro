@@ -23,12 +23,12 @@ class ChartTextAssessmentTest {
         assertEquals(3, ok.timeLabels.size)
         assertEquals(1600, ok.imageWidthPx)
         assertEquals(900, ok.imageHeightPx)
-        assertEquals(listOf(2345.10, 2346.20), ok.priceAxisAnchors.map { it.value })
-        assertEquals(listOf("2345.10", "2346.20"), ok.priceAxisAnchors.map { it.label })
-        assertEquals(listOf(265, 415), ok.priceAxisAnchors.map { it.yCenterPx })
+        assertEquals(listOf(2345.10, 2346.20, 2347.30), ok.priceAxisAnchors.map { it.value })
+        assertEquals(listOf("2345.10", "2346.20", "2347.30"), ok.priceAxisAnchors.map { it.label })
+        assertEquals(listOf(265, 415, 565), ok.priceAxisAnchors.map { it.yCenterPx })
         assertTrue(ok.priceAxisAnchors.all { it.side == PriceAxisSide.RIGHT })
-        assertEquals(listOf(330, 530), ok.timeAxisAnchors.map { it.xCenterPx })
-        assertTrue(ok.timeAxisAnchors.all { it.kind == TimeAxisLabelKind.CLOCK })
+        assertEquals(listOf(280, 780, 1280), ok.timeAxisAnchors.map { it.xCenterPx })
+        assertTrue(ok.timeAxisAnchors.all { it.kind == TimeAxisLabelKind.DATE_TIME })
         assertTrue(ok.timeAxisAnchors.all { it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER })
     }
 
@@ -54,12 +54,14 @@ class ChartTextAssessmentTest {
                 OcrLine("M5", 220, 20, 260, 55),
                 OcrLine("2,345.10", 1450, 250, 1530, 280),
                 OcrLine("2,346.20", 1450, 400, 1530, 430),
-                OcrLine("09:30", 300, 850, 360, 880),
-                OcrLine("09:35", 500, 850, 560, 880)
+                OcrLine("2,347.30", 1450, 550, 1530, 580),
+                OcrLine("20 Dec 2026 09:30", 200, 850, 360, 880),
+                OcrLine("20 Dec 2026 09:35", 700, 850, 860, 880),
+                OcrLine("20 Dec 2026 09:40", 1200, 850, 1360, 880)
             ), 1600, 900
         )
         assertTrue(result.accepted)
-        assertEquals(listOf("2345.10", "2346.20"), result.priceLabels)
+        assertEquals(listOf("2345.10", "2346.20", "2347.30"), result.priceLabels)
     }
 
     @Test fun retainsLeftAndRightPriceAxisCoordinatesAndMarksMultiTokenEstimates() {
@@ -170,10 +172,12 @@ class ChartTextAssessmentTest {
         val lines = listOf(
             OcrLine("XAUUSD H1", 20, 20, 260, 55),
             OcrLine("Market closed", 90, 78, 220, 105),
-            OcrLine("3899.50", 1440, 250, 1530, 280),
-            OcrLine("3846.09", 1440, 400, 1530, 430),
+            OcrLine("3899.50", 1440, 100, 1530, 125),
+            OcrLine("3870.00", 1440, 137, 1530, 162),
+            OcrLine("3846.09", 1440, 175, 1530, 200),
             OcrLine("13 Nov 10:00", 200, 600, 360, 630),
-            OcrLine("16 Nov 18:00", 1200, 600, 1380, 630)
+            OcrLine("16 Nov 18:00", 700, 600, 860, 630),
+            OcrLine("17 Nov 10:00", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
