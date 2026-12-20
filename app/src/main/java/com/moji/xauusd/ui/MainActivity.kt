@@ -2,9 +2,11 @@ package com.moji.xauusd.ui
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,10 +26,6 @@ import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ChartOcrInspector
 import com.moji.xauusd.image.ChartTextAssessment
-import com.moji.xauusd.market.BiquoteMarketDataClient
-import com.moji.xauusd.market.MarketFeedSnapshot
-import com.moji.xauusd.market.TechnicalFeatureEngine
-import com.moji.xauusd.market.MultiTimeframeEngine
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,10 +36,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var content: LinearLayout
     private var pendingTimeframe: Timeframe? = null
     private val ocrResults = mutableMapOf<Timeframe, ChartTextAssessment>()
-    private val marketClient by lazy { BiquoteMarketDataClient() }
-    private var marketSnapshot: MarketFeedSnapshot? = null
-    private var marketRefreshing = false
-    private var referenceAnalysisText: String? = null
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
@@ -93,46 +87,6 @@ class MainActivity : ComponentActivity() {
         store.records().values.forEach(::inspectRecord)
     }
 
-    private fun analyzeReferenceData() {
-        val snapshot = marketSnapshot
-        if (snapshot == null || !snapshot.verified) return
-        val multi = MultiTimeframeEngine.analyze(snapshot.candlesByTimeframe)
-        if (!multi.valid) {
-            referenceAnalysisText = multi.errors.joinToString("؛ ")
-            render()
-            return
-        }
-        val m5 = snapshot.candlesByTimeframe["M5"] ?: return
-        val context = TechnicalFeatureEngine.analyze(m5)
-        val counts = context.structure.events.groupingBy { it.type }.eachCount()
-        referenceAnalysisText = listOf(
-            "جهت ساختار M5: ${context.structure.direction}",
-            "زمینهٔ تایم‌فریم‌های بالاتر: ${multi.higherTimeframeBias} · جهت M5: ${multi.m5Direction}",
-            "ATR(14): ${context.atr ?: "ناموجود"} · نسبت نوسان: ${context.volatilityRatio ?: "ناموجود"}",
-            "بازده مومنتوم ۱۰ کندلی: ${context.momentumReturn ?: "ناموجود"} · Efficiency: ${context.efficiencyRatio ?: "ناموجود"}",
-            "سشن: ${context.session} · الگوهای Price Action: ${context.priceAction.joinToString()}",
-            "رویدادهای ساختار: " + counts.entries.joinToString("، ") { "${it.key}: ${it.value}" },
-            "حجم: ${context.volume.note}",
-            "خبر USD: ${snapshot.newsFilter?.status ?: "UNKNOWN"}",
-            "این فقط زمینهٔ فید مرجع Biquote است؛ OHLC از تصاویر استخراج و با نمودار تطبیق نشده و هیچ سیگنال خرید/فروش یا احتمال موفقیتی نیست."
-        ).joinToString("\n")
-        render()
-    }
-
-    private fun refreshMarketFeed() {
-        if (marketRefreshing) return
-        referenceAnalysisText = null
-        marketRefreshing = true
-        render()
-        marketClient.fetchSnapshot { snapshot ->
-            runOnUiThread {
-                marketSnapshot = snapshot
-                marketRefreshing = false
-                render()
-            }
-        }
-    }
-
     private fun inspectRecord(record: ChartImageRecord) {
         Thread({
             val integrityValid = store.verifyIntegrity(record)
@@ -163,16 +117,42 @@ class MainActivity : ComponentActivity() {
             }
         }, "chart-image-integrity").start()
     }
+    override fun onDestroy() {
+        if (::content.isInitialized) recycleImageBitmaps(content)
+        super.onDestroy()
+    }
+
+    /**
+     * Images are decoded into app-owned bitmaps for the timeframe previews.
+     * Release them before replacing the view tree and when the Activity is destroyed,
+     * rather than retaining one decoded bitmap per previous render.
+     */
+    private fun recycleImageBitmaps(view: View) {
+        when (view) {
+            is ImageView -> {
+                val bitmap = (view.drawable as? BitmapDrawable)?.bitmap
+                view.setImageDrawable(null)
+                if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+            }
+            is ViewGroup -> {
+                for (index in 0 until view.childCount) {
+                    recycleImageBitmaps(view.getChildAt(index))
+                }
+            }
+        }
+    }
+
     private fun render() {
+        recycleImageBitmaps(content)
         content.removeAllViews()
         val records = store.records()
 
         content.addView(text("تحلیل‌گر طلا", 26, Color.rgb(24, 39, 58), true))
         content.addView(text("XAUUSD فقط · تایم ورود M5", 15, Color.rgb(75, 93, 115), true, top = 4))
-        content.addView(text("تصاویر را به ترتیب D1 (اختیاری)، H4، H1، M15 و در آخر M5 اضافه کن. نوشتهٔ «بازار بسته است» روی تصویر نادیده گرفته می‌شود.", 14, Color.DKGRAY, top = 14))
+        content.addView(text("تصاویر را به ترتیب D1 (اختیاری)، H4، H1، M15 و در آخر M5 اضافه کن.", 14, Color.DKGRAY, top = 14))
 
         val caution = text(
-            "نسخه توسعه ۰٫۲٫۰: دریافت تصویر، کنترل ترتیب و OCR اولیهٔ نوشته‌های نمودار فعال است؛ استخراج OHLC از پیکسل کندل‌ها و تطبیق عددی با فید مستقل هنوز پیاده‌سازی و اعتبارسنجی نشده است. بنابراین این نسخه سیگنال خرید/فروش یا درصد موفقیت صادر نمی‌کند.",
+            "نسخه توسعه ۰٫۲٫۰: دریافت تصاویر، کنترل ترتیب و OCR اولیه فعال است. استخراج واقعی OHLC از پیکسل کندل‌ها هنوز تکمیل و اعتبارسنجی نشده؛ بنابراین سناریو و درصد ساختگی صادر نمی‌شود. برنامه برای تحلیل به بروکر یا قیمت زنده نیاز ندارد.",
             14, Color.rgb(125, 73, 16), top = 14
         ).apply {
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -184,32 +164,15 @@ class MainActivity : ComponentActivity() {
             content.addView(timeframeCard(timeframe, records[timeframe], records))
         }
 
-        content.addView(sectionTitle("فید مستقل XAUUSD", top = 20))
-        val snapshot = marketSnapshot
-        val quote = snapshot?.quote
-        val feedText = when {
-            marketRefreshing -> "در حال دریافت قیمت و کندل‌های مرجع…"
-            snapshot == null -> "هنوز فید بازار دریافت نشده است."
-            quote != null -> "فید مرجع Biquote است؛ لزوماً با بروکر نمودار شما یکی نیست و کندل‌ها ممکن است از چند منبع بالادستی تجمیع شده باشند.\nمنبع quote: ${quote.source} · Bid: ${quote.bid} · Ask: ${quote.ask} · Spread: ${quote.spread} · سن قیمت: ${quote.quoteAgeSeconds} ثانیه · وضعیت: ${quote.marketState}\nکندل‌های بسته: " + snapshot.candlesByTimeframe.map { "${it.key}: ${it.value.size}" }.joinToString(" | ") + "\nتقویم USD: " + (snapshot.newsFilter?.status?.name ?: "UNKNOWN") + (snapshot.newsFilter?.reasons?.joinToString("؛ ") ?: "تقویم دریافت نشده") + if (snapshot.verified) "\nساختار پاسخ فید معتبر است؛ تطبیق با تصویر هنوز انجام نشده." else "\n" + snapshot.errors.joinToString("؛ ")
-            else -> snapshot.errors.joinToString("؛ ").ifBlank { "فید بازار فعلاً در دسترس نیست." }
-        }
-        content.addView(text(feedText, 12, if (snapshot?.verified == true) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16), top = 6))
-        content.addView(Button(this).apply {
-            text = if (marketRefreshing) "در حال دریافت…" else "دریافت / تازه‌سازی داده بازار"
-            isAllCaps = false
-            isEnabled = !marketRefreshing
-            setOnClickListener { refreshMarketFeed() }
-        }, layoutParams(top = 8))
-        content.addView(Button(this).apply {
-            text = "تحلیل زمینه‌ای داده مرجع (بدون سیگنال)"
-            isAllCaps = false
-            isEnabled = snapshot?.verified == true && !marketRefreshing
-            setOnClickListener { analyzeReferenceData() }
-        }, layoutParams(top = 6))
-        referenceAnalysisText?.let {
-            content.addView(sectionTitle("نتیجهٔ زمینه‌ای فید مرجع", top = 10))
-            content.addView(text(it, 12, Color.DKGRAY, top = 5))
-        }
+        content.addView(sectionTitle("تحلیل فقط از روی تصاویر", top = 20))
+        content.addView(text(
+            "ورودی تحلیل فقط تصاویر نمودار D1 (اختیاری)، H4، H1، M15 و M5 است. اتصال بروکر، قیمت زنده و فید بیرونی در این برنامه لازم نیست و استفاده نمی‌شود؛ تمام سطوح باید از خود تصاویر استخراج شوند.",
+            14, Color.DKGRAY, top = 6
+        ))
+        content.addView(text(
+            "درصدهای خروجی، قدرت شواهد سناریوهای صعودی، نزولی و عدم معامله را نشان می‌دهند. این امتیازها تا پیش از کالیبراسیون مستقل، احتمال واقعی برد یا رسیدن قیمت به هدف نیستند.",
+            14, Color.DKGRAY, top = 6
+        ))
 
         val gate = AnalysisGate.evaluate(records)
         content.addView(sectionTitle("وضعیت تحلیل", top = 20))
@@ -219,7 +182,9 @@ class MainActivity : ComponentActivity() {
         ))
         val reason = when {
             gate.reasons.any { it.contains("تصویر") } -> "ابتدا تصاویر ضروری را کامل کن."
-            else -> "تصاویر به‌تنهایی برای تحلیل قابل اتکا کافی نیستند؛ استخراج کندل و تطبیق با داده مستقل بازار هنوز فعال نیست."
+            gate.reasons.any { it.contains("استخراج") } ->
+                "تشخیص پیکسلی کندل‌ها و تبدیل آن‌ها به OHLC از خود تصویر هنوز کامل و اعتبارسنجی نشده است؛ بنابراین فعلاً درصد یا سناریوی ساختگی نمایش داده نمی‌شود."
+            else -> "ورودی تصویری هنوز تمام شروط لازم برای تحلیل را ندارد."
         }
         content.addView(text(reason, 14, Color.DKGRAY, top = 6))
 
@@ -240,7 +205,6 @@ class MainActivity : ComponentActivity() {
             setOnClickListener {
                 store.clearAll()
                 ocrResults.clear()
-                referenceAnalysisText = null
                 Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
                 render()
             }
@@ -308,7 +272,10 @@ class MainActivity : ComponentActivity() {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
                 val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1000, 360)
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                val bitmap = BitmapFactory.decodeFile(
+                    file.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                )
                 setImageBitmap(bitmap)
                 maxHeight = dp(170)
             }

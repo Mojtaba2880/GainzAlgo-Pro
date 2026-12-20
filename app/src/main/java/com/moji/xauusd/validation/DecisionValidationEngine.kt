@@ -44,10 +44,49 @@ internal fun hasFreshLastCandleClose(
     return nowMillis - lastCloseMillis <= maximumAgeMillis
 }
 
+/**
+ * Pixel bounds are inclusive and expressed in the decoded source image coordinate space.
+ * A partially clipped candle at the left/right edge is still countable when its visible
+ * body or wick is positively identified; its bounds are clipped to the plot rectangle.
+ */
+data class ImagePixelBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    // Bounds are inclusive: a one-pixel-wide wick or one-pixel-high body is valid.
+    fun hasArea(): Boolean = left <= right && top <= bottom
+
+    // The main chart plot itself must span a two-dimensional region.
+    fun hasPositiveArea(): Boolean = left < right && top < bottom
+
+    fun isInside(other: ImagePixelBounds): Boolean =
+        hasArea() && other.hasArea() &&
+            left >= other.left && top >= other.top &&
+            right <= other.right && bottom <= other.bottom
+}
+
+/**
+ * One pixel detection box per candle visibly present in the image's main price plot.
+ * No bars outside these boxes may be synthesized, inferred, backfilled or appended.
+ */
+data class VisibleCandleCountEvidence(
+    val sourceImageSha256: String,
+    val plotBounds: ImagePixelBounds,
+    /** Ordered from the leftmost visible candle to the rightmost visible candle. */
+    val candleBounds: List<ImagePixelBounds>,
+    val detectorVersion: String,
+    val verified: Boolean
+) {
+    val visibleCandleCount: Int get() = candleBounds.size
+}
+
 data class CandleExtractionEvidence(
     val timeframe: Timeframe,
     val sourceImageSha256: String,
     val candles: List<Candle>,
+    val visibleCandleCountEvidence: VisibleCandleCountEvidence,
     val verified: Boolean,
     val extractionVersion: String,
     val calibrationThresholdStudyId: String,
@@ -60,6 +99,7 @@ data class ChartFeedMatch(
     val provider: String,
     val calibrationStudyId: String,
     val matched: Boolean,
+    /** Worst per-candle OHLC price deviation across the exact matched screenshot candles. */
     val priceDifference: Double,
     val allowedPriceDifference: Double,
     val timestampDifferenceMillis: Long,
@@ -68,7 +108,9 @@ data class ChartFeedMatch(
     val overlapCount: Int,
     val extractedCount: Int,
     val overlapRatio: Double,
-    val minimumOverlapRatio: Double
+    val minimumOverlapRatio: Double,
+    /** Exact, chronological timestamps shared by the screenshot-derived candles and reference feed. */
+    val matchedCandleTimestampsMillis: List<Long> = emptyList()
 )
 
 data class StatisticalValidationEvidence(
@@ -155,26 +197,92 @@ object DecisionValidationEngine {
                 reasons += "نماد/تایم‌فریم/محورهای تصویر $timeframe با اطمینان تأیید نشده‌اند."
             }
             val extracted = evidence.extraction[timeframe]
-            if (extracted == null || !extracted.verified || extracted.timeframe != timeframe ||
+            val visibleCount = extracted?.visibleCandleCountEvidence
+            val visibleCountIsExact = extracted != null && visibleCount != null &&
+                visibleCount.verified &&
+                visibleCount.sourceImageSha256 == image.sha256 &&
+                visibleCount.detectorVersion.isNotBlank() &&
+                visibleCount.visibleCandleCount > 0 &&
+                visibleCount.candleBounds.size == extracted.candles.size &&
+                visibleCount.plotBounds.left >= 0 && visibleCount.plotBounds.top >= 0 &&
+                visibleCount.plotBounds.right < image.widthPx &&
+                visibleCount.plotBounds.bottom < image.heightPx &&
+                visibleCount.plotBounds.hasPositiveArea() &&
+                visibleCount.candleBounds.all { it.isInside(visibleCount.plotBounds) } &&
+                visibleCount.candleBounds.zipWithNext().all { (left, right) ->
+                    left.left < right.left && left.right < right.left
+                }
+            if (extracted == null || !visibleCountIsExact ||
+                !extracted.verified || extracted.timeframe != timeframe ||
                 extracted.sourceImageSha256 != image.sha256 || extracted.extractionVersion.isBlank() ||
-                extracted.calibrationThresholdStudyId.isBlank() || !extracted.calibrationThresholdStudyPassed || extracted.candles.size < 50 ||
+                extracted.calibrationThresholdStudyId.isBlank() || !extracted.calibrationThresholdStudyPassed ||
                 extracted.candles.any { !it.isValid() } ||
                 !extracted.candles.zipWithNext().all { (a, b) -> b.epochMillis > a.epochMillis } ||
                 extracted.candles.any { it.epochMillis % intervalMillis(timeframe) != 0L } ||
                 !hasFreshLastCandleClose(extracted.candles, intervalMillis(timeframe), nowMillis)
-            ) reasons += "استخراج و کالیبراسیون OHLC تصویر $timeframe معتبر نیست."
+            ) reasons += "تعداد و استخراج کندل‌های قابل‌مشاهدهٔ تصویر $timeframe دقیق و معتبر نیست؛ هیچ کندلی خارج از کادر تصویر مجاز نیست."
             val match = evidence.feedMatches[timeframe]
+            val extractedTimestamps = extracted?.candles?.map { it.epochMillis }
+            val referenceBarsForMatch = evidence.feed?.candlesByTimeframe?.get(timeframe.name)
+            // Aggregate overlap counts are insufficient: prove the exact one-to-one timestamp
+            // mapping for every candle visible in this screenshot. Extra feed history is never
+            // part of the screenshot-derived sequence.
+            val alignedReferenceBars = extracted?.candles?.map { screenshotCandle ->
+                referenceBarsForMatch
+                    ?.filter { it.epochMillis == screenshotCandle.epochMillis }
+                    ?.singleOrNull()
+            }
+            val exactTimestampOverlap = extractedTimestamps != null &&
+                match != null &&
+                referenceBarsForMatch != null &&
+                extractedTimestamps.isNotEmpty() &&
+                extractedTimestamps.distinct().size == extractedTimestamps.size &&
+                match.matchedCandleTimestampsMillis == extractedTimestamps &&
+                alignedReferenceBars != null &&
+                alignedReferenceBars.size == extractedTimestamps.size &&
+                alignedReferenceBars.all { it != null }
+
+            // Matching timestamps alone is not enough: verify every extracted candle's
+            // OHLC against the one and only reference bar at that timestamp. priceDifference
+            // records the worst per-field deviation across the entire visible screenshot set.
+            val calculatedWorstOhlcDifference = if (
+                exactTimestampOverlap && extracted != null && alignedReferenceBars != null
+            ) {
+                extracted.candles.indices.maxOf { index ->
+                    val screenshotCandle = extracted.candles[index]
+                    val referenceCandle = alignedReferenceBars[index]!!
+                    maxOf(
+                        kotlin.math.abs(screenshotCandle.open - referenceCandle.open),
+                        kotlin.math.abs(screenshotCandle.high - referenceCandle.high),
+                        kotlin.math.abs(screenshotCandle.low - referenceCandle.low),
+                        kotlin.math.abs(screenshotCandle.close - referenceCandle.close)
+                    )
+                }
+            } else {
+                Double.POSITIVE_INFINITY
+            }
+            val reportedOhlcDifferenceIsConsistent = match != null &&
+                calculatedWorstOhlcDifference.isFinite() &&
+                match.priceDifference.isFinite() &&
+                kotlin.math.abs(match.priceDifference - calculatedWorstOhlcDifference) <=
+                    1e-9 * maxOf(1.0, calculatedWorstOhlcDifference, match.priceDifference)
+
             if (match == null || !match.verified || !match.matched || match.timeframe != timeframe ||
                 match.imageSha256 != image.sha256 || match.provider.isBlank() || match.calibrationStudyId.isBlank() ||
                 !match.priceDifference.isFinite() || !match.allowedPriceDifference.isFinite() ||
                 match.allowedPriceDifference < 0.0 || match.priceDifference < 0.0 ||
                 match.priceDifference > match.allowedPriceDifference ||
+                !reportedOhlcDifferenceIsConsistent ||
+                calculatedWorstOhlcDifference > match.allowedPriceDifference ||
                 match.timestampDifferenceMillis < 0L ||
                 match.timestampDifferenceMillis > match.allowedTimestampDifferenceMillis ||
-                match.overlapCount < 50 || match.extractedCount < 50 ||
-                !match.overlapRatio.isFinite() || !match.minimumOverlapRatio.isFinite() ||
+                visibleCount == null || match.overlapCount != visibleCount.visibleCandleCount ||
+                match.extractedCount != visibleCount.visibleCandleCount ||
+                !exactTimestampOverlap ||
+                !match.overlapRatio.isFinite() || match.overlapRatio != 1.0 ||
+                !match.minimumOverlapRatio.isFinite() ||
                 match.minimumOverlapRatio !in 0.0..1.0 || match.overlapRatio !in match.minimumOverlapRatio..1.0
-            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست."
+            ) reasons += "تطبیق تصویر $timeframe با فید مستقل معتبر نیست یا تعداد/قیمت کندل‌های آن با کندل‌های قابل‌مشاهده در تصویر برابر نیست."
         }
         val feedTimeframes = buildList {
             if (Timeframe.D1 in evidence.images) add("D1" to 86_400_000L)

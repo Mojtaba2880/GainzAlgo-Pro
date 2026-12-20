@@ -1,0 +1,307 @@
+package com.moji.xauusd.market
+
+data class ScreenshotPixelBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    fun hasArea(): Boolean = left <= right && top <= bottom
+
+    fun isInside(other: ScreenshotPixelBounds): Boolean =
+        hasArea() && other.hasArea() &&
+            left >= other.left && top >= other.top &&
+            right <= other.right && bottom <= other.bottom
+}
+
+/**
+ * OHLC series extracted only from one user-supplied chart screenshot.
+ * Every visible candle must map one-to-one to a unique in-plot pixel box.
+ * No external feed bars may be appended, substituted, or used to repair this series.
+ */
+data class ScreenshotTimeframeData(
+    val timeframe: String,
+    val sourceImageSha256: String,
+    val imageWidthPx: Int,
+    val imageHeightPx: Int,
+    val plotBounds: ScreenshotPixelBounds,
+    val candlePixelBounds: List<ScreenshotPixelBounds>,
+    val visibleCandleCount: Int,
+    val candles: List<Candle>,
+    val lastVisibleCandleClosed: Boolean,
+    val extractionVerified: Boolean,
+    val priceAxisCalibrationVerified: Boolean,
+    val timeAxisCalibrationVerified: Boolean
+)
+
+data class ScenarioCase(
+    val direction: Direction,
+    val strengthPercent: Double,
+    val evidence: List<String>,
+    val activationLevel: Double?,
+    val invalidationLevel: Double?,
+    val targetCandidates: List<Double>,
+    val activationCondition: String,
+    val invalidationCondition: String
+)
+
+data class ImageOnlyScenarioAssessment(
+    val referencePrice: Double,
+    val bullish: ScenarioCase,
+    val bearish: ScenarioCase,
+    val noTradePercent: Double,
+    val scoreLabel: String,
+    val limitations: List<String>
+)
+
+sealed interface ImageOnlyScenarioResult {
+    data class Valid(val assessment: ImageOnlyScenarioAssessment) : ImageOnlyScenarioResult
+    data class Rejected(val reasons: List<String>) : ImageOnlyScenarioResult
+}
+
+/**
+ * Produces relative scenario-evidence strength from screenshot-derived OHLC only.
+ *
+ * Percentages are normalized evidence scores, NOT calibrated probabilities of profit,
+ * price direction, or target reach. A separate untouched validation dataset is required
+ * before any statistical-probability claim can be made.
+ */
+object ImageOnlyScenarioEngine {
+    private val requiredTimeframes = listOf("H4", "H1", "M15", "M5")
+
+    fun analyze(
+        screenshots: Map<String, ScreenshotTimeframeData>
+    ): ImageOnlyScenarioResult {
+        val errors = mutableListOf<String>()
+        requiredTimeframes.filter { it !in screenshots }
+            .forEach { errors += "تصویر تایم‌فریم $it موجود نیست." }
+
+        screenshots.forEach { (key, data) ->
+            if (key != data.timeframe) errors += "کلید تایم‌فریم $key با دادهٔ ${data.timeframe} یکسان نیست."
+            if (data.timeframe !in setOf("D1", "H4", "H1", "M15", "M5")) {
+                errors += "تایم‌فریم ${data.timeframe} پشتیبانی نمی‌شود."
+            }
+            if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) {
+                errors += "شناسهٔ تصویر $key معتبر نیست."
+            }
+            if (data.imageWidthPx <= 0 || data.imageHeightPx <= 0 ||
+                data.plotBounds.left < 0 || data.plotBounds.top < 0 ||
+                data.plotBounds.right >= data.imageWidthPx ||
+                data.plotBounds.bottom >= data.imageHeightPx ||
+                data.plotBounds.left >= data.plotBounds.right ||
+                data.plotBounds.top >= data.plotBounds.bottom
+            ) errors += "محدودهٔ نمودار تصویر $key معتبر نیست."
+            if (!data.extractionVerified) errors += "استخراج کندل‌های تصویر $key تأیید نشده است."
+            if (!data.priceAxisCalibrationVerified) errors += "کالیبراسیون محور قیمت تصویر $key تأیید نشده است."
+            if (!data.timeAxisCalibrationVerified) errors += "کالیبراسیون محور زمان تصویر $key تأیید نشده است."
+            if (data.visibleCandleCount <= 0 ||
+                data.visibleCandleCount != data.candles.size ||
+                data.visibleCandleCount != data.candlePixelBounds.size
+            ) {
+                errors += "تعداد جعبه‌های پیکسلی کندل‌ها و OHLC تایم‌فریم $key دقیقاً برابر نیست."
+            }
+            if (!data.lastVisibleCandleClosed) {
+                errors += "آخرین کندل قابل‌مشاهدهٔ تصویر $key هنوز بسته نشده؛ ورود بر اساس کندل ناتمام ممنوع است."
+            }
+            if (data.candlePixelBounds.any { !it.isInside(data.plotBounds) } ||
+                !data.candlePixelBounds.zipWithNext().all { (left, right) ->
+                    left.left < right.left && left.right < right.left
+                }
+            ) errors += "جعبه‌های کندل تصویر $key خارج از نمودار، هم‌پوشان یا نامرتب‌اند."
+            if (data.candles.size < 10) errors += "حداقل ۱۰ کندل قابل‌مشاهده برای ساختار $key لازم است."
+            data.candles.forEachIndexed { index, candle ->
+                if (!candle.isValid()) errors += "OHLC کندل $index در تصویر $key معتبر نیست."
+                if (index > 0 && candle.epochMillis <= data.candles[index - 1].epochMillis) {
+                    errors += "ترتیب زمانی کندل‌های تصویر $key معتبر نیست."
+                }
+            }
+        }
+        if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
+
+        val structures = screenshots.mapValues { (_, data) ->
+            MarketStructureEngine.analyze(data.candles)
+        }
+        structures.forEach { (timeframe, structure) ->
+            if (!structure.dataValid) {
+                errors += "ساختار استخراج‌شده از تصویر $timeframe معتبر نیست: ${structure.validationErrors.joinToString("؛ ")}"
+            }
+        }
+        if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
+
+        val m5Data = screenshots.getValue("M5")
+        val m5Candles = m5Data.candles
+        val m5Structure = structures.getValue("M5")
+        val marketContext = runCatching { TechnicalFeatureEngine.analyze(m5Candles) }.getOrElse {
+            return ImageOnlyScenarioResult.Rejected(listOf("ویژگی‌های تکنیکال M5 از تصویر قابل محاسبه نیست: ${it.message ?: "خطای نامشخص"}"))
+        }
+
+        var bullishPoints = 0.0
+        var bearishPoints = 0.0
+        var noTradePoints = 25.0
+        val bullishEvidence = mutableListOf<String>()
+        val bearishEvidence = mutableListOf<String>()
+
+        fun addDirectional(direction: Direction, points: Double, reason: String) {
+            when (direction) {
+                Direction.BULLISH -> {
+                    bullishPoints += points
+                    bullishEvidence += reason
+                }
+                Direction.BEARISH -> {
+                    bearishPoints += points
+                    bearishEvidence += reason
+                }
+                Direction.NEUTRAL -> Unit
+            }
+        }
+
+        // Higher-timeframe alignment is one composite factor, not four independent votes.
+        val higherDirections = listOf("D1", "H4", "H1", "M15")
+            .mapNotNull { structures[it]?.direction }
+            .filter { it != Direction.NEUTRAL }
+        val higherBullish = higherDirections.count { it == Direction.BULLISH }
+        val higherBearish = higherDirections.count { it == Direction.BEARISH }
+        when {
+            higherBullish > higherBearish && higherBullish >= 3 ->
+                addDirectional(Direction.BULLISH, 20.0, "ساختار تایم‌فریم‌های بالاتر عمدتاً صعودی است.")
+            higherBearish > higherBullish && higherBearish >= 3 ->
+                addDirectional(Direction.BEARISH, 20.0, "ساختار تایم‌فریم‌های بالاتر عمدتاً نزولی است.")
+            higherBullish > higherBearish && higherBullish >= 2 ->
+                addDirectional(Direction.BULLISH, 12.0, "بخشی از تایم‌فریم‌های بالاتر صعودی‌اند، اما هم‌راستایی کامل نیست.")
+            higherBearish > higherBullish && higherBearish >= 2 ->
+                addDirectional(Direction.BEARISH, 12.0, "بخشی از تایم‌فریم‌های بالاتر نزولی‌اند، اما هم‌راستایی کامل نیست.")
+            higherBullish > 0 && higherBearish > 0 -> noTradePoints += 10.0
+        }
+
+        addDirectional(
+            m5Structure.direction, 20.0,
+            when (m5Structure.direction) {
+                Direction.BULLISH -> "ساختار بسته‌شدهٔ M5 صعودی است."
+                Direction.BEARISH -> "ساختار بسته‌شدهٔ M5 نزولی است."
+                Direction.NEUTRAL -> ""
+            }
+        )
+
+        val latestBreak = m5Structure.events.lastOrNull {
+            it.type == EventType.BOS || it.type == EventType.CHOCH
+        }
+        latestBreak?.let {
+            addDirectional(it.direction, 15.0, "آخرین شکست ساختار M5 از نوع ${it.type} و هم‌جهت با ${it.direction} است.")
+        }
+
+        m5Structure.events.lastOrNull { it.type == EventType.LIQUIDITY_SWEEP }?.let {
+            addDirectional(it.direction, 10.0, "آخرین sweep تأییدشدهٔ نقدینگی در M5 جهت ${it.direction} دارد.")
+        }
+        m5Structure.events.lastOrNull { it.type == EventType.DISPLACEMENT }?.let {
+            addDirectional(it.direction, 10.0, "آخرین جابه‌جایی قدرتمند قیمت در M5 جهت ${it.direction} دارد.")
+        }
+
+        val patternDirection = when {
+            marketContext.priceAction.any {
+                it == PriceActionPattern.BULLISH_ENGULFING || it == PriceActionPattern.BULLISH_PIN_BAR
+            } && marketContext.priceAction.none {
+                it == PriceActionPattern.BEARISH_ENGULFING || it == PriceActionPattern.BEARISH_PIN_BAR
+            } -> Direction.BULLISH
+            marketContext.priceAction.any {
+                it == PriceActionPattern.BEARISH_ENGULFING || it == PriceActionPattern.BEARISH_PIN_BAR
+            } && marketContext.priceAction.none {
+                it == PriceActionPattern.BULLISH_ENGULFING || it == PriceActionPattern.BULLISH_PIN_BAR
+            } -> Direction.BEARISH
+            else -> Direction.NEUTRAL
+        }
+        addDirectional(patternDirection, 8.0, "الگوی کندلی آخرین بخش قابل‌مشاهدهٔ M5 با جهت ${patternDirection} سازگار است.")
+
+        marketContext.momentumReturn?.let { momentum ->
+            when {
+                momentum > 0.0 -> addDirectional(Direction.BULLISH, 5.0, "مومنتوم ۱۰ کندلی M5 مثبت است.")
+                momentum < 0.0 -> addDirectional(Direction.BEARISH, 5.0, "مومنتوم ۱۰ کندلی M5 منفی است.")
+            }
+        }
+
+        val higherBias = when {
+            higherBullish > higherBearish -> Direction.BULLISH
+            higherBearish > higherBullish -> Direction.BEARISH
+            else -> Direction.NEUTRAL
+        }
+        if (higherBias != Direction.NEUTRAL && m5Structure.direction != Direction.NEUTRAL &&
+            higherBias != m5Structure.direction
+        ) {
+            noTradePoints += 15.0
+        }
+        if (bullishPoints == 0.0 && bearishPoints == 0.0) noTradePoints += 15.0
+        if (kotlin.math.abs(bullishPoints - bearishPoints) < 10.0) noTradePoints += 10.0
+
+        val percentages = normalizedPercentages(bullishPoints, bearishPoints, noTradePoints)
+        val currentPrice = m5Candles.last().close
+        val swingHighsAbove = m5Structure.events
+            .filter { it.type == EventType.SWING_HIGH && it.price > currentPrice }
+            .map { it.price }.distinct().sorted().take(2)
+        val swingLowsBelow = m5Structure.events
+            .filter { it.type == EventType.SWING_LOW && it.price < currentPrice }
+            .map { it.price }.distinct().sortedDescending().take(2)
+
+        // A trigger must still be ahead of the visible last close. A broken or already
+        // crossed swing is not presented as a future activation level.
+        val bullActivation = swingHighsAbove.firstOrNull()
+        val bullInvalidation = m5Structure.latestConfirmedSwingLow
+        val bearActivation = swingLowsBelow.firstOrNull()
+        val bearInvalidation = m5Structure.latestConfirmedSwingHigh
+
+        val assessment = ImageOnlyScenarioAssessment(
+            referencePrice = currentPrice,
+            bullish = ScenarioCase(
+                direction = Direction.BULLISH,
+                strengthPercent = percentages[0],
+                evidence = bullishEvidence.distinct(),
+                activationLevel = bullActivation,
+                invalidationLevel = bullInvalidation,
+                targetCandidates = swingHighsAbove,
+                activationCondition = bullActivation?.let {
+                    "تأیید صعود فقط پس از بسته‌شدن کندل M5 بالای سطح ساختاری ${formatPrice(it)}."
+                } ?: "در دادهٔ فعلی سطح شکست صعودیِ بالاتر از قیمت آخر قابل‌مشاهده نیست؛ ورود تعقیبی صادر نمی‌شود.",
+                invalidationCondition = bullInvalidation?.let {
+                    "بسته‌شدن M5 پایین ${formatPrice(it)} سناریوی صعودی را باطل می‌کند."
+                } ?: "کف ابطال از تصویر فعلی قابل‌استخراج نیست."
+            ),
+            bearish = ScenarioCase(
+                direction = Direction.BEARISH,
+                strengthPercent = percentages[1],
+                evidence = bearishEvidence.distinct(),
+                activationLevel = bearActivation,
+                invalidationLevel = bearInvalidation,
+                targetCandidates = swingLowsBelow,
+                activationCondition = bearActivation?.let {
+                    "تأیید نزول فقط پس از بسته‌شدن کندل M5 پایین سطح ساختاری ${formatPrice(it)}."
+                } ?: "در دادهٔ فعلی سطح شکست نزولیِ پایین‌تر از قیمت آخر قابل‌مشاهده نیست؛ ورود تعقیبی صادر نمی‌شود.",
+                invalidationCondition = bearInvalidation?.let {
+                    "بسته‌شدن M5 بالای ${formatPrice(it)} سناریوی نزولی را باطل می‌کند."
+                } ?: "سقف ابطال از تصویر فعلی قابل‌استخراج نیست."
+            ),
+            noTradePercent = percentages[2],
+            scoreLabel = "درصد قدرت شواهد تصویری؛ احتمال واقعی برد یا رسیدن به هدف نیست.",
+            limitations = listOf(
+                "فقط کندل‌ها و سطوح قابل‌مشاهده در تصاویر ورودی تحلیل شده‌اند؛ هیچ قیمت یا کندلی از بیرون تصویر افزوده نشده است.",
+                "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
+                "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است."
+            )
+        )
+        return ImageOnlyScenarioResult.Valid(assessment)
+    }
+
+    private fun normalizedPercentages(bullish: Double, bearish: Double, noTrade: Double): List<Double> {
+        val values = listOf(bullish.coerceAtLeast(0.0), bearish.coerceAtLeast(0.0), noTrade.coerceAtLeast(0.0))
+        val total = values.sum().takeIf { it > 0.0 } ?: return listOf(0.0, 0.0, 100.0)
+        val exactTenths = values.map { it / total * 1000.0 }
+        val floors = exactTenths.map { kotlin.math.floor(it).toInt() }.toMutableList()
+        var remainder = 1000 - floors.sum()
+        exactTenths.indices.sortedByDescending { exactTenths[it] - floors[it] }.forEach { index ->
+            if (remainder > 0) {
+                floors[index] += 1
+                remainder -= 1
+            }
+        }
+        return floors.map { it / 10.0 }
+    }
+
+    private fun formatPrice(value: Double): String = String.format(java.util.Locale.US, "%.2f", value)
+}

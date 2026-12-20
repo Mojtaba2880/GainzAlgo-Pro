@@ -19,46 +19,36 @@ class AnalysisGateTest {
     private fun allRequired() = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
         .associateWith { record(it) }
 
-    @Test fun noSignalWhenAnyRequiredChartIsMissing() {
-        val result = AnalysisGate.evaluate(allRequired() - Timeframe.M5)
+    @Test fun noAnalysisWhenAnyRequiredChartIsMissing() {
+        val result = AnalysisGate.evaluate(allRequired() - Timeframe.M5, candleExtractionVerified = true)
         assertFalse(result.mayAnalyze)
         assertTrue(result.reasons.any { it.contains("M5") })
     }
 
-    @Test fun imageIntakeAloneNeverProducesAnAnalysis() {
+    @Test fun imageIntakeAloneDoesNotPretendCandleExtractionExists() {
         val result = AnalysisGate.evaluate(allRequired())
         assertFalse(result.mayAnalyze)
-        assertTrue(result.reasons.any { it.contains("استخراج") })
-        assertTrue(result.reasons.any { it.contains("داده مستقل") })
-        assertTrue(result.reasons.any { it.contains("آماری") })
+        assertTrue(result.reasons.any { it.contains("استخراج و کالیبراسیون OHLC") })
+        assertFalse(result.reasons.any { it.contains("بروکر") || it.contains("فید مستقل") })
+        assertFalse(result.reasons.any { it.contains("آماری") || it.contains("کالیبراسیون احتمال") })
     }
 
     @Test fun poorImageQualityBlocksAnalysis() {
         val records = allRequired() + (Timeframe.M15 to record(Timeframe.M15, horizontal = false))
-        val result = AnalysisGate.evaluate(
-            records,
-            candleExtractionVerified = true,
-            marketFeedVerified = true,
-            statisticalEvidenceVerified = true
-        )
+        val result = AnalysisGate.evaluate(records, candleExtractionVerified = true)
         assertFalse(result.mayAnalyze)
         assertTrue(result.reasons.any { it.contains("M15") })
     }
 
     @Test fun poorDailyChartBlocksWhenOptionalD1IsProvided() {
         val records = allRequired() + (Timeframe.D1 to record(Timeframe.D1, horizontal = false, resolution = false))
-        val result = AnalysisGate.evaluate(records, true, true, true)
+        val result = AnalysisGate.evaluate(records, candleExtractionVerified = true)
         assertFalse(result.mayAnalyze)
         assertTrue(result.reasons.any { it.contains("D1") })
     }
 
-    @Test fun allIndependentChecksMustPass() {
-        val result = AnalysisGate.evaluate(
-            allRequired(),
-            candleExtractionVerified = true,
-            marketFeedVerified = true,
-            statisticalEvidenceVerified = true
-        )
-        assertTrue(result.mayAnalyze)
+    @Test fun verifiedScreenshotExtractionIsSufficientForTheImageAnalysisGate() {
+        val result = AnalysisGate.evaluate(allRequired(), candleExtractionVerified = true)
+        assertTrue(result.reasons.joinToString(), result.mayAnalyze)
     }
 }

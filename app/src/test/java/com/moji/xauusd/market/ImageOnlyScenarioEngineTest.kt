@@ -1,0 +1,108 @@
+package com.moji.xauusd.market
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.sin
+
+class ImageOnlyScenarioEngineTest {
+    private fun series(timeframe: String, direction: Double, count: Int = 40): ScreenshotTimeframeData {
+        val interval = when (timeframe) {
+            "D1" -> 86_400_000L
+            "H4" -> 14_400_000L
+            "H1" -> 3_600_000L
+            "M15" -> 900_000L
+            else -> 300_000L
+        }
+        val start = 1_767_600_000_000L
+        val candles = (0 until count).map { index ->
+            val close = 2400.0 + direction * index * 0.18 + sin(index * 1.15) * 1.15
+            val open = close - direction * 0.12 + sin(index * 0.7) * 0.08
+            Candle(
+                epochMillis = start + index * interval,
+                open = open,
+                high = maxOf(open, close) + 0.45,
+                low = minOf(open, close) - 0.45,
+                close = close
+            )
+        }
+        return ScreenshotTimeframeData(
+            timeframe = timeframe,
+            sourceImageSha256 = "a".repeat(64),
+            imageWidthPx = 1200,
+            imageHeightPx = 800,
+            plotBounds = ScreenshotPixelBounds(0, 0, 1000, 700),
+            candlePixelBounds = candles.indices.map { index ->
+                val left = 20 + index * 20
+                ScreenshotPixelBounds(left, 120, left + 3, 650)
+            },
+            visibleCandleCount = candles.size,
+            candles = candles,
+            lastVisibleCandleClosed = true,
+            extractionVerified = true,
+            priceAxisCalibrationVerified = true,
+            timeAxisCalibrationVerified = true
+        )
+    }
+
+    private fun validScreenshots() = mapOf(
+        "H4" to series("H4", 1.0),
+        "H1" to series("H1", 1.0),
+        "M15" to series("M15", 1.0),
+        "M5" to series("M5", 1.0)
+    )
+
+    @Test fun scenarioStrengthPercentagesAlwaysSumToOneHundred() {
+        val result = ImageOnlyScenarioEngine.analyze(validScreenshots())
+        assertTrue("Expected a valid image-only analysis: $result", result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertEquals(
+            100.0,
+            assessment.bullish.strengthPercent + assessment.bearish.strengthPercent + assessment.noTradePercent,
+            1e-8
+        )
+        assertTrue(assessment.bullish.strengthPercent in 0.0..100.0)
+        assertTrue(assessment.bearish.strengthPercent in 0.0..100.0)
+        assertTrue(assessment.noTradePercent in 0.0..100.0)
+        assertTrue(assessment.scoreLabel.contains("احتمال واقعی برد"))
+    }
+
+    @Test fun rejectsAnyMismatchBetweenVisibleCandlesAndExtractedOhlc() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        screenshots["M5"] = m5.copy(visibleCandleCount = m5.visibleCandleCount + 1)
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("برابر نیست") })
+    }
+
+    @Test fun rejectsUnverifiedImageExtractionAndAxisCalibration() {
+        val screenshots = validScreenshots().toMutableMap()
+        val h1 = screenshots.getValue("H1")
+        screenshots["H1"] = h1.copy(priceAxisCalibrationVerified = false)
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("محور قیمت") })
+    }
+
+    @Test fun rejectsOverlappingPixelDetectionsAndUnclosedRightmostCandle() {
+        val overlapping = validScreenshots().toMutableMap()
+        val m5 = overlapping.getValue("M5")
+        val boxes = m5.candlePixelBounds.toMutableList()
+        boxes[1] = boxes[1].copy(left = boxes[0].right)
+        overlapping["M5"] = m5.copy(candlePixelBounds = boxes)
+        val overlapResult = ImageOnlyScenarioEngine.analyze(overlapping)
+        assertTrue(overlapResult is ImageOnlyScenarioResult.Rejected)
+        assertTrue((overlapResult as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("هم‌پوشان") })
+
+        val unfinished = validScreenshots().toMutableMap()
+        unfinished["M5"] = unfinished.getValue("M5").copy(lastVisibleCandleClosed = false)
+        val unfinishedResult = ImageOnlyScenarioEngine.analyze(unfinished)
+        assertTrue(unfinishedResult is ImageOnlyScenarioResult.Rejected)
+        assertTrue((unfinishedResult as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("بسته نشده") })
+    }
+
+    @Test fun brokerOrLiveFeedIsNotAnInputToImageOnlyScenarioEngine() {
+        val result = ImageOnlyScenarioEngine.analyze(validScreenshots())
+        assertTrue(result is ImageOnlyScenarioResult.Valid)
+    }
+}
