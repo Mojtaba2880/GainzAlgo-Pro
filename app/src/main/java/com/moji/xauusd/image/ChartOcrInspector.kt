@@ -7,6 +7,8 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 
 internal data class OcrLine(
     val text: String,
@@ -54,7 +56,9 @@ data class ChartTextAssessment(
     val imageWidthPx: Int = 0,
     val imageHeightPx: Int = 0,
     val priceAxisAnchors: List<PriceAxisAnchor> = emptyList(),
-    val timeAxisAnchors: List<TimeAxisAnchor> = emptyList()
+    val timeAxisAnchors: List<TimeAxisAnchor> = emptyList(),
+    // Content provenance binds OCR anchors to the exact screenshot bytes they were read from.
+    val sourceImageSha256: String? = null
 )
 
 /**
@@ -63,11 +67,27 @@ data class ChartTextAssessment(
  */
 object ChartOcrInspector {
     private const val MAX_OCR_DIMENSION = 2048
+
+    private fun sha256(file: File): String {
+        require(file.isFile && file.length() > 0L) { "Screenshot file is missing or empty." }
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var sourceWidth = 0
         var sourceHeight = 0
+        var sourceImageSha256: String? = null
         val bitmap = runCatching {
+            sourceImageSha256 = sha256(file)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) { "فایل تصویر قابل رمزگشایی نیست." }
@@ -105,11 +125,13 @@ object ChartOcrInspector {
                             OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
                         }.filter { it.text.isNotEmpty() }
                         val assessment = assess(chartLines, bitmap.width, bitmap.height, headerLines)
+                            .copy(sourceImageSha256 = sourceImageSha256)
                         callback(Result.success(assessment.toSourceCoordinates(sourceWidth, sourceHeight)))
                     }
                     .addOnFailureListener {
                         // Full-frame OCR remains a conservative fallback if crop OCR fails.
                         val assessment = assess(chartLines, bitmap.width, bitmap.height)
+                            .copy(sourceImageSha256 = sourceImageSha256)
                         callback(Result.success(assessment.toSourceCoordinates(sourceWidth, sourceHeight)))
                     }
                     .addOnCompleteListener {
