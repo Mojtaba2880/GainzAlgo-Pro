@@ -138,34 +138,53 @@ class CandlePixelGeometryDetectorTest {
         assertTrue(result.reason.orEmpty().contains("safe pixel-processing limit"))
     }
 
-    @Test fun rejectsCandleComponentsClippedByAnyPlotEdge() {
+    @Test fun countsVisibleCandleLikeComponentsAtEveryPlotEdgeButMarksThemIncomplete() {
         val width = 40
         val height = 40
-        val pixels = canvas(width, height)
-        // Left-edge component: its original candle may extend beyond the selected crop.
-        paint(pixels, width, 2, 6, 12, 20, bullishColor)
-        paint(pixels, width, 4, 4, 8, 24, bullishColor)
-        val left = CandlePixelGeometryDetector.detect(pixels, width, height, 2, 2, 37, 37)
-        assertTrue(left.candidates.isEmpty())
-        assertEquals(1, left.rejectedColumnGroups)
+
+        val leftPixels = canvas(width, height)
+        paint(leftPixels, width, 2, 6, 12, 20, bullishColor)
+        paint(leftPixels, width, 4, 4, 8, 24, bullishColor)
+        val left = CandlePixelGeometryDetector.detect(leftPixels, width, height, 2, 2, 37, 37)
+        assertEquals(1, left.candidates.size)
+        assertTrue(left.candidates.single().touchesPlotBoundary)
+        assertEquals(0, left.rejectedColumnGroups)
 
         val topPixels = canvas(width, height)
         paint(topPixels, width, 10, 14, 2, 12, bearishColor)
         val top = CandlePixelGeometryDetector.detect(topPixels, width, height, 2, 2, 37, 37)
-        assertTrue(top.candidates.isEmpty())
-        assertEquals(1, top.rejectedColumnGroups)
+        assertEquals(1, top.candidates.size)
+        assertTrue(top.candidates.single().touchesPlotBoundary)
+        assertEquals(0, top.rejectedColumnGroups)
 
         val bottomPixels = canvas(width, height)
         paint(bottomPixels, width, 20, 24, 25, 37, bullishColor)
         val bottom = CandlePixelGeometryDetector.detect(bottomPixels, width, height, 2, 2, 37, 37)
-        assertTrue(bottom.candidates.isEmpty())
-        assertEquals(1, bottom.rejectedColumnGroups)
+        assertEquals(1, bottom.candidates.size)
+        assertTrue(bottom.candidates.single().touchesPlotBoundary)
+        assertEquals(0, bottom.rejectedColumnGroups)
 
         val rightPixels = canvas(width, height)
         paint(rightPixels, width, 33, 37, 12, 20, bearishColor)
         val right = CandlePixelGeometryDetector.detect(rightPixels, width, height, 2, 2, 37, 37)
-        assertTrue(right.candidates.isEmpty())
-        assertEquals(1, right.rejectedColumnGroups)
+        assertEquals(1, right.candidates.size)
+        assertTrue(right.candidates.single().touchesPlotBoundary)
+        assertEquals(0, right.rejectedColumnGroups)
+    }
+
+    @Test fun rejectsEdgeComponentsWithoutAVisibleCandleBody() {
+        val width = 40
+        val height = 40
+        val pixels = canvas(width, height)
+        // A thin wick alone is not enough to count a candle-like visible component.
+        paint(pixels, width, 2, 2, 8, 24, bullishColor)
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 37, 37
+        )
+
+        assertTrue(result.candidates.isEmpty())
+        assertEquals(1, result.rejectedColumnGroups)
     }
 
     @Test fun detectsExactVisibleCandleCountInSyntheticPlotWithGridAndAnnotations() {
