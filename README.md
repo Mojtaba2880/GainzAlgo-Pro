@@ -18,6 +18,8 @@ Native Android application for XAUUSD chart intake and evidence-based M5 analysi
 - Initial market-structure, temporal and OHLC research modules; they are not yet connected to production screenshot analysis.
 - No runtime broker, quote, market-feed, or external news access is used by the screenshot-only analysis path.
 
+- OCR assessments are bound to the exact source-image SHA-256; stale or cross-image axis anchors are rejected by the extraction pipeline.
+
 ## Release safety
 The app must not issue a signal until screenshot-derived OHLC extraction is validated against an independently labelled real-chart corpus, exact visible-candle recall and axis calibration are measured, candle closure and session gaps are handled without inference, verified extraction is safely connected to the scenario engine, and the required analysis and independent out-of-sample validation are complete. No live-feed reconciliation is part of the screenshot-only runtime path. Missing evidence means no signal and no probability.
 
