@@ -7,6 +7,7 @@ import android.graphics.Rect
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.market.Candle
+import com.moji.xauusd.market.CandleIndexSegment
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -49,7 +50,7 @@ data class ScreenshotExtractionCandidate(
     val candles: List<Candle>,
     val candlePixelBounds: List<CandlePixelCandidate>,
     /** Contiguous runs of visible candles; analysis must not form patterns across these boundaries. */
-    val segments: List<ScreenshotCandleSegment>,
+    val segments: List<CandleIndexSegment>,
     /** Explicitly unclassified time gaps between visible segments. */
     val timeGaps: List<ScreenshotCandleTimeGap>,
     val priceAxisResidualPixels: Double,
