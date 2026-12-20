@@ -10,15 +10,17 @@ class ChartTextAssessmentTest {
             OcrLine("M5", 220, 20, 260, 55),
             OcrLine("2345.10", 1450, 250, 1530, 280),
             OcrLine("2346.20", 1450, 400, 1530, 430),
-            OcrLine("09:30", 300, 850, 360, 880),
-            OcrLine("09:35", 500, 850, 560, 880)
+            OcrLine("2347.30", 1450, 550, 1530, 580),
+            OcrLine("20 Dec 2026 09:30", 200, 850, 360, 880),
+            OcrLine("20 Dec 2026 09:35", 700, 850, 860, 880),
+            OcrLine("20 Dec 2026 09:40", 1200, 850, 1360, 880)
         )
         val ok = ChartOcrInspector.assess(lines, 1600, 900)
         assertTrue(ok.accepted)
         assertEquals("XAUUSD", ok.detectedSymbol)
         assertEquals("M5", ok.detectedTimeframe)
-        assertEquals(2, ok.priceLabels.size)
-        assertEquals(2, ok.timeLabels.size)
+        assertEquals(3, ok.priceLabels.size)
+        assertEquals(3, ok.timeLabels.size)
         assertEquals(1600, ok.imageWidthPx)
         assertEquals(900, ok.imageHeightPx)
         assertEquals(listOf(2345.10, 2346.20), ok.priceAxisAnchors.map { it.value })
@@ -113,7 +115,7 @@ class ChartTextAssessmentTest {
             ),
             1536, 689
         )
-        assertTrue(result.accepted)
+        assertFalse(result.accepted)
         val compositeAnchors = result.timeAxisAnchors.filter { it.kind == TimeAxisLabelKind.DATE_TIME }
         assertEquals(listOf("16 Nov 20:00", "17 Nov 21:00"), compositeAnchors.map { it.label })
         assertTrue(compositeAnchors.none { it.sourceText.contains("13 Nov") })
@@ -149,10 +151,12 @@ class ChartTextAssessmentTest {
         val lines = listOf(
             OcrLine("XAUUSD, M5", 20, 20, 260, 55),
             OcrLine("بازار بسته است", 90, 78, 220, 105),
-            OcrLine("3697.09", 1440, 250, 1530, 280),
-            OcrLine("3684.54", 1440, 400, 1530, 430),
+            OcrLine("3697.09", 1440, 100, 1530, 125),
+            OcrLine("3684.54", 1440, 175, 1530, 200),
+            OcrLine("3670.00", 1440, 250, 1530, 275),
             OcrLine("19 Nov 20:00", 200, 600, 360, 630),
-            OcrLine("19 Nov 22:10", 1200, 600, 1380, 630)
+            OcrLine("19 Nov 22:10", 700, 600, 860, 630),
+            OcrLine("20 Nov 02:10", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
@@ -182,6 +186,7 @@ class ChartTextAssessmentTest {
             OcrLine("XAUUSD, D1", 20, 20, 260, 55),
             OcrLine("بازار بسته است", 90, 78, 220, 105),
             OcrLine("5668.04", 1440, 100, 1530, 125),
+            OcrLine("5570.00", 1440, 137, 1530, 162),
             OcrLine("5470.99", 1440, 175, 1530, 200),
             OcrLine("12 Mar 2026", 200, 600, 330, 630),
             OcrLine("16 Apr 2026", 400, 600, 530, 630),
@@ -199,10 +204,12 @@ class ChartTextAssessmentTest {
     @Test fun prefersFocusedHeaderCropWhenFullFrameOcrLosesMInM15() {
         val fullFrame = listOf(
             OcrLine("XAUUSD, 5", 20, 20, 220, 55),
-            OcrLine("3697.09", 1440, 250, 1530, 280),
-            OcrLine("3684.54", 1440, 400, 1530, 430),
+            OcrLine("3697.09", 1440, 100, 1530, 125),
+            OcrLine("3684.54", 1440, 175, 1530, 200),
+            OcrLine("3670.00", 1440, 250, 1530, 275),
             OcrLine("17 Nov 06:15", 200, 600, 360, 630),
-            OcrLine("17 Nov 14:45", 1200, 600, 1380, 630)
+            OcrLine("17 Nov 14:45", 700, 600, 860, 630),
+            OcrLine("18 Nov 06:15", 1200, 600, 1380, 630)
         )
         val focusedHeader = listOf(OcrLine("XAUUSD, M15", 20, 20, 260, 55))
         val result = ChartOcrInspector.assess(fullFrame, 1536, 689, focusedHeader)
@@ -215,14 +222,16 @@ class ChartTextAssessmentTest {
             OcrLine("XAUUSD, H4", 20, 20, 260, 55),
             OcrLine("بازار بسته است", 90, 78, 220, 105),
             OcrLine("4536.63", 1440, 100, 1530, 125),
+            OcrLine("4490.00", 1440, 137, 1530, 162),
             OcrLine("4448.98", 1440, 175, 1530, 200),
             OcrLine("23 Sep 16:00", 200, 600, 360, 630),
-            OcrLine("1 Oct 00:00", 1200, 600, 1380, 630)
+            OcrLine("1 Oct 00:00", 700, 600, 860, 630),
+            OcrLine("1 Oct 04:00", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
         assertEquals("H4", result.detectedTimeframe)
-        assertEquals(2, result.timeLabels.size)
+        assertEquals(3, result.timeLabels.size)
         assertTrue(result.ignoredUiStatusLines.isEmpty())
         assertFalse(result.rawText.contains("بازار بسته است"))
     }
@@ -230,10 +239,12 @@ class ChartTextAssessmentTest {
     @Test fun normalizesCommonOcrLetterSForFiveInM5Header() {
         val lines = listOf(
             OcrLine("XAUUSD, MS", 20, 20, 260, 55),
-            OcrLine("3697.09", 1440, 250, 1530, 280),
-            OcrLine("3684.54", 1440, 400, 1530, 430),
+            OcrLine("3697.09", 1440, 100, 1530, 125),
+            OcrLine("3684.54", 1440, 175, 1530, 200),
+            OcrLine("3670.00", 1440, 250, 1530, 275),
             OcrLine("19 Nov 20:00", 200, 600, 360, 630),
-            OcrLine("19 Nov 22:10", 1200, 600, 1380, 630)
+            OcrLine("19 Nov 22:10", 700, 600, 860, 630),
+            OcrLine("20 Nov 02:10", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
