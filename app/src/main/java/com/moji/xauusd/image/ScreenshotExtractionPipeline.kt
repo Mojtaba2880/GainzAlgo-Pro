@@ -127,7 +127,7 @@ object ScreenshotExtractionPipeline {
         require(geometry.reason == null) {
             geometry.reason ?: "Candle geometry detection was rejected."
         }
-        require(geometry.rejectedComponents == 0) {
+        require(geometry.rejectedColumnGroups == 0) {
             "One or more chart components were rejected; exact visible-candle recall is not established."
         }
         require(geometry.candidates.size >= MINIMUM_CANDLES) {
