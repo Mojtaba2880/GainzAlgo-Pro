@@ -133,6 +133,9 @@ object ScreenshotExtractionPipeline {
         require(record.timeframe == config.timeframe) {
             "Extraction timeframe does not match the source screenshot."
         }
+        require(ocr.sourceImageSha256?.equals(record.sha256, ignoreCase = true) == true) {
+            "OCR assessment is not bound to the exact source screenshot SHA-256."
+        }
         require(ocr.accepted && ocr.detectedSymbol == "XAUUSD" &&
             ocr.detectedTimeframe == config.timeframe.name) {
             "OCR did not validate XAUUSD and the expected screenshot timeframe."
