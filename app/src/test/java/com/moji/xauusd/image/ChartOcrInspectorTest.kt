@@ -40,9 +40,11 @@ class ChartOcrInspectorTest {
         val lines = listOf(
             header,
             priceLine("3,350.00", 220),
-            priceLine("3,345.00", 420),
-            timeLine("10:00", 500),
-            timeLine("10:05", 900)
+            priceLine("3,345.00", 320),
+            priceLine("3,340.00", 420),
+            timeLine("20 Dec 2026 10:00", 300),
+            timeLine("20 Dec 2026 10:05", 600),
+            timeLine("20 Dec 2026 10:10", 900)
         )
 
         val result = ChartOcrInspector.assess(lines, 1600, 900)
@@ -98,9 +100,11 @@ class ChartOcrInspectorTest {
         val lines = listOf(
             OcrLine("XAUUSD D1", 20, 12, 220, 42),
             priceLine("3,350.00", 220),
+            priceLine("3,300.00", 320),
             priceLine("3,250.00", 420),
             timeLine("01 Oct 2026", 300),
-            timeLine("02 Oct 2026", 1000)
+            timeLine("02 Oct 2026", 650),
+            timeLine("03 Oct 2026", 1000)
         )
 
         val result = ChartOcrInspector.assess(lines, 1600, 900)
@@ -108,6 +112,23 @@ class ChartOcrInspectorTest {
         assertTrue(result.rejectionReasons.joinToString(), result.accepted)
         assertEquals("D1", result.detectedTimeframe)
         assertEquals(2, result.dateLabels.size)
+    }
+
+    @Test
+    fun rejectsTwoPriceOrTimeAnchorsThatCannotPassDownstreamCalibration() {
+        val lines = listOf(
+            header,
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 420),
+            timeLine("10:00", 500),
+            timeLine("10:05", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertFalse(result.accepted)
+        assertTrue(result.rejectionReasons.any { it.contains("حداقل سه برچسب قیمت") })
+        assertTrue(result.rejectionReasons.any { it.contains("سه لنگر دقیق شامل تاریخ و ساعت") })
     }
 
     @Test
