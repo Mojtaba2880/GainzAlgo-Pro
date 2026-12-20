@@ -125,6 +125,10 @@ object ScreenshotExtractionPipeline {
             bitmap.height == config.plotBounds.bottom - config.plotBounds.top + 1) {
             "Decoded plot crop dimensions do not match the selected source-image plot bounds."
         }
+        require(record.widthPx > 0 && record.heightPx > 0 &&
+            config.plotBounds.isInside(record.widthPx, record.heightPx)) {
+            "Selected plot bounds are invalid for the original screenshot dimensions."
+        }
         require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
             "Stored screenshot SHA-256 is invalid."
         }
