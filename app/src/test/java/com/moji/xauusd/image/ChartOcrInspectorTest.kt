@@ -100,6 +100,27 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun acceptsStrictYearFirstDottedMetaTraderDateTimeLabels() {
+        val lines = listOf(
+            header,
+            priceLine("3,350.00", 220),
+            priceLine("3,345.00", 320),
+            priceLine("3,340.00", 420),
+            timeLine("2026.12.20 10:00", 300),
+            timeLine("2026.12.20 10:05", 600),
+            timeLine("2026.12.20 10:10", 900)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertEquals(
+            listOf("2026.12.20 10:00", "2026.12.20 10:05", "2026.12.20 10:10"),
+            result.timeAxisAnchors.map { it.label }
+        )
+    }
+
+    @Test
     fun acceptsD1UsingDateLabelsRatherThanClockLabels() {
         val lines = listOf(
             OcrLine("XAUUSD D1", 20, 12, 220, 42),
