@@ -93,8 +93,8 @@ class ChartTextAssessmentTest {
                 OcrLine("XAUUSD, H1", 20, 20, 260, 55),
                 OcrLine("3899.50", 1440, 250, 1530, 280),
                 OcrLine("3846.09", 1440, 400, 1530, 430),
-                OcrLine("13 Nov 10:00", 200, 600, 360, 630),
-                OcrLine("16 Nov 18:00", 1200, 600, 1380, 630)
+                OcrLine("13 Nov 2026 10:00", 200, 600, 360, 630),
+                OcrLine("16 Nov 2026 18:00", 1200, 600, 1380, 630)
             ),
             1536, 689
         )
@@ -156,9 +156,9 @@ class ChartTextAssessmentTest {
             OcrLine("3697.09", 1440, 100, 1530, 125),
             OcrLine("3684.54", 1440, 175, 1530, 200),
             OcrLine("3670.00", 1440, 250, 1530, 275),
-            OcrLine("19 Nov 20:00", 200, 600, 360, 630),
-            OcrLine("19 Nov 22:10", 700, 600, 860, 630),
-            OcrLine("20 Nov 02:10", 1200, 600, 1380, 630)
+            OcrLine("19 Nov 2026 20:00", 200, 600, 360, 630),
+            OcrLine("19 Nov 2026 22:10", 700, 600, 860, 630),
+            OcrLine("20 Nov 2026 02:10", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
@@ -175,9 +175,9 @@ class ChartTextAssessmentTest {
             OcrLine("3899.50", 1440, 100, 1530, 125),
             OcrLine("3870.00", 1440, 137, 1530, 162),
             OcrLine("3846.09", 1440, 175, 1530, 200),
-            OcrLine("13 Nov 10:00", 200, 600, 360, 630),
-            OcrLine("16 Nov 18:00", 700, 600, 860, 630),
-            OcrLine("17 Nov 10:00", 1200, 600, 1380, 630)
+            OcrLine("13 Nov 2026 10:00", 200, 600, 360, 630),
+            OcrLine("16 Nov 2026 18:00", 700, 600, 860, 630),
+            OcrLine("17 Nov 2026 10:00", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
@@ -211,9 +211,9 @@ class ChartTextAssessmentTest {
             OcrLine("3697.09", 1440, 100, 1530, 125),
             OcrLine("3684.54", 1440, 175, 1530, 200),
             OcrLine("3670.00", 1440, 250, 1530, 275),
-            OcrLine("17 Nov 06:15", 200, 600, 360, 630),
-            OcrLine("17 Nov 14:45", 700, 600, 860, 630),
-            OcrLine("18 Nov 06:15", 1200, 600, 1380, 630)
+            OcrLine("17 Nov 2026 06:15", 200, 600, 360, 630),
+            OcrLine("17 Nov 2026 14:45", 700, 600, 860, 630),
+            OcrLine("18 Nov 2026 06:15", 1200, 600, 1380, 630)
         )
         val focusedHeader = listOf(OcrLine("XAUUSD, M15", 20, 20, 260, 55))
         val result = ChartOcrInspector.assess(fullFrame, 1536, 689, focusedHeader)
@@ -228,9 +228,9 @@ class ChartTextAssessmentTest {
             OcrLine("4536.63", 1440, 100, 1530, 125),
             OcrLine("4490.00", 1440, 137, 1530, 162),
             OcrLine("4448.98", 1440, 175, 1530, 200),
-            OcrLine("23 Sep 16:00", 200, 600, 360, 630),
-            OcrLine("1 Oct 00:00", 700, 600, 860, 630),
-            OcrLine("1 Oct 04:00", 1200, 600, 1380, 630)
+            OcrLine("23 Sep 2026 16:00", 200, 600, 360, 630),
+            OcrLine("1 Oct 2026 00:00", 700, 600, 860, 630),
+            OcrLine("1 Oct 2026 04:00", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
@@ -246,9 +246,9 @@ class ChartTextAssessmentTest {
             OcrLine("3697.09", 1440, 100, 1530, 125),
             OcrLine("3684.54", 1440, 175, 1530, 200),
             OcrLine("3670.00", 1440, 250, 1530, 275),
-            OcrLine("19 Nov 20:00", 200, 600, 360, 630),
-            OcrLine("19 Nov 22:10", 700, 600, 860, 630),
-            OcrLine("20 Nov 02:10", 1200, 600, 1380, 630)
+            OcrLine("19 Nov 2026 20:00", 200, 600, 360, 630),
+            OcrLine("19 Nov 2026 22:10", 700, 600, 860, 630),
+            OcrLine("20 Nov 2026 02:10", 1200, 600, 1380, 630)
         )
         val result = ChartOcrInspector.assess(lines, 1536, 689)
         assertTrue(result.accepted)
