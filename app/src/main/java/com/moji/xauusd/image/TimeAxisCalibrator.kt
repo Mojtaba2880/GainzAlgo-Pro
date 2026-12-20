@@ -141,7 +141,11 @@ object TimeAxisCalibrator {
     private fun parse(label: String, zoneId: ZoneId): Instant? {
         for (formatter in formatters) {
             val local = runCatching { LocalDateTime.parse(label.trim(), formatter) }.getOrNull() ?: continue
-            return runCatching { local.atZone(zoneId).toInstant() }.getOrNull()
+            val validOffsets = zoneId.rules.getValidOffsets(local)
+            // A local clock label in a DST gap has no instant; during an overlap it has
+            // two possible instants. Neither may be silently shifted or arbitrarily chosen.
+            if (validOffsets.size != 1) return null
+            return runCatching { local.atOffset(validOffsets.single()).toInstant() }.getOrNull()
         }
         return null
     }
