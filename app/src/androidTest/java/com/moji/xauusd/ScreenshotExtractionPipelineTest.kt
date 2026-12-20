@@ -92,6 +92,37 @@ class ScreenshotExtractionPipelineTest {
         }
     }
 
+    @Test fun rejectsPlotBoundsOutsideSourceImageEvenWhenCropDimensionsMatch() {
+        val bitmap = Bitmap.createBitmap(91, 96, Bitmap.Config.ARGB_8888)
+        try {
+            val record = ChartImageRecord(
+                Timeframe.M5, "unused", "b".repeat(64), 160, 120, 1L, true, true
+            )
+            val ocr = ChartTextAssessment(
+                "XAUUSD M5", "XAUUSD", "M5", emptyList(), emptyList(), true, emptyList(),
+                imageWidthPx = 160, imageHeightPx = 120,
+                sourceImageSha256 = "b".repeat(64)
+            )
+            // The crop dimensions match 91x96, but its right edge is one pixel
+            // beyond the original 160px-wide screenshot.
+            val config = ScreenshotExtractionConfig(
+                Timeframe.M5, BitmapPlotBounds(70, 20, 160, 115),
+                CandlePixelColorProfile(mapOf(
+                    0x20c060 to CandlePixelDirection.BULLISH,
+                    0xe04444 to CandlePixelDirection.BEARISH
+                )),
+                300_000L, ZoneId.of("UTC"), ScreenshotTimestampConvention.BAR_OPEN, 1.0, 1.0
+            )
+            val result = ScreenshotExtractionPipeline.extract(bitmap, record, ocr, config)
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains(
+                "original screenshot dimensions"
+            ))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun rejectsOcrAssessmentFromDifferentScreenshotWithMatchingDimensions() {
         val bitmap = Bitmap.createBitmap(91, 96, Bitmap.Config.ARGB_8888)
         try {
