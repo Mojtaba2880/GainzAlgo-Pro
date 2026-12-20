@@ -150,7 +150,17 @@ object MarketStructureEngine {
             latestConfirmedSwingHigh = swingHigh?.second,
             latestConfirmedSwingLow = swingLow?.second,
             dataValid = true,
-            validationErrors = emptyList()
+            validationErrors = emptyList(),
+            activeSwingHighs = confirmedSwingHighs
+                .filter { (sourceIndex, _) -> sourceIndex !in brokenHighs }
+                .map { (sourceIndex, price) ->
+                    ActiveSwingLevel(sourceIndex, price, sourceIndex in sweptHighs)
+                },
+            activeSwingLows = confirmedSwingLows
+                .filter { (sourceIndex, _) -> sourceIndex !in brokenLows }
+                .map { (sourceIndex, price) ->
+                    ActiveSwingLevel(sourceIndex, price, sourceIndex in sweptLows)
+                }
         )
     }
 
