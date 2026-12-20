@@ -8,6 +8,8 @@ import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.CandlePixelColorProfile
 import com.moji.xauusd.image.CandlePixelDirection
+import com.moji.xauusd.image.ScreenshotTimeAxisSettings
+import com.moji.xauusd.image.ScreenshotTimestampConvention
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -181,6 +183,41 @@ class ChartSessionStore(context: Context) {
         }
     }
 
+    /** Persist the chart's explicitly selected timezone and bar timestamp convention. */
+    @Synchronized
+    fun saveTimeAxisSettings(record: ChartImageRecord, settings: ScreenshotTimeAxisSettings) {
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Source image SHA-256 is invalid." }
+        require(settings.validate() == null) { settings.validate() ?: "Time-axis settings are invalid." }
+        val rootJson = runCatching {
+            JSONObject(prefs.getString(KEY_TIME_SETTINGS, "{}") ?: "{}")
+        }.getOrElse { JSONObject() }
+        rootJson.put(record.timeframe.name, JSONObject().apply {
+            put("sha256", record.sha256)
+            put("zoneId", settings.zoneId)
+            put("timestampConvention", settings.timestampConvention.name)
+        })
+        if (!prefs.edit().putString(KEY_TIME_SETTINGS, rootJson.toString()).commit()) {
+            throw IOException("ثبت تنظیمات محور زمان ناموفق بود.")
+        }
+    }
+
+    /** Return settings only for the exact screenshot version they were selected for. */
+    @Synchronized
+    fun timeAxisSettings(record: ChartImageRecord): ScreenshotTimeAxisSettings? {
+        val item = runCatching {
+            JSONObject(prefs.getString(KEY_TIME_SETTINGS, "{}") ?: "{}")
+                .optJSONObject(record.timeframe.name)
+        }.getOrNull() ?: return null
+        if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
+        val settings = runCatching {
+            ScreenshotTimeAxisSettings(
+                zoneId = item.getString("zoneId"),
+                timestampConvention = ScreenshotTimestampConvention.valueOf(item.getString("timestampConvention"))
+            )
+        }.getOrNull() ?: return null
+        return settings.takeIf { it.validate() == null }
+    }
+
     /** Return a color profile only for the exact screenshot version it was sampled from. */
     @Synchronized
     fun colorProfile(record: ChartImageRecord): CandlePixelColorProfile? {
@@ -220,7 +257,7 @@ class ChartSessionStore(context: Context) {
     @Synchronized
     fun clearAll() {
         root.deleteRecursively()
-        prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).remove(KEY_COLOR_PROFILES).apply()
+        prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).remove(KEY_COLOR_PROFILES).remove(KEY_TIME_SETTINGS).apply()
     }
 
     private fun writeRecords(records: Map<Timeframe, ChartImageRecord>) {
@@ -246,6 +283,7 @@ class ChartSessionStore(context: Context) {
         private const val KEY_RECORDS = "records_json"
         private const val KEY_PLOT_BOUNDS = "plot_bounds_json"
         private const val KEY_COLOR_PROFILES = "color_profiles_json"
+        private const val KEY_TIME_SETTINGS = "time_axis_settings_json"
         private const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
     }
 }
