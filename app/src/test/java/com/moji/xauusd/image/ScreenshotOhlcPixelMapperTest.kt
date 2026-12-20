@@ -38,7 +38,7 @@ class ScreenshotOhlcPixelMapperTest {
     @Test fun rejectsUnknownColorInsteadOfGuessingDirection() {
         val candidate = CandlePixelCandidate(10, 14, 120, 280, 160, 240, 0x123456, 40)
         val result = ScreenshotOhlcPixelMapper.map(
-            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH)),
+            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH, 0xE04444 to CandlePixelDirection.BEARISH)),
             calibration()
         )
         assertTrue(result.isFailure)
