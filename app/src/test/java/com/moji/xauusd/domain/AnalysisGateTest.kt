@@ -38,11 +38,11 @@ class AnalysisGateTest {
         assertTrue(result.reasons.any { it.contains("M15") })
     }
 
-    @Test fun poorOptionalDailyImageBlocksWhenProvided() {
+    @Test fun poorOptionalDailyImageDoesNotBlockRequiredTimeframes() {
         val records = allRequired() + (Timeframe.D1 to record(Timeframe.D1, horizontal = false, resolution = false))
         val result = AnalysisGate.evaluate(records)
-        assertFalse(result.mayAnalyze)
-        assertTrue(result.reasons.any { it.contains("D1") })
+        assertFalse(result.mayAnalyze) // Extraction evidence is still deliberately absent.
+        assertFalse(result.reasons.any { it.contains("D1") })
     }
 
     @Test fun completeImageSetStillFailsClosedUntilRealExtractionPipelineExists() {
