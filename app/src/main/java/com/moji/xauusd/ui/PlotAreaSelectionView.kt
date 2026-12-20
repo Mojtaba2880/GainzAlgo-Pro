@@ -26,6 +26,8 @@ class PlotAreaSelectionView(
     private val selection = RectF()
     private var hasSelection = false
     private var dragging = false
+    private var anchorX = 0f
+    private var anchorY = 0f
     private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val shadePaint = Paint().apply { color = 0x66000000 }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -57,6 +59,8 @@ class PlotAreaSelectionView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!imageRect.contains(event.x, event.y)) return false
+                anchorX = event.x
+                anchorY = event.y
                 selection.set(event.x, event.y, event.x, event.y)
                 hasSelection = true
                 dragging = true
@@ -64,20 +68,27 @@ class PlotAreaSelectionView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> if (dragging) {
-                selection.right = event.x.coerceIn(imageRect.left, imageRect.right)
-                selection.bottom = event.y.coerceIn(imageRect.top, imageRect.bottom)
+                updateSelection(event.x, event.y)
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
-                selection.right = event.x.coerceIn(imageRect.left, imageRect.right)
-                selection.bottom = event.y.coerceIn(imageRect.top, imageRect.bottom)
+                updateSelection(event.x, event.y)
                 dragging = false
                 invalidate()
                 return true
             }
         }
         return true
+    }
+
+    private fun updateSelection(x: Float, y: Float) {
+        val currentX = x.coerceIn(imageRect.left, imageRect.right)
+        val currentY = y.coerceIn(imageRect.top, imageRect.bottom)
+        selection.set(
+            min(anchorX, currentX), min(anchorY, currentY),
+            max(anchorX, currentX), max(anchorY, currentY)
+        )
     }
 
     fun selectedBounds(): BitmapPlotBounds? {
