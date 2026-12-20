@@ -60,3 +60,15 @@ They are **not yet a labelled extraction benchmark**:
 - The visible 'market closed' overlay is not evidence about candle values and remains ignored, consistent with the project requirement.
 
 The five images were inspected in the current conversation only. They were **not copied into the repository**, and no permission to redistribute them is assumed. They can support qualitative intake/layout review, but cannot independently unlock VerifiedScreenshotExtraction, calibrate detector thresholds, or open AnalysisGate. The labelled real-chart corpus and exact visible-candle validation blockers remain open.
+## Screenshot-only operating requirement (user decision, 2026-12-20)
+
+The product requirement is now explicitly screenshot-only: the user cannot provide per-candle OHLC tables, pixel annotations, or manually labelled training/validation material, and the app must not depend on asking them to do so. The five screenshots supplied in the conversation are examples of the intended input, not a requirement for the user to prepare additional labels.
+
+Implementation direction:
+1. Detect the chart viewport, axes, candle color families, and visible candle geometry from each supplied screenshot itself. Do not require manual candle-color sampling or a manually labelled corpus as an app input.
+2. Use image-derived axis anchors and internal consistency checks to estimate candle OHLC and bar times. Preserve the source screenshot hash, original pixel coordinates, and per-candle uncertainty/provenance.
+3. Treat outputs as image-derived estimates with explicit uncertainty and quality diagnostics. Reject ambiguous crops, clipped candles, unresolved axes, overlapping components, unsupported styles, or inconsistent time spacing; never fill unseen candles or invent missing values.
+4. Use multi-signal self-consistency checks (body/wick geometry, monotonic price-axis mapping, candle OHLC invariants, temporal ordering, and cross-timeframe structural consistency) to detect contradictions. These checks are not a substitute for independent accuracy measurement and must not be described as proof of exact OHLC.
+5. The user must not be asked to create labels or supply external market data. If a screenshot does not contain enough visual information to support a field, report that field as uncertain/unavailable rather than fabricate it.
+
+Consequently, a manually labelled external corpus is no longer a user-facing prerequisite or an input dependency for the intended workflow. It remains useful for independent benchmarking, but the implementation must progress using screenshot-only algorithms and honest uncertainty reporting. The existing AnalysisGate must not be opened merely by removing the corpus requirement: its provenance model must be redesigned to represent estimated extraction quality and uncertainty, and any downstream trading decision must remain blocked whenever the screenshot evidence is insufficient. Exactness and calibrated confidence must not be claimed from self-consistency alone.
