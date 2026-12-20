@@ -124,20 +124,29 @@ class MainActivity : ComponentActivity() {
 
     private fun inspectRecord(record: ChartImageRecord) {
         Thread({
+            // Hashing and BitmapFactory decoding inside inspect() can be expensive.
+            // Keep the entire pre-OCR file and bitmap path off the Android main thread.
             val integrityValid = store.verifyIntegrity(record)
-            runOnUiThread {
-                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
-                if (!integrityValid) {
+            if (store.records()[record.timeframe]?.sha256 != record.sha256) return@Thread
+            if (!integrityValid) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed ||
+                        store.records()[record.timeframe]?.sha256 != record.sha256
+                    ) return@runOnUiThread
                     ocrResults[record.timeframe] = ChartTextAssessment(
                         "", null, null, emptyList(), emptyList(), false,
                         listOf("یکپارچگی فایل تصویر با SHA-256 ثبت‌شده مطابقت ندارد؛ تصویر دوباره بارگذاری شود.")
                     )
                     render()
-                    return@runOnUiThread
                 }
-                ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
-                    // Ignore asynchronous OCR results for images that were replaced or removed.
-                    if (store.records()[record.timeframe]?.sha256 != record.sha256) return@inspect
+                return@Thread
+            }
+            ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
+                // Ignore results for an Activity that ended or an image that was replaced.
+                runOnUiThread {
+                    if (isFinishing || isDestroyed ||
+                        store.records()[record.timeframe]?.sha256 != record.sha256
+                    ) return@runOnUiThread
                     result.onSuccess { assessment ->
                         ocrResults[record.timeframe] = assessment
                         render()
@@ -150,7 +159,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }, "chart-image-integrity").start()
+        }, "chart-image-inspection").start()
     }
     override fun onDestroy() {
         if (::content.isInitialized) recycleImageBitmaps(content)
