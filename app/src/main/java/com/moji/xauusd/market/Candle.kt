@@ -51,11 +51,14 @@ data class ActiveSwingLevel(
 data class StructureSnapshot(
     val direction: Direction,
     val events: List<MarketEvent>,
+    /** Latest confirmed pivot, even if a later candle close has broken it. */
     val latestConfirmedSwingHigh: Double?,
+    /** Latest confirmed pivot, even if a later candle close has broken it. */
     val latestConfirmedSwingLow: Double?,
     val dataValid: Boolean,
     val validationErrors: List<String>,
-    /** Active levels only; latestConfirmedSwing* remains for legacy descriptive callers. */
+    /** Confirmed highs not yet broken by a close; wick sweeps are exposed separately. */
     val activeSwingHighs: List<ActiveSwingLevel> = emptyList(),
+    /** Confirmed lows not yet broken by a close; wick sweeps are exposed separately. */
     val activeSwingLows: List<ActiveSwingLevel> = emptyList()
 )
