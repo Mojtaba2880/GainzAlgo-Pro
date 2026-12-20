@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.app.AlertDialog
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -280,12 +281,72 @@ class MainActivity : ComponentActivity() {
                 maxHeight = dp(170)
             }
             card.addView(image, LinearLayout.LayoutParams(-1, dp(170)))
+            val savedBounds = store.plotBounds(record)
+            card.addView(text(
+                if (savedBounds == null) "محدودهٔ نمودار: انتخاب نشده" else
+                    "محدودهٔ نمودار برای همین تصویر ذخیره شده است.",
+                12, if (savedBounds == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+            ))
+            val selectPlot = Button(this).apply {
+                text = if (savedBounds == null) "تعیین محدودهٔ نمودار" else "اصلاح محدودهٔ نمودار"
+                isAllCaps = false
+                setOnClickListener { showPlotSelector(record) }
+            }
+            card.addView(selectPlot, layoutParams(top = 4))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(card)
             setPadding(0, dp(6), 0, 0)
         }
+    }
+
+    private fun showPlotSelector(record: ChartImageRecord) {
+        if (!store.verifyIntegrity(record)) {
+            Toast.makeText(this, "هش تصویر معتبر نیست؛ ابتدا تصویر را دوباره بارگذاری کن.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(store.imageFile(record).absolutePath, bounds)
+        val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1400, 900)
+        val preview = BitmapFactory.decodeFile(
+            store.imageFile(record).absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+        if (preview == null) {
+            Toast.makeText(this, "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val selector = PlotAreaSelectionView(this, preview, record.widthPx, record.heightPx).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(-1, dp(420))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("محدودهٔ خودِ نمودار ${record.timeframe.name} را بکش")
+            .setMessage("فقط ناحیهٔ کندل‌ها را انتخاب کن؛ محور قیمت، زمان، عنوان و پنل‌های کناری را وارد محدوده نکن.")
+            .setView(selector)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره محدوده", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selected = selector.selectedBounds()
+                if (selected == null) {
+                    Toast.makeText(this, "محدوده نامعتبر است؛ یک ناحیهٔ بزرگ‌تر انتخاب کن.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                runCatching { store.savePlotBounds(record, selected) }
+                    .onSuccess {
+                        Toast.makeText(this, "محدودهٔ نمودار برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                        render()
+                    }
+                    .onFailure {
+                        Toast.makeText(this, it.message ?: "ذخیره محدوده ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+        dialog.setOnDismissListener { if (!preview.isRecycled) preview.recycle() }
+        dialog.show()
     }
 
     private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
