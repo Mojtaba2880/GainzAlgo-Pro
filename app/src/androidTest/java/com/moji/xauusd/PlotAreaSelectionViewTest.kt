@@ -10,6 +10,8 @@ import com.moji.xauusd.storage.ChartSessionStore
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.BitmapPlotBounds
+import com.moji.xauusd.image.CandlePixelColorProfile
+import com.moji.xauusd.image.CandlePixelDirection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -37,6 +39,35 @@ class PlotAreaSelectionViewTest {
             assertEquals(bounds, store.plotBounds(record))
             val replacement = record.copy(sha256 = "b".repeat(64))
             assertEquals(null, store.plotBounds(replacement))
+        } finally {
+            store.clearAll()
+        }
+    }
+
+    @Test fun colorProfileIsBoundToTimeframeAndExactImageHash() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = ChartSessionStore(context)
+        store.clearAll()
+        val record = ChartImageRecord(
+            timeframe = Timeframe.H1,
+            relativePath = "unused-for-color-profile-test",
+            sha256 = "c".repeat(64),
+            widthPx = 1600,
+            heightPx = 900,
+            savedAtEpochMs = 1L,
+            horizontalLayout = true,
+            resolutionAdequate = true
+        )
+        val profile = CandlePixelColorProfile(
+            mapOf(
+                0x20C060 to CandlePixelDirection.BULLISH,
+                0xE04444 to CandlePixelDirection.BEARISH
+            )
+        )
+        try {
+            store.saveColorProfile(record, profile)
+            assertEquals(profile, store.colorProfile(record))
+            assertEquals(null, store.colorProfile(record.copy(sha256 = "d".repeat(64))))
         } finally {
             store.clearAll()
         }
