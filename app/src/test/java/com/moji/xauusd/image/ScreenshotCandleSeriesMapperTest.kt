@@ -30,6 +30,25 @@ class ScreenshotCandleSeriesMapperTest {
         assertEquals(millis(10,5), result.getOrThrow()[1].timestampEpochMillis)
     }
 
+    @Test fun barCloseConventionSubtractsExactlyOneDeclaredInterval() {
+        val result = ScreenshotCandleSeriesMapper.map(
+            listOf(candidate(100,100), candidate(200,200)),
+            timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_CLOSE
+        )
+        assertTrue(result.isSuccess)
+        assertEquals(millis(9,55), result.getOrThrow()[0].timestampEpochMillis)
+        assertEquals(millis(10,0), result.getOrThrow()[1].timestampEpochMillis)
+    }
+
+    @Test fun rejectsSessionGapRatherThanFillingUnseenBars() {
+        val result = ScreenshotCandleSeriesMapper.map(
+            listOf(candidate(100,100), candidate(300,300)),
+            timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
+        )
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("not exactly the declared timeframe"))
+    }
+
     @Test fun rejectsIrregularVisibleBarSpacingInsteadOfInventingMissingCandles() {
         val result = ScreenshotCandleSeriesMapper.map(
             listOf(candidate(100,100), candidate(250,250)),
