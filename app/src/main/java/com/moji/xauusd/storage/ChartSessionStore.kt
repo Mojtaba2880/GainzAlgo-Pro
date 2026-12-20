@@ -142,6 +142,7 @@ class ChartSessionStore(context: Context) {
     /** Persist plot bounds against both timeframe and the exact source image hash. */
     @Synchronized
     fun savePlotBounds(record: ChartImageRecord, bounds: com.moji.xauusd.image.BitmapPlotBounds) {
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Source image SHA-256 is invalid." }
         require(bounds.isInside(record.widthPx, record.heightPx)) { "Plot bounds are outside the source image." }
         val rootJson = runCatching {
             JSONObject(prefs.getString(KEY_PLOT_BOUNDS, "{}") ?: "{}")
