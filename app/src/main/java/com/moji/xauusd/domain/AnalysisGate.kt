@@ -15,6 +15,7 @@ object AnalysisGate {
         verifiedExtraction: VerifiedScreenshotExtraction? = null
     ): GateResult {
         val reasons = mutableListOf<String>()
+        val required = setOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
         listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
             .filter { it !in records }
             .forEach { reasons += "تصویر تایم‌فریم ${it.name} دریافت نشده است." }
@@ -26,6 +27,14 @@ object AnalysisGate {
             if (key != image.timeframe) {
                 reasons += "کلید تایم‌فریم ${key.name} با تصویر ${image.timeframe.name} مطابقت ندارد."
             }
+        }
+
+        val requiredHashes = records
+            .filterKeys { it in required }
+            .values
+            .map { it.sha256.lowercase() }
+        if (requiredHashes.size != requiredHashes.distinct().size) {
+            reasons += "یک تصویر تکراری نمی‌تواند بیش از یک تایم‌فریم الزامی را تأمین کند."
         }
 
         records.values.filter { it.timeframe != Timeframe.D1 }.forEach { image ->
