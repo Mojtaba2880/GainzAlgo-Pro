@@ -464,7 +464,13 @@ class MainActivity : ComponentActivity() {
                         append("کاندیداهای هندسی/OHLC: ${candidate.detectedCandleCount}")
                         append("\nباقی‌ماندهٔ محور قیمت: ${"%.3f".format(Locale.ROOT, candidate.priceAxisResidualPixels)} پیکسل")
                         append("\nباقی‌ماندهٔ محور زمان: ${"%.3f".format(Locale.ROOT, candidate.timeAxisResidualPixels)} پیکسل")
+                        append("\nبخش‌های پیوستهٔ کندل‌های دیده‌شده: ${candidate.segments.size}")
+                        append("\nوقفه‌های زمانیِ نامشخص: ${candidate.timeGaps.size}")
+                        candidate.timeGaps.forEachIndexed { index, gap ->
+                            append("\nوقفه ${index + 1}: ${gap.unobservedBarIntervals} بازهٔ کندلیِ مشاهده‌نشده")
+                        }
                         append("\n\nهش منبع: ${candidate.sourceImageSha256.take(16)}…")
+                        append("\n\nوقفه‌ها به بازار تعطیل یا دادهٔ مفقود نسبت داده نمی‌شوند و هیچ کندلی بین آن‌ها ساخته نشده است.")
                         append("\n\nهشدار: این فقط خروجی کاندیدا از یک تصویر است. آستانه‌ها با مجموعهٔ واقعی برچسب‌خورده کالیبره نشده‌اند؛ صحت تمام کندل‌های قابل‌مشاهده و بسته‌بودن کندل آخر مستقل تأیید نشده است. هیچ سیگنالی صادر نمی‌شود.")
                     }
                     AlertDialog.Builder(this)
