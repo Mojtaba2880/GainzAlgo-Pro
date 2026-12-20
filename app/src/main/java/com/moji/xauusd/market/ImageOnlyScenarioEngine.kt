@@ -28,6 +28,8 @@ data class ScreenshotTimeframeData(
     val candlePixelBounds: List<ScreenshotPixelBounds>,
     val visibleCandleCount: Int,
     val candles: List<Candle>,
+    /** Complete partition of visible bars; each segment is contiguous in timeframe time. */
+    val segments: List<CandleIndexSegment>,
     val lastVisibleCandleClosed: Boolean,
     val extractionVerified: Boolean,
     val priceAxisCalibrationVerified: Boolean,
@@ -117,6 +119,7 @@ object ImageOnlyScenarioEngine {
                 }
             ) errors += "جعبه‌های کندل تصویر $key خارج از نمودار، هم‌پوشان یا نامرتب‌اند."
             if (data.candles.size < 10) errors += "حداقل ۱۰ کندل قابل‌مشاهده برای ساختار $key لازم است."
+            validateSegments(data)?.let { errors += "$key: $it" }
             data.candles.forEachIndexed { index, candle ->
                 if (!candle.isValid()) errors += "OHLC کندل $index در تصویر $key معتبر نیست."
                 if (index > 0 && candle.epochMillis <= data.candles[index - 1].epochMillis) {
@@ -126,8 +129,10 @@ object ImageOnlyScenarioEngine {
         }
         if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
 
+        // Structure and technical features are calculated only on the latest
+        // contiguous segment. No pattern, swing, or momentum may bridge an unknown gap.
         val structures = usableScreenshots.mapValues { (_, data) ->
-            MarketStructureEngine.analyze(data.candles)
+            MarketStructureEngine.analyze(latestSegmentCandles(data))
         }
         structures.forEach { (timeframe, structure) ->
             if (!structure.dataValid) {
@@ -137,7 +142,7 @@ object ImageOnlyScenarioEngine {
         if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
 
         val m5Data = usableScreenshots.getValue("M5")
-        val m5Candles = m5Data.candles
+        val m5Candles = latestSegmentCandles(m5Data)
         val m5Structure = structures.getValue("M5")
         val marketContext = runCatching { TechnicalFeatureEngine.analyze(m5Candles) }.getOrElse {
             return ImageOnlyScenarioResult.Rejected(listOf("ویژگی‌های تکنیکال M5 از تصویر قابل محاسبه نیست: ${it.message ?: "خطای نامشخص"}"))
@@ -291,7 +296,9 @@ object ImageOnlyScenarioEngine {
                 "فقط کندل‌ها و سطوح قابل‌مشاهده در تصاویر ورودی تحلیل شده‌اند؛ هیچ قیمت یا کندلی از بیرون تصویر افزوده نشده است.",
                 "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
                 "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است."
-            ) + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" })
+            ) + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
+                "$timeframe: ${data.segments.size - 1} فاصلهٔ زمانی نامشخص؛ فقط آخرین قطعهٔ پیوسته تحلیل شد و نوع فاصله تعیین نشده است."
+            } + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" })
         )
         return ImageOnlyScenarioResult.Valid(assessment)
     }
@@ -314,6 +321,7 @@ object ImageOnlyScenarioEngine {
         if (data.visibleCandleCount < 10 || data.visibleCandleCount != data.candles.size ||
             data.visibleCandleCount != data.candlePixelBounds.size
         ) return "تعداد کندل‌های قابل‌مشاهده با OHLC و محدوده‌های پیکسلی برابر نیست."
+        validateSegments(data)?.let { return it }
         if (!data.lastVisibleCandleClosed) return "آخرین کندل قابل‌مشاهده بسته نشده است."
         if (data.candlePixelBounds.any { !it.isInside(data.plotBounds) } ||
             !data.candlePixelBounds.zipWithNext().all { (left, right) ->
@@ -327,6 +335,62 @@ object ImageOnlyScenarioEngine {
             }
         }
         return null
+    }
+
+    private fun timeframeIntervalMillis(timeframe: String): Long? = when (timeframe) {
+        "M5" -> 5L * 60_000L
+        "M15" -> 15L * 60_000L
+        "H1" -> 60L * 60_000L
+        "H4" -> 4L * 60L * 60_000L
+        "D1" -> 24L * 60L * 60_000L
+        else -> null
+    }
+
+    /**
+     * Segments must partition all visible candle indexes without overlap or omission.
+     * Timestamps must advance by exactly one timeframe inside a segment; segment
+     * boundaries may contain only an exact multiple gap, which remains unclassified.
+     */
+    private fun validateSegments(data: ScreenshotTimeframeData): String? {
+        val candles = data.candles
+        val segments = data.segments
+        if (candles.isEmpty() || segments.isEmpty()) {
+            return "مرزبندی قطعه‌های کندل موجود نیست."
+        }
+        if (segments.first().firstIndex != 0 ||
+            segments.last().lastIndex != candles.lastIndex ||
+            segments.any { it.firstIndex < 0 || it.lastIndex < it.firstIndex || it.lastIndex >= candles.size } ||
+            segments.zipWithNext().any { (left, right) -> left.lastIndex + 1 != right.firstIndex }
+        ) {
+            return "قطعه‌های کندل تمام دادهٔ قابل‌مشاهده را دقیق و بدون هم‌پوشانی پوشش نمی‌دهند."
+        }
+        if (segments.last().candleCount < 10) {
+            return "آخرین بخش پیوستهٔ ${data.timeframe} کمتر از ۱۰ کندل دارد؛ تحلیل ساختار مجاز نیست."
+        }
+        val interval = timeframeIntervalMillis(data.timeframe)
+            ?: return "مدت تایم‌فریم ${data.timeframe} مشخص نیست."
+        for (segment in segments) {
+            for (index in (segment.firstIndex + 1)..segment.lastIndex) {
+                val delta = candles[index].epochMillis - candles[index - 1].epochMillis
+                if (delta != interval) {
+                    return "فاصلهٔ کندل‌های داخل یک قطعهٔ ${data.timeframe} دقیقاً برابر مدت تایم‌فریم نیست."
+                }
+            }
+        }
+        for (index in 1 until segments.size) {
+            val previous = candles[segments[index - 1].lastIndex]
+            val next = candles[segments[index].firstIndex]
+            val delta = next.epochMillis - previous.epochMillis
+            if (delta <= interval || delta % interval != 0L) {
+                return "مرز وقفهٔ ${data.timeframe} هم‌تراز با مضرب صحیح تایم‌فریم نیست؛ علت فاصله نامشخص می‌ماند."
+            }
+        }
+        return null
+    }
+
+    private fun latestSegmentCandles(data: ScreenshotTimeframeData): List<Candle> {
+        val segment = data.segments.last()
+        return data.candles.subList(segment.firstIndex, segment.lastIndex + 1)
     }
 
     private fun normalizedPercentages(bullish: Double, bearish: Double, noTrade: Double): List<Double> {
