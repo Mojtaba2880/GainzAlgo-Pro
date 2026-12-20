@@ -53,6 +53,7 @@ class ScreenshotExtractionPipelineTest {
                 ),
                 timeAxisAnchors = listOf(
                     TimeAxisAnchor("01 Oct 2026 10:00", 16, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:00", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                    TimeAxisAnchor("01 Oct 2026 10:20", 48, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:20", AxisAnchorPositionMethod.OCR_LINE_CENTER),
                     TimeAxisAnchor("01 Oct 2026 10:45", 88, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:45", AxisAnchorPositionMethod.OCR_LINE_CENTER)
                 )
             )
@@ -135,6 +136,7 @@ class ScreenshotExtractionPipelineTest {
                 ),
                 timeAxisAnchors = listOf(
                     TimeAxisAnchor("01 Oct 2026 10:00", 16, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:00", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                    TimeAxisAnchor("01 Oct 2026 10:25", 56, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:25", AxisAnchorPositionMethod.OCR_LINE_CENTER),
                     TimeAxisAnchor("01 Oct 2026 10:50", 96, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:50", AxisAnchorPositionMethod.OCR_LINE_CENTER)
                 )
             )
