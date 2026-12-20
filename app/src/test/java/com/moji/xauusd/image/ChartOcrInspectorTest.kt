@@ -52,8 +52,8 @@ class ChartOcrInspectorTest {
         assertTrue(result.rejectionReasons.joinToString(), result.accepted)
         assertEquals("XAUUSD", result.detectedSymbol)
         assertEquals("M5", result.detectedTimeframe)
-        assertEquals(2, result.priceAxisAnchors.size)
-        assertEquals(2, result.timeAxisAnchors.size)
+        assertEquals(3, result.priceAxisAnchors.size)
+        assertEquals(3, result.timeAxisAnchors.size)
     }
 
     @Test
@@ -62,9 +62,11 @@ class ChartOcrInspectorTest {
             header,
             OcrLine("Market closed", 600, 400, 760, 430),
             priceLine("3,350.00", 220),
-            priceLine("3,345.00", 420),
-            timeLine("10:00", 500),
-            timeLine("10:05", 900)
+            priceLine("3,345.00", 320),
+            priceLine("3,340.00", 420),
+            timeLine("20 Dec 2026 10:00", 300),
+            timeLine("20 Dec 2026 10:05", 600),
+            timeLine("20 Dec 2026 10:10", 900)
         )
 
         val result = ChartOcrInspector.assess(lines, 1600, 900)
@@ -72,7 +74,7 @@ class ChartOcrInspectorTest {
         assertTrue(result.rejectionReasons.joinToString(), result.accepted)
         assertTrue(result.ignoredUiStatusLines.isEmpty())
         assertFalse(result.rawText.contains("Market closed", ignoreCase = true))
-        assertEquals(2, result.priceAxisAnchors.size)
+        assertEquals(3, result.priceAxisAnchors.size)
     }
 
     @Test
@@ -82,17 +84,19 @@ class ChartOcrInspectorTest {
             OcrLine("بازار بسته است", 600, 400, 760, 430),
             OcrLine("بازار بسته\u200cاست", 780, 400, 940, 430),
             priceLine("3,350.00", 220),
-            priceLine("3,345.00", 420),
-            timeLine("10:00", 500),
-            timeLine("10:05", 900)
+            priceLine("3,345.00", 320),
+            priceLine("3,340.00", 420),
+            timeLine("20 Dec 2026 10:00", 300),
+            timeLine("20 Dec 2026 10:05", 600),
+            timeLine("20 Dec 2026 10:10", 900)
         )
 
         val result = ChartOcrInspector.assess(lines, 1600, 900)
 
         assertTrue(result.rejectionReasons.joinToString(), result.accepted)
         assertFalse(result.rawText.contains("بازار بسته"))
-        assertEquals(2, result.priceAxisAnchors.size)
-        assertEquals(2, result.timeAxisAnchors.size)
+        assertEquals(3, result.priceAxisAnchors.size)
+        assertEquals(3, result.timeAxisAnchors.size)
     }
 
     @Test
@@ -111,7 +115,7 @@ class ChartOcrInspectorTest {
 
         assertTrue(result.rejectionReasons.joinToString(), result.accepted)
         assertEquals("D1", result.detectedTimeframe)
-        assertEquals(2, result.dateLabels.size)
+        assertEquals(3, result.dateLabels.size)
     }
 
     @Test
