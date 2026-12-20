@@ -1,5 +1,7 @@
 package com.moji.xauusd.image
 
+import java.io.File
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,6 +15,25 @@ class ChartOcrInspectorTest {
 
     private fun timeLine(value: String, x: Int) =
         OcrLine(value, x, 850, x + 70, 875)
+
+    @Test
+    fun sourceHashGuardRejectsAFileChangedAfterOcrHashCapture() {
+        val file = File.createTempFile("xauusd-ocr-hash", ".tmp")
+        try {
+            val originalBytes = byteArrayOf(1, 2, 3, 4, 5)
+            file.writeBytes(originalBytes)
+            val expected = MessageDigest.getInstance("SHA-256")
+                .digest(originalBytes)
+                .joinToString("") { "%02x".format(it) }
+
+            assertTrue(ChartOcrInspector.matchesSourceSha256(file, expected))
+            file.writeBytes(byteArrayOf(5, 4, 3, 2, 1))
+            assertFalse(ChartOcrInspector.matchesSourceSha256(file, expected))
+            assertFalse(ChartOcrInspector.matchesSourceSha256(file, "not-a-sha256"))
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun acceptsM5ChartWhenSymbolPriceScaleAndTimeAxisArePresent() {
