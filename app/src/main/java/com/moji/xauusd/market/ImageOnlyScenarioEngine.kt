@@ -72,11 +72,13 @@ object ImageOnlyScenarioEngine {
     fun analyze(
         screenshots: Map<String, ScreenshotTimeframeData>
     ): ImageOnlyScenarioResult {
+        val optionalDailyRejection = screenshots["D1"]?.let(::optionalDailyRejection)
+        val usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
         val errors = mutableListOf<String>()
-        requiredTimeframes.filter { it !in screenshots }
+        requiredTimeframes.filter { it !in usableScreenshots }
             .forEach { errors += "تصویر تایم‌فریم $it موجود نیست." }
 
-        screenshots.forEach { (key, data) ->
+        usableScreenshots.forEach { (key, data) ->
             if (key != data.timeframe) errors += "کلید تایم‌فریم $key با دادهٔ ${data.timeframe} یکسان نیست."
             if (data.timeframe !in setOf("D1", "H4", "H1", "M15", "M5")) {
                 errors += "تایم‌فریم ${data.timeframe} پشتیبانی نمی‌شود."
@@ -118,7 +120,7 @@ object ImageOnlyScenarioEngine {
         }
         if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
 
-        val structures = screenshots.mapValues { (_, data) ->
+        val structures = usableScreenshots.mapValues { (_, data) ->
             MarketStructureEngine.analyze(data.candles)
         }
         structures.forEach { (timeframe, structure) ->
@@ -128,7 +130,7 @@ object ImageOnlyScenarioEngine {
         }
         if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
 
-        val m5Data = screenshots.getValue("M5")
+        val m5Data = usableScreenshots.getValue("M5")
         val m5Candles = m5Data.candles
         val m5Structure = structures.getValue("M5")
         val marketContext = runCatching { TechnicalFeatureEngine.analyze(m5Candles) }.getOrElse {
@@ -283,9 +285,42 @@ object ImageOnlyScenarioEngine {
                 "فقط کندل‌ها و سطوح قابل‌مشاهده در تصاویر ورودی تحلیل شده‌اند؛ هیچ قیمت یا کندلی از بیرون تصویر افزوده نشده است.",
                 "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
                 "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است."
-            )
+            ) + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" })
         )
         return ImageOnlyScenarioResult.Valid(assessment)
+    }
+
+    /**
+     * D1 is optional. If supplied but incomplete or malformed, omit it from context rather
+     * than allowing a non-required image to invalidate otherwise complete H4/H1/M15/M5 input.
+     */
+    private fun optionalDailyRejection(data: ScreenshotTimeframeData): String? {
+        if (data.timeframe != "D1") return "شناسهٔ تایم‌فریم نامعتبر است."
+        if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) return "هش تصویر معتبر نیست."
+        if (data.imageWidthPx <= 0 || data.imageHeightPx <= 0 ||
+            data.plotBounds.left < 0 || data.plotBounds.top < 0 ||
+            data.plotBounds.right >= data.imageWidthPx || data.plotBounds.bottom >= data.imageHeightPx ||
+            data.plotBounds.left >= data.plotBounds.right || data.plotBounds.top >= data.plotBounds.bottom
+        ) return "ابعاد یا محدودهٔ نمودار معتبر نیست."
+        if (!data.extractionVerified || !data.priceAxisCalibrationVerified || !data.timeAxisCalibrationVerified) {
+            return "استخراج کندل یا کالیبراسیون محور تأیید نشده است."
+        }
+        if (data.visibleCandleCount < 10 || data.visibleCandleCount != data.candles.size ||
+            data.visibleCandleCount != data.candlePixelBounds.size
+        ) return "تعداد کندل‌های قابل‌مشاهده با OHLC و محدوده‌های پیکسلی برابر نیست."
+        if (!data.lastVisibleCandleClosed) return "آخرین کندل قابل‌مشاهده بسته نشده است."
+        if (data.candlePixelBounds.any { !it.isInside(data.plotBounds) } ||
+            !data.candlePixelBounds.zipWithNext().all { (left, right) ->
+                left.left < right.left && left.right < right.left
+            }
+        ) return "محدوده‌های کندل خارج از نمودار، هم‌پوشان یا نامرتب‌اند."
+        data.candles.forEachIndexed { index, candle ->
+            if (!candle.isValid()) return "OHLC کندل $index معتبر نیست."
+            if (index > 0 && candle.epochMillis <= data.candles[index - 1].epochMillis) {
+                return "ترتیب زمانی کندل‌ها معتبر نیست."
+            }
+        }
+        return null
     }
 
     private fun normalizedPercentages(bullish: Double, bearish: Double, noTrade: Double): List<Double> {
