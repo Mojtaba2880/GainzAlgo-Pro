@@ -462,10 +462,10 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess { candidate ->
                     val message = buildString {
                         append("کاندیداهای هندسی/OHLC: ${candidate.detectedCandleCount}")
-                        append("\\nباقی‌ماندهٔ محور قیمت: ${"%.3f".format(Locale.ROOT, candidate.priceAxisResidualPixels)} پیکسل")
-                        append("\\nباقی‌ماندهٔ محور زمان: ${"%.3f".format(Locale.ROOT, candidate.timeAxisResidualPixels)} پیکسل")
-                        append("\\n\\nهش منبع: ${candidate.sourceImageSha256.take(16)}…")
-                        append("\\n\\nهشدار: این فقط خروجی کاندیدا از یک تصویر است. آستانه‌ها با مجموعهٔ واقعی برچسب‌خورده کالیبره نشده‌اند؛ صحت تمام کندل‌های قابل‌مشاهده و بسته‌بودن کندل آخر مستقل تأیید نشده است. هیچ سیگنالی صادر نمی‌شود.")
+                        append("\nباقی‌ماندهٔ محور قیمت: ${"%.3f".format(Locale.ROOT, candidate.priceAxisResidualPixels)} پیکسل")
+                        append("\nباقی‌ماندهٔ محور زمان: ${"%.3f".format(Locale.ROOT, candidate.timeAxisResidualPixels)} پیکسل")
+                        append("\n\nهش منبع: ${candidate.sourceImageSha256.take(16)}…")
+                        append("\n\nهشدار: این فقط خروجی کاندیدا از یک تصویر است. آستانه‌ها با مجموعهٔ واقعی برچسب‌خورده کالیبره نشده‌اند؛ صحت تمام کندل‌های قابل‌مشاهده و بسته‌بودن کندل آخر مستقل تأیید نشده است. هیچ سیگنالی صادر نمی‌شود.")
                     }
                     AlertDialog.Builder(this)
                         .setTitle("استخراج اولیهٔ ${record.timeframe.name}")
