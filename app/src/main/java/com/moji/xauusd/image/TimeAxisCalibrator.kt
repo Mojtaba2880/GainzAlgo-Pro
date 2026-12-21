@@ -43,10 +43,10 @@ sealed interface TimeAxisCalibrationResult {
 }
 
 /**
- * Calibrates x-pixels against exact OCR date+clock anchors. A timezone must be supplied
- * explicitly; date-only labels, clock-only labels, estimated token positions, ambiguous
- * dates, and extrapolation are rejected. This is a geometric candidate, not proof that
- * every candle is closed or that the chart's timestamp convention is bar-open/bar-close.
+ * Calibrates x-pixels against exact OCR date/time anchors. Intraday charts require full
+ * date+clock labels. Daily charts may explicitly opt into full-year date-only labels, which
+ * map to local midnight only when that wall-clock instant is unambiguous in the supplied
+ * timezone. Clock-only labels, estimated positions, ambiguous dates, and extrapolation fail closed.
  */
 object TimeAxisCalibrator {
     private fun strictFormatter(pattern: String): DateTimeFormatter =
@@ -93,7 +93,8 @@ object TimeAxisCalibrator {
         imageWidthPx: Int,
         imageHeightPx: Int,
         zoneId: ZoneId,
-        maxResidualPixels: Double
+        maxResidualPixels: Double,
+        allowDateOnly: Boolean = false
     ): TimeAxisCalibrationResult {
         val errors = mutableListOf<String>()
         if (imageWidthPx <= 0 || imageHeightPx <= 0) errors += "Image dimensions must be positive."
@@ -101,8 +102,15 @@ object TimeAxisCalibrator {
         if (!maxResidualPixels.isFinite() || maxResidualPixels <= 0.0) {
             errors += "A finite, positive time-axis residual limit must be supplied explicitly."
         }
-        if (anchors.any { it.kind != TimeAxisLabelKind.DATE_TIME }) {
-            errors += "Date-only and clock-only labels cannot calibrate an absolute time axis."
+        if (anchors.any {
+                if (allowDateOnly) it.kind == TimeAxisLabelKind.CLOCK
+                else it.kind != TimeAxisLabelKind.DATE_TIME
+            }) {
+            errors += if (allowDateOnly) {
+                "Clock-only labels cannot calibrate a daily date axis."
+            } else {
+                "Date-only and clock-only labels cannot calibrate an intraday time axis."
+            }
         }
         if (anchors.any { it.positionMethod != AxisAnchorPositionMethod.OCR_LINE_CENTER }) {
             errors += "Estimated OCR token coordinates are not admissible for time-axis calibration."
@@ -117,9 +125,13 @@ object TimeAxisCalibrator {
             errors += "Each time-axis anchor must have a unique x-coordinate."
         }
         val parsed = anchors.mapNotNull { anchor ->
-            parse(anchor.label, zoneId)?.let { anchor to it }
+            parse(anchor.label, zoneId, allowDateOnly)?.let { anchor to it }
         }
-        if (parsed.size != anchors.size) errors += "Every time-axis label must contain an unambiguous full date and clock time."
+        if (parsed.size != anchors.size) errors += if (allowDateOnly) {
+            "Every daily time-axis label must contain an unambiguous full-year date or date-time."
+        } else {
+            "Every intraday time-axis label must contain an unambiguous full date and clock time."
+        }
         if (parsed.map { it.second }.distinct().size != parsed.size) {
             errors += "Time-axis anchors must represent unique instants."
         }
@@ -169,7 +181,7 @@ object TimeAxisCalibrator {
         )
     }
 
-    private fun parse(label: String, zoneId: ZoneId): Instant? {
+    private fun parse(label: String, zoneId: ZoneId, allowDateOnly: Boolean): Instant? {
         for (formatter in formatters) {
             val local = runCatching { LocalDateTime.parse(label.trim(), formatter) }.getOrNull() ?: continue
             val validOffsets = zoneId.rules.getValidOffsets(local)
@@ -177,6 +189,16 @@ object TimeAxisCalibrator {
             // two possible instants. Neither may be silently shifted or arbitrarily chosen.
             if (validOffsets.size != 1) return null
             return runCatching { local.atOffset(validOffsets.single()).toInstant() }.getOrNull()
+        }
+        if (!allowDateOnly) return null
+        for (formatter in dateOnlyFormatters) {
+            val date = runCatching { java.time.LocalDate.parse(label.trim(), formatter) }.getOrNull() ?: continue
+            // Daily labels represent the start of the displayed calendar day in the
+            // explicitly selected chart timezone. Never silently shift ambiguous midnight.
+            val midnight = date.atStartOfDay()
+            val validOffsets = zoneId.rules.getValidOffsets(midnight)
+            if (validOffsets.size != 1) return null
+            return runCatching { midnight.atOffset(validOffsets.single()).toInstant() }.getOrNull()
         }
         return null
     }
