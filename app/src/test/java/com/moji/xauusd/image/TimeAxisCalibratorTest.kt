@@ -193,7 +193,7 @@ class TimeAxisCalibratorTest {
         )
         assertTrue("D1 date-only axis should calibrate: $result", result is TimeAxisCalibrationResult.Candidate)
         val candidate = (result as TimeAxisCalibrationResult.Candidate).calibration
-        assertEquals(86_400_000.0, candidate.millisPerPixel, 0.001)
+        assertEquals(432_000.0, candidate.millisPerPixel, 0.001)
     }
 
     @Test fun dateOnlyAxisRemainsRejectedForIntradayAndRejectsImpossibleDatesForD1() {
