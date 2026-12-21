@@ -179,7 +179,8 @@ object ScreenshotExtractionPipeline {
             imageWidthPx = record.widthPx,
             imageHeightPx = record.heightPx,
             zoneId = config.zoneId,
-            maxResidualPixels = config.maximumTimeResidualPixels
+            maxResidualPixels = config.maximumTimeResidualPixels,
+            allowDateOnly = config.timeframe == Timeframe.D1
         )) {
             is TimeAxisCalibrationResult.Candidate -> result.calibration
             is TimeAxisCalibrationResult.Rejected ->
