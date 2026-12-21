@@ -3,9 +3,15 @@ package com.moji.xauusd.storage
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Looper
 import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.CandlePixelColorProfile
+import com.moji.xauusd.image.CandlePixelDirection
+import com.moji.xauusd.image.ScreenshotTimeAxisSettings
+import com.moji.xauusd.image.ScreenshotTimestampConvention
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -43,6 +49,9 @@ class ChartSessionStore(context: Context) {
     @Synchronized
     @Throws(IOException::class)
     fun saveImage(uri: Uri, timeframe: Timeframe): ChartImageRecord {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Image persistence must run off the Android main thread."
+        }
         if (!root.exists() && !root.mkdirs()) throw IOException("ذخیره‌سازی داخلی در دسترس نیست.")
         val destination = File(root, "${timeframe.name.lowercase()}.image")
         val temp = File(root, "${timeframe.name.lowercase()}.tmp")
@@ -120,7 +129,11 @@ class ChartSessionStore(context: Context) {
     }
 
     /** Verify both the expected private path and the content hash before OCR/analysis. */
-    fun verifyIntegrity(record: ChartImageRecord): Boolean = runCatching {
+    fun verifyIntegrity(record: ChartImageRecord): Boolean {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot integrity hashing must run off the Android main thread."
+        }
+        return runCatching {
         val expected = File(root, "${record.timeframe.name.lowercase()}.image").canonicalFile
         val actual = File(appContext.filesDir, record.relativePath).canonicalFile
         if (actual != expected || !actual.isFile || actual.length() <= 0L) return@runCatching false
@@ -135,14 +148,143 @@ class ChartSessionStore(context: Context) {
             }
         }
         digest.digest().joinToString("") { "%02x".format(it) }.equals(record.sha256, ignoreCase = true)
-    }.getOrDefault(false)
+        }.getOrDefault(false)
+    }
 
     fun imageFile(record: ChartImageRecord): File = File(appContext.filesDir, record.relativePath)
 
+    /** Persist plot bounds against both timeframe and the exact source image hash. */
+    @Synchronized
+    fun savePlotBounds(record: ChartImageRecord, bounds: com.moji.xauusd.image.BitmapPlotBounds) {
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Source image SHA-256 is invalid." }
+        require(bounds.isInside(record.widthPx, record.heightPx)) { "Plot bounds are outside the source image." }
+        val rootJson = runCatching {
+            JSONObject(prefs.getString(KEY_PLOT_BOUNDS, "{}") ?: "{}")
+        }.getOrElse { JSONObject() }
+        rootJson.put(record.timeframe.name, JSONObject().apply {
+            put("sha256", record.sha256)
+            put("left", bounds.left)
+            put("top", bounds.top)
+            put("right", bounds.right)
+            put("bottom", bounds.bottom)
+        })
+        if (!prefs.edit().putString(KEY_PLOT_BOUNDS, rootJson.toString()).commit()) {
+            throw IOException("ثبت محدودهٔ نمودار ناموفق بود.")
+        }
+    }
+
+    /** Persist exact user-sampled candle colors against the screenshot hash. */
+    @Synchronized
+    fun saveColorProfile(record: ChartImageRecord, profile: CandlePixelColorProfile) {
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Source image SHA-256 is invalid." }
+        require(profile.validate() == null) { profile.validate() ?: "Chart color profile is invalid." }
+        val rootJson = runCatching {
+            JSONObject(prefs.getString(KEY_COLOR_PROFILES, "{}") ?: "{}")
+        }.getOrElse { JSONObject() }
+        val bullish = profile.directionByRgb
+            .filterValues { it == CandlePixelDirection.BULLISH }.keys.sorted()
+        val bearish = profile.directionByRgb
+            .filterValues { it == CandlePixelDirection.BEARISH }.keys.sorted()
+        rootJson.put(record.timeframe.name, JSONObject().apply {
+            put("sha256", record.sha256)
+            // Keep the original scalar keys for backward compatibility with older readers.
+            put("bullishRgb", bullish.first())
+            put("bearishRgb", bearish.first())
+            put("bullishRgbs", JSONArray().apply { bullish.forEach { put(it) } })
+            put("bearishRgbs", JSONArray().apply { bearish.forEach { put(it) } })
+        })
+        if (!prefs.edit().putString(KEY_COLOR_PROFILES, rootJson.toString()).commit()) {
+            throw IOException("ثبت پروفایل رنگ کندل‌ها ناموفق بود.")
+        }
+    }
+
+    /** Persist the chart's explicitly selected timezone and bar timestamp convention. */
+    @Synchronized
+    fun saveTimeAxisSettings(record: ChartImageRecord, settings: ScreenshotTimeAxisSettings) {
+        require(record.sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Source image SHA-256 is invalid." }
+        require(settings.validate() == null) { settings.validate() ?: "Time-axis settings are invalid." }
+        val rootJson = runCatching {
+            JSONObject(prefs.getString(KEY_TIME_SETTINGS, "{}") ?: "{}")
+        }.getOrElse { JSONObject() }
+        rootJson.put(record.timeframe.name, JSONObject().apply {
+            put("sha256", record.sha256)
+            put("zoneId", settings.zoneId)
+            put("timestampConvention", settings.timestampConvention.name)
+        })
+        if (!prefs.edit().putString(KEY_TIME_SETTINGS, rootJson.toString()).commit()) {
+            throw IOException("ثبت تنظیمات محور زمان ناموفق بود.")
+        }
+    }
+
+    /** Return settings only for the exact screenshot version they were selected for. */
+    @Synchronized
+    fun timeAxisSettings(record: ChartImageRecord): ScreenshotTimeAxisSettings? {
+        val item = runCatching {
+            JSONObject(prefs.getString(KEY_TIME_SETTINGS, "{}") ?: "{}")
+                .optJSONObject(record.timeframe.name)
+        }.getOrNull() ?: return null
+        if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
+        val settings = runCatching {
+            ScreenshotTimeAxisSettings(
+                zoneId = item.getString("zoneId"),
+                timestampConvention = ScreenshotTimestampConvention.valueOf(item.getString("timestampConvention"))
+            )
+        }.getOrNull() ?: return null
+        return settings.takeIf { it.validate() == null }
+    }
+
+    /** Return a color profile only for the exact screenshot version it was sampled from. */
+    @Synchronized
+    fun colorProfile(record: ChartImageRecord): CandlePixelColorProfile? {
+        val item = runCatching {
+            JSONObject(prefs.getString(KEY_COLOR_PROFILES, "{}") ?: "{}")
+                .optJSONObject(record.timeframe.name)
+        }.getOrNull() ?: return null
+        if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
+        val profile = runCatching {
+            fun readColors(arrayKey: String, legacyKey: String): List<Int> {
+                if (!item.has(arrayKey)) return listOf(item.getInt(legacyKey))
+                val array = item.getJSONArray(arrayKey)
+                require(array.length() > 0) { "A stored candle color family cannot be empty." }
+                return (0 until array.length()).map { array.getInt(it) }
+            }
+            val bullish = readColors("bullishRgbs", "bullishRgb")
+            val bearish = readColors("bearishRgbs", "bearishRgb")
+            require(bullish.toSet().intersect(bearish.toSet()).isEmpty()) {
+                "A stored RGB color cannot be both bullish and bearish."
+            }
+            CandlePixelColorProfile(
+                bullish.associateWith { CandlePixelDirection.BULLISH } +
+                    bearish.associateWith { CandlePixelDirection.BEARISH }
+            )
+        }.getOrNull() ?: return null
+        return profile.takeIf { it.validate() == null }
+    }
+
+    /** Return bounds only when they still belong to the exact current image version. */
+    @Synchronized
+    fun plotBounds(record: ChartImageRecord): com.moji.xauusd.image.BitmapPlotBounds? {
+        val item = runCatching {
+            JSONObject(prefs.getString(KEY_PLOT_BOUNDS, "{}") ?: "{}")
+                .optJSONObject(record.timeframe.name)
+        }.getOrNull() ?: return null
+        if (!item.optString("sha256").equals(record.sha256, ignoreCase = true)) return null
+        val bounds = runCatching {
+            com.moji.xauusd.image.BitmapPlotBounds(
+                item.getInt("left"), item.getInt("top"),
+                item.getInt("right"), item.getInt("bottom")
+            )
+        }.getOrNull() ?: return null
+        return bounds.takeIf { it.isInside(record.widthPx, record.heightPx) }
+    }
+
     @Synchronized
     fun clearAll() {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Chart image deletion must run off the Android main thread."
+        }
         root.deleteRecursively()
-        prefs.edit().remove(KEY_RECORDS).apply()
+        prefs.edit().remove(KEY_RECORDS).remove(KEY_PLOT_BOUNDS).remove(KEY_COLOR_PROFILES).remove(KEY_TIME_SETTINGS).apply()
     }
 
     private fun writeRecords(records: Map<Timeframe, ChartImageRecord>) {
@@ -166,6 +308,9 @@ class ChartSessionStore(context: Context) {
 
     companion object {
         private const val KEY_RECORDS = "records_json"
+        private const val KEY_PLOT_BOUNDS = "plot_bounds_json"
+        private const val KEY_COLOR_PROFILES = "color_profiles_json"
+        private const val KEY_TIME_SETTINGS = "time_axis_settings_json"
         private const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
     }
 }

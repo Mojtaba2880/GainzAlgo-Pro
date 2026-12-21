@@ -17,6 +17,14 @@ data class Candle(
             (tickVolume == null || tickVolume.isFinite() && tickVolume >= 0.0)
 }
 
+/** A contiguous run of visible candle indexes; gaps are boundaries, never synthetic bars. */
+data class CandleIndexSegment(
+    val firstIndex: Int,
+    val lastIndex: Int
+) {
+    val candleCount: Int get() = lastIndex - firstIndex + 1
+}
+
 enum class Direction { BULLISH, BEARISH, NEUTRAL }
 enum class EventType { SWING_HIGH, SWING_LOW, BOS, CHOCH, LIQUIDITY_SWEEP, FVG, DISPLACEMENT, ORDER_BLOCK_CANDIDATE }
 
@@ -32,11 +40,25 @@ data class MarketEvent(
     val labels: Set<String>
 )
 
+/** A confirmed swing that has not been broken by a candle close. */
+data class ActiveSwingLevel(
+    val sourceIndex: Int,
+    val price: Double,
+    /** True when price wicked through the level but closed back inside it. */
+    val swept: Boolean
+)
+
 data class StructureSnapshot(
     val direction: Direction,
     val events: List<MarketEvent>,
+    /** Latest confirmed pivot, even if a later candle close has broken it. */
     val latestConfirmedSwingHigh: Double?,
+    /** Latest confirmed pivot, even if a later candle close has broken it. */
     val latestConfirmedSwingLow: Double?,
     val dataValid: Boolean,
-    val validationErrors: List<String>
+    val validationErrors: List<String>,
+    /** Confirmed highs not yet broken by a close; wick sweeps are exposed separately. */
+    val activeSwingHighs: List<ActiveSwingLevel> = emptyList(),
+    /** Confirmed lows not yet broken by a close; wick sweeps are exposed separately. */
+    val activeSwingLows: List<ActiveSwingLevel> = emptyList()
 )

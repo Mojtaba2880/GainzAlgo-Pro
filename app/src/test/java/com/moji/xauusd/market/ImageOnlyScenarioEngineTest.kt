@@ -27,7 +27,14 @@ class ImageOnlyScenarioEngineTest {
         }
         return ScreenshotTimeframeData(
             timeframe = timeframe,
-            sourceImageSha256 = "a".repeat(64),
+            sourceImageSha256 = when (timeframe) {
+                "D1" -> "a"
+                "H4" -> "b"
+                "H1" -> "c"
+                "M15" -> "d"
+                else -> "e"
+            }.repeat(64),
+            timeAxisZoneId = "UTC",
             imageWidthPx = 1200,
             imageHeightPx = 800,
             plotBounds = ScreenshotPixelBounds(0, 0, 1000, 700),
@@ -37,6 +44,7 @@ class ImageOnlyScenarioEngineTest {
             },
             visibleCandleCount = candles.size,
             candles = candles,
+            segments = listOf(CandleIndexSegment(0, candles.lastIndex)),
             lastVisibleCandleClosed = true,
             extractionVerified = true,
             priceAxisCalibrationVerified = true,
@@ -64,6 +72,61 @@ class ImageOnlyScenarioEngineTest {
         assertTrue(assessment.bearish.strengthPercent in 0.0..100.0)
         assertTrue(assessment.noTradePercent in 0.0..100.0)
         assertTrue(assessment.scoreLabel.contains("احتمال واقعی برد"))
+    }
+
+    @Test fun includesDescriptiveTemporalAnalysisFromTheLatestVisibleM5Segment() {
+        val screenshots = validScreenshots()
+        val m5 = screenshots.getValue("M5")
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Expected a valid image-only analysis: $result", result is ImageOnlyScenarioResult.Valid)
+
+        val temporal = (result as ImageOnlyScenarioResult.Valid).assessment.temporalAnalysis
+        assertEquals(40, temporal.barCount)
+        assertEquals(m5.candles.first().epochMillis, temporal.firstBarOpenMillis)
+        assertEquals(m5.candles.last().epochMillis, temporal.lastBarOpenMillis)
+        assertEquals("UTC", temporal.bucketZone)
+        assertEquals(39, temporal.cadence.exactIntervals)
+        assertTrue(temporal.sessions.any { it.sessionId == "LONDON" })
+        // Forty bars on one day are not enough to call hour/weekday behavior statistically sampled.
+        assertTrue(temporal.hourOfDay.none { it.sufficientlySampled })
+        assertTrue(temporal.dayOfWeek.none { it.sufficientlySampled })
+    }
+
+    @Test fun usesTheExplicitM5ChartTimezoneForTemporalBuckets() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["M5"] = screenshots.getValue("M5").copy(timeAxisZoneId = "Asia/Tokyo")
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Expected valid analysis: $result", result is ImageOnlyScenarioResult.Valid)
+
+        val temporal = (result as ImageOnlyScenarioResult.Valid).assessment.temporalAnalysis
+        assertEquals("Asia/Tokyo", temporal.bucketZone)
+        // The fixture begins at 08:00 UTC, which is 17:00 in Tokyo.
+        assertTrue(temporal.hourOfDay.any { it.bucket == "Hour 17" })
+        assertTrue(temporal.dayOfWeek.any { it.bucket == "MONDAY" })
+    }
+
+    @Test fun rejectsAnInvalidM5ChartTimezoneInsteadOfFallingBackToUtc() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["M5"] = screenshots.getValue("M5").copy(timeAxisZoneId = "Not/ARealZone")
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("منطقهٔ زمانی نمودار M5")
+        })
+    }
+
+    @Test fun rejectsSameSourceImageReusedAcrossTimeframes() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["H1"] = screenshots.getValue("H1").copy(
+            sourceImageSha256 = screenshots.getValue("H4").sourceImageSha256
+        )
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("تصویر تکراری") })
     }
 
     @Test fun rejectsAnyMismatchBetweenVisibleCandlesAndExtractedOhlc() {
@@ -101,8 +164,172 @@ class ImageOnlyScenarioEngineTest {
         assertTrue((unfinishedResult as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("بسته نشده") })
     }
 
+    @Test fun scenarioUsesOnlyTheLatestContiguousSegmentAfterAnUnclassifiedGap() {
+        val screenshotsWithGap = validScreenshots().toMutableMap()
+        val originalM5 = screenshotsWithGap.getValue("M5")
+        val splitIndex = 20
+        val shiftedCandles = originalM5.candles.mapIndexed { index, candle ->
+            if (index >= splitIndex) candle.copy(epochMillis = candle.epochMillis + 300_000L)
+            else candle
+        }
+        screenshotsWithGap["M5"] = originalM5.copy(
+            candles = shiftedCandles,
+            segments = listOf(
+                CandleIndexSegment(0, splitIndex - 1),
+                CandleIndexSegment(splitIndex, shiftedCandles.lastIndex)
+            )
+        )
+
+        val latestOnlyScreenshots = validScreenshots().toMutableMap()
+        latestOnlyScreenshots["M5"] = originalM5.copy(
+            candles = shiftedCandles.drop(splitIndex),
+            candlePixelBounds = originalM5.candlePixelBounds.drop(splitIndex),
+            visibleCandleCount = shiftedCandles.size - splitIndex,
+            segments = listOf(CandleIndexSegment(0, shiftedCandles.size - splitIndex - 1))
+        )
+
+        val segmented = ImageOnlyScenarioEngine.analyze(screenshotsWithGap)
+        val latestOnly = ImageOnlyScenarioEngine.analyze(latestOnlyScreenshots)
+        assertTrue("Segmented input should remain analyzable when its latest segment is sufficient: $segmented",
+            segmented is ImageOnlyScenarioResult.Valid)
+        assertTrue(latestOnly is ImageOnlyScenarioResult.Valid)
+        val actual = (segmented as ImageOnlyScenarioResult.Valid).assessment
+        val expected = (latestOnly as ImageOnlyScenarioResult.Valid).assessment
+        assertEquals(expected.referencePrice, actual.referencePrice, 0.0)
+        assertEquals(expected.bullish.strengthPercent, actual.bullish.strengthPercent, 0.0)
+        assertEquals(expected.bearish.strengthPercent, actual.bearish.strengthPercent, 0.0)
+        assertEquals(expected.noTradePercent, actual.noTradePercent, 0.0)
+        assertEquals(expected.bullish.evidence, actual.bullish.evidence)
+        assertEquals(expected.bearish.evidence, actual.bearish.evidence)
+        assertEquals(20, actual.temporalAnalysis.barCount)
+        assertEquals(expected.temporalAnalysis, actual.temporalAnalysis)
+        assertTrue(actual.limitations.any {
+            it.contains("M5") && it.contains("فاصلهٔ زمانی نامشخص")
+        })
+    }
+
+    @Test fun rejectsWhenLatestContiguousSegmentHasFewerThanTenCandles() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        val splitIndex = 35
+        val shifted = m5.candles.mapIndexed { index, candle ->
+            if (index >= splitIndex) candle.copy(epochMillis = candle.epochMillis + 300_000L)
+            else candle
+        }
+        screenshots["M5"] = m5.copy(
+            candles = shifted,
+            segments = listOf(
+                CandleIndexSegment(0, splitIndex - 1),
+                CandleIndexSegment(splitIndex, shifted.lastIndex)
+            )
+        )
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("آخرین بخش پیوسته") && it.contains("۱۰ کندل")
+        })
+    }
+
+    @Test fun rejectsUnclassifiedGapThatIsNotAnExactTimeframeMultiple() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        val splitIndex = 20
+        val shifted = m5.candles.mapIndexed { index, candle ->
+            if (index >= splitIndex) candle.copy(epochMillis = candle.epochMillis + 60_000L)
+            else candle
+        }
+        screenshots["M5"] = m5.copy(
+            candles = shifted,
+            segments = listOf(
+                CandleIndexSegment(0, splitIndex - 1),
+                CandleIndexSegment(splitIndex, shifted.lastIndex)
+            )
+        )
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("مضرب صحیح تایم‌فریم")
+        })
+    }
+
+    @Test fun scenarioNeverUsesCloseBrokenSwingAsAnInvalidationLevel() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5 = screenshots.getValue("M5")
+        val previous = m5.candles.dropLast(1)
+        val finalBar = m5.candles.last().copy(
+            open = 2301.0,
+            high = 2302.0,
+            low = 2298.0,
+            close = 2300.0
+        )
+        val dumpedCandles = previous + finalBar
+        val structure = MarketStructureEngine.analyze(dumpedCandles)
+        assertTrue(structure.dataValid)
+        assertTrue(
+            "The fixture must make the last confirmed swing low stale and above the final close.",
+            structure.latestConfirmedSwingLow!! > finalBar.close
+        )
+        assertTrue(
+            "Every prior swing low above the final close must be close-broken, not active.",
+            structure.activeSwingLows.none { it.price > finalBar.close }
+        )
+        screenshots["M5"] = m5.copy(candles = dumpedCandles)
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("The scenario should remain valid with unavailable bullish invalidation: $result",
+            result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+
+        assertEquals(finalBar.close, assessment.referencePrice, 0.0)
+        assertNull("A broken swing above price must not be used as bullish invalidation.",
+            assessment.bullish.invalidationLevel)
+        assessment.bullish.invalidationLevel?.let {
+            assertTrue(it < assessment.referencePrice)
+        }
+        assessment.bearish.invalidationLevel?.let {
+            assertTrue("Bearish invalidation must be above reference price.", it > assessment.referencePrice)
+        }
+        assessment.bullish.activationLevel?.let {
+            assertTrue("Bullish activation must be above reference price.", it > assessment.referencePrice)
+        }
+        assessment.bearish.activationLevel?.let {
+            assertTrue("Bearish activation must be below reference price.", it < assessment.referencePrice)
+        }
+        assertTrue(assessment.bullish.targetCandidates.all { it > assessment.referencePrice })
+        assertTrue(assessment.bearish.targetCandidates.all { it < assessment.referencePrice })
+    }
+
     @Test fun brokerOrLiveFeedIsNotAnInputToImageOnlyScenarioEngine() {
         val result = ImageOnlyScenarioEngine.analyze(validScreenshots())
         assertTrue(result is ImageOnlyScenarioResult.Valid)
+    }
+
+    @Test fun optionalDailyImageWithInvalidTimezoneIsIgnoredWithoutBlockingCoreAnalysis() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["D1"] = series("D1", -1.0).copy(timeAxisZoneId = "Not/ARealZone")
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+
+        assertTrue("An invalid optional D1 timezone must not block required timeframes: $result",
+            result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any {
+            it.contains("D1") && it.contains("منطقهٔ زمانی محور D1 نامعتبر است")
+        })
+    }
+
+    @Test fun malformedOptionalDailyImageIsIgnoredWithoutBlockingCoreAnalysis() {
+        val screenshots = validScreenshots().toMutableMap()
+        screenshots["D1"] = series("D1", -1.0).copy(
+            extractionVerified = false,
+            priceAxisCalibrationVerified = false,
+            timeAxisCalibrationVerified = false
+        )
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Optional D1 must not block required timeframes: $result", result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any { it.contains("D1") })
     }
 }

@@ -1,13 +1,22 @@
 package com.moji.xauusd.ui
 
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.AdapterView
+import android.widget.Spinner
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.app.AlertDialog
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -25,11 +34,20 @@ import com.moji.xauusd.domain.ChartImageRecord
 import com.moji.xauusd.domain.IntakePolicy
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ChartOcrInspector
+import com.moji.xauusd.image.BitmapPreviewSampling
 import com.moji.xauusd.image.ChartTextAssessment
+import com.moji.xauusd.image.CandlePixelColorProfile
+import com.moji.xauusd.image.CandlePixelDirection
+import com.moji.xauusd.image.ScreenshotTimeAxisSettings
+import com.moji.xauusd.image.ScreenshotTimestampConvention
+import com.moji.xauusd.image.ScreenshotGeometryDiagnostic
+import com.moji.xauusd.image.ScreenshotExtractionConfig
+import com.moji.xauusd.image.ScreenshotExtractionPipeline
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ChartSessionStore
@@ -37,23 +55,41 @@ class MainActivity : ComponentActivity() {
     private var pendingTimeframe: Timeframe? = null
     private val ocrResults = mutableMapOf<Timeframe, ChartTextAssessment>()
 
+    private companion object {
+        // Prevent overlapping writes even if Android recreates the Activity during a save.
+        val imageSaveInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val timeframe = pendingTimeframe
         pendingTimeframe = null
         if (uri == null || timeframe == null) return@registerForActivityResult
-        runCatching { store.saveImage(uri, timeframe) }
-            .onSuccess { record ->
-                ocrResults.keys.filter { key ->
-                    key == record.timeframe ||
-                        (record.timeframe != Timeframe.D1 && key != Timeframe.D1 && key.order > record.timeframe.order)
-                }.toList().forEach(ocrResults::remove)
-                Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
-                render()
-                inspectRecord(record)
+        if (!imageSaveInProgress.compareAndSet(false, true)) {
+            Toast.makeText(this, "ذخیرهٔ تصویر قبلی هنوز در حال انجام است.", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        Toast.makeText(this, "ذخیرهٔ تصویر در پس‌زمینه آغاز شد.", Toast.LENGTH_SHORT).show()
+        Thread({
+            val saveResult = runCatching { store.saveImage(uri, timeframe) }
+            runOnUiThread {
+                try {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    saveResult.onSuccess { record ->
+                        ocrResults.keys.filter { key ->
+                            key == record.timeframe ||
+                                (record.timeframe != Timeframe.D1 && key != Timeframe.D1 && key.order > record.timeframe.order)
+                        }.toList().forEach(ocrResults::remove)
+                        Toast.makeText(this, "تصویر ${record.timeframe.name} ذخیره شد؛ بررسی نوشته‌های تصویر آغاز شد.", Toast.LENGTH_SHORT).show()
+                        render()
+                        inspectRecord(record)
+                    }.onFailure { error ->
+                        Toast.makeText(this, error.message ?: "ذخیره تصویر ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    imageSaveInProgress.set(false)
+                }
             }
-            .onFailure { error ->
-                Toast.makeText(this, error.message ?: "ذخیره تصویر ناموفق بود.", Toast.LENGTH_LONG).show()
-            }
+        }, "chart-image-save").start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,20 +125,29 @@ class MainActivity : ComponentActivity() {
 
     private fun inspectRecord(record: ChartImageRecord) {
         Thread({
+            // Hashing and BitmapFactory decoding inside inspect() can be expensive.
+            // Keep the entire pre-OCR file and bitmap path off the Android main thread.
             val integrityValid = store.verifyIntegrity(record)
-            runOnUiThread {
-                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
-                if (!integrityValid) {
+            if (store.records()[record.timeframe]?.sha256 != record.sha256) return@Thread
+            if (!integrityValid) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed ||
+                        store.records()[record.timeframe]?.sha256 != record.sha256
+                    ) return@runOnUiThread
                     ocrResults[record.timeframe] = ChartTextAssessment(
                         "", null, null, emptyList(), emptyList(), false,
                         listOf("یکپارچگی فایل تصویر با SHA-256 ثبت‌شده مطابقت ندارد؛ تصویر دوباره بارگذاری شود.")
                     )
                     render()
-                    return@runOnUiThread
                 }
-                ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
-                    // Ignore asynchronous OCR results for images that were replaced or removed.
-                    if (store.records()[record.timeframe]?.sha256 != record.sha256) return@inspect
+                return@Thread
+            }
+            ChartOcrInspector.inspect(this, store.imageFile(record)) { result ->
+                // Ignore results for an Activity that ended or an image that was replaced.
+                runOnUiThread {
+                    if (isFinishing || isDestroyed ||
+                        store.records()[record.timeframe]?.sha256 != record.sha256
+                    ) return@runOnUiThread
                     result.onSuccess { assessment ->
                         ocrResults[record.timeframe] = assessment
                         render()
@@ -115,7 +160,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }, "chart-image-integrity").start()
+        }, "chart-image-inspection").start()
     }
     override fun onDestroy() {
         if (::content.isInitialized) recycleImageBitmaps(content)
@@ -203,10 +248,29 @@ class MainActivity : ComponentActivity() {
             text = "پاک‌کردن تصاویر این پرونده"
             isAllCaps = false
             setOnClickListener {
-                store.clearAll()
-                ocrResults.clear()
-                Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
-                render()
+                if (!imageSaveInProgress.compareAndSet(false, true)) {
+                    Toast.makeText(this@MainActivity, "عملیات فایل قبلی هنوز در حال انجام است.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                Thread({
+                    val result = runCatching { store.clearAll() }
+                    runOnUiThread {
+                        try {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            result.onSuccess {
+                                ocrResults.clear()
+                                Toast.makeText(this@MainActivity, "تصاویر پرونده پاک شد.", Toast.LENGTH_SHORT).show()
+                                render()
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, it.message ?: "پاک‌کردن تصاویر ناموفق بود.", Toast.LENGTH_LONG).show()
+                                render()
+                            }
+                        } finally {
+                            imageSaveInProgress.set(false)
+                        }
+                    }
+                }, "chart-session-clear").start()
             }
         }
         content.addView(resetButton, layoutParams(top = 4))
@@ -242,6 +306,10 @@ class MainActivity : ComponentActivity() {
             isEnabled = IntakePolicy.canAdd(timeframe, records)
             alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener {
+                if (imageSaveInProgress.get()) {
+                    Toast.makeText(this@MainActivity, "ذخیرهٔ تصویر قبلی هنوز در حال انجام است.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 pendingTimeframe = timeframe
                 imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
@@ -268,18 +336,99 @@ class MainActivity : ComponentActivity() {
             val image = ImageView(this).apply {
                 adjustViewBounds = true
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                val file = store.imageFile(record)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1000, 360)
-                val bitmap = BitmapFactory.decodeFile(
-                    file.absolutePath,
-                    BitmapFactory.Options().apply { inSampleSize = sample }
-                )
-                setImageBitmap(bitmap)
+                tag = record.sha256
+                setBackgroundColor(Color.rgb(236, 240, 244))
+                contentDescription = "پیش‌نمایش نمودار ${record.timeframe.name}"
                 maxHeight = dp(170)
             }
             card.addView(image, LinearLayout.LayoutParams(-1, dp(170)))
+            Thread({
+                val decoded = runCatching { decodeVerifiedPreview(record, 1000, 360) }
+                runOnUiThread {
+                    val bitmap = decoded.getOrNull()
+                    if (bitmap == null) {
+                        if (!isFinishing && !isDestroyed && image.parent != null &&
+                            image.tag == record.sha256 &&
+                            store.records()[timeframe]?.sha256 == record.sha256
+                        ) {
+                            image.contentDescription = "خواندن پیش‌نمایش تصویر ناموفق بود."
+                        }
+                        return@runOnUiThread
+                    }
+                    if (isFinishing || isDestroyed || image.parent == null ||
+                        image.tag != record.sha256 ||
+                        store.records()[timeframe]?.sha256 != record.sha256
+                    ) {
+                        bitmap.recycle()
+                    } else {
+                        image.setImageBitmap(bitmap)
+                    }
+                }
+            }, "chart-preview-${timeframe.name}").start()
+            val savedBounds = store.plotBounds(record)
+            card.addView(text(
+                if (savedBounds == null) "محدودهٔ نمودار: انتخاب نشده" else
+                    "محدودهٔ نمودار برای همین تصویر ذخیره شده است.",
+                12, if (savedBounds == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+            ))
+            val selectPlot = Button(this).apply {
+                text = if (savedBounds == null) "تعیین محدودهٔ نمودار" else "اصلاح محدودهٔ نمودار"
+                isAllCaps = false
+                setOnClickListener { showPlotSelector(record) }
+            }
+            card.addView(selectPlot, layoutParams(top = 4))
+            val savedProfile = store.colorProfile(record)
+            card.addView(text(
+                if (savedProfile == null) "رنگ کندل‌ها: تشخیص خودکار از تصویر (بدون نمونه‌برداری دستی)" else
+                    "پروفایل رنگ کندل صعودی/نزولی برای همین تصویر ثبت شده است.",
+                12, if (savedProfile == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+            ))
+            val selectColors = Button(this).apply {
+                text = if (savedProfile == null) "تعیین رنگ کندل صعودی/نزولی" else "اصلاح پروفایل رنگ کندل‌ها"
+                isAllCaps = false
+                setOnClickListener { showColorProfileSelector(record) }
+            }
+            card.addView(selectColors, layoutParams(top = 4))
+            val timeSettings = store.timeAxisSettings(record)
+            card.addView(text(
+                if (timeSettings == null) "منطقهٔ زمانی و مبنای زمان کندل: تنظیم نشده" else
+                    "منطقهٔ نمودار: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}",
+                12, if (timeSettings == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+            ))
+            val timeButton = Button(this).apply {
+                text = if (timeSettings == null) "تنظیم منطقهٔ زمانی نمودار" else "اصلاح تنظیمات زمان نمودار"
+                isAllCaps = false
+                setOnClickListener { showTimeAxisSettings(record) }
+            }
+            card.addView(timeButton, layoutParams(top = 4))
+            val geometryButton = Button(this).apply {
+                text = "آزمایش هندسهٔ پیکسلی نمودار"
+                isAllCaps = false
+                isEnabled = savedBounds != null
+                alpha = if (isEnabled) 1f else 0.45f
+                setOnClickListener { runGeometryDiagnostic(record) }
+            }
+            card.addView(geometryButton, layoutParams(top = 4))
+            card.addView(text(
+                "این بررسی فقط اجزای رنگیِ کاندیدا را می‌شمارد؛ تأیید کندل یا استخراج OHLC نیست.",
+                11, Color.GRAY, top = 2
+            ))
+            val extractionReady = savedBounds != null && timeSettings != null && ocr?.accepted == true
+            val extractionButton = Button(this).apply {
+                text = "آزمایش استخراج اولیهٔ OHLC (غیرتأییدشده)"
+                isAllCaps = false
+                isEnabled = extractionReady
+                alpha = if (isEnabled) 1f else 0.45f
+                setOnClickListener {
+                    val assessment = ocrResults[timeframe] ?: return@setOnClickListener
+                    runExtractionCandidateDiagnostic(record, assessment)
+                }
+            }
+            card.addView(extractionButton, layoutParams(top = 4))
+            card.addView(text(
+                "این مسیر فقط کاندیدای OHLC می‌سازد؛ آستانهٔ کالیبراسیونِ اثبات‌شده یا تأیید استخراج واقعی ندارد و دروازهٔ تحلیل را باز نمی‌کند.",
+                11, Color.GRAY, top = 2
+            ))
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -288,15 +437,511 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
-        var sample = 1
-        if (height > reqHeight || width > reqWidth) {
-            var halfHeight = height / 2
-            var halfWidth = width / 2
-            while (halfHeight / sample >= reqHeight && halfWidth / sample >= reqWidth) sample *= 2
+    private fun runGeometryDiagnostic(record: ChartImageRecord) {
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ بررسی لغو شد.", Toast.LENGTH_LONG).show()
+            return
         }
-        return sample.coerceAtLeast(1)
+        Thread({
+            val result = ScreenshotGeometryDiagnostic(store).inspect(record)
+            runOnUiThread {
+                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
+                result.onSuccess { geometry ->
+                    val detection = geometry.detection
+                    val clippedCandidates = detection.candidates.count { it.touchesPlotBoundary }
+                    val message = buildString {
+                        append("اجزای هندسی کاندیدا: ${detection.candidates.size}")
+                        append("\nکاندیداهای بریده‌شده در لبه: ${clippedCandidates}")
+                        append("\nگروه‌های رنگی ردشده: ${detection.rejectedColumnGroups}")
+                        detection.reason?.let { append("\nنتیجه: ").append(it) }
+                        append("\n\nاین خروجی صرفاً تشخیصی است؛ تعداد کاندیداها معادل تعداد کندل‌های واقعی نیست و هیچ OHLC یا سیگنالی تولید نمی‌کند.")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("گزارش هندسهٔ تصویر ${record.timeframe.name}")
+                        .setMessage(message)
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }.onFailure { error ->
+                    Toast.makeText(
+                        this,
+                        error.message ?: "بررسی هندسهٔ تصویر ناموفق بود.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, "screenshot-geometry-diagnostic").start()
     }
+
+    private fun runExtractionCandidateDiagnostic(
+        record: ChartImageRecord,
+        assessment: ChartTextAssessment
+    ) {
+        val current = store.records()[record.timeframe]
+        if (current?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ استخراج لغو شد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val plotBounds = store.plotBounds(record)
+        val colorProfile = store.colorProfile(record)
+        val timeSettings = store.timeAxisSettings(record)
+        if (plotBounds == null || timeSettings == null ||
+            !assessment.accepted
+        ) {
+            Toast.makeText(this, "تنظیمات تصویر یا OCR برای استخراج اولیه کامل نیست.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val barDurationMillis = when (record.timeframe) {
+            Timeframe.M5 -> 5L * 60_000L
+            Timeframe.M15 -> 15L * 60_000L
+            Timeframe.H1 -> 60L * 60_000L
+            Timeframe.H4 -> 4L * 60L * 60_000L
+            Timeframe.D1 -> 24L * 60L * 60_000L
+        }
+        val diagnosticResidualCeiling = kotlin.math.hypot(
+            record.widthPx.toDouble(), record.heightPx.toDouble()
+        )
+        Thread({
+            val result = runCatching {
+                require(store.verifyIntegrity(record)) {
+                    "Stored screenshot changed or failed its SHA-256 integrity check; extraction cancelled."
+                }
+                require(store.records()[record.timeframe]?.sha256 == record.sha256) {
+                    "Screenshot was replaced before candidate extraction began."
+                }
+                val crop = ScreenshotExtractionPipeline.decodePlotCrop(
+                    store.imageFile(record), record, plotBounds
+                ).getOrThrow()
+                try {
+                    ScreenshotExtractionPipeline.extract(
+                        bitmap = crop,
+                        record = record,
+                        ocr = assessment,
+                        config = ScreenshotExtractionConfig(
+                            timeframe = record.timeframe,
+                            plotBounds = plotBounds,
+                            colorProfile = colorProfile,
+                            timeframeDurationMillis = barDurationMillis,
+                            zoneId = ZoneId.of(timeSettings.zoneId),
+                            timestampConvention = timeSettings.timestampConvention,
+                            // The image diagonal is only a permissive diagnostic ceiling.
+                            // It is not a production calibration tolerance or a verification criterion.
+                            maximumPriceResidualPixels = diagnosticResidualCeiling,
+                            maximumTimeResidualPixels = diagnosticResidualCeiling
+                        )
+                    ).getOrThrow()
+                } finally {
+                    crop.recycle()
+                }
+            }
+            runOnUiThread {
+                if (store.records()[record.timeframe]?.sha256 != record.sha256) return@runOnUiThread
+                result.onSuccess { candidate ->
+                    val message = buildString {
+                        append("کاندیداهای هندسی/OHLC: ${candidate.detectedCandleCount}")
+                        append("\nباقی‌ماندهٔ محور قیمت: ${"%.3f".format(Locale.ROOT, candidate.priceAxisResidualPixels)} پیکسل")
+                        append("\nباقی‌ماندهٔ محور زمان: ${"%.3f".format(Locale.ROOT, candidate.timeAxisResidualPixels)} پیکسل")
+                        append("\nبخش‌های پیوستهٔ کندل‌های دیده‌شده: ${candidate.segments.size}")
+                        append("\nوقفه‌های زمانیِ نامشخص: ${candidate.timeGaps.size}")
+                        candidate.timeGaps.forEachIndexed { index, gap ->
+                            append("\nوقفه ${index + 1}: ${gap.unobservedBarIntervals} بازهٔ کندلیِ مشاهده‌نشده")
+                        }
+                        append("\n\nهش منبع: ${candidate.sourceImageSha256.take(16)}…")
+                        append("\n\nوقفه‌ها به بازار تعطیل یا دادهٔ مفقود نسبت داده نمی‌شوند و هیچ کندلی بین آن‌ها ساخته نشده است.")
+                        append("\n\nهشدار: این فقط خروجی کاندیدا از یک تصویر است. آستانه‌ها با مجموعهٔ واقعی برچسب‌خورده کالیبره نشده‌اند؛ صحت تمام کندل‌های قابل‌مشاهده و بسته‌بودن کندل آخر مستقل تأیید نشده است. هیچ سیگنالی صادر نمی‌شود.")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("استخراج اولیهٔ ${record.timeframe.name}")
+                        .setMessage(message)
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }.onFailure { error ->
+                    AlertDialog.Builder(this)
+                        .setTitle("استخراج اولیه رد شد")
+                        .setMessage(error.message ?: "شرایط استخراج کاندیدا فراهم نیست.")
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }
+            }
+        }, "screenshot-ohlc-candidate").start()
+    }
+
+    private fun showPlotSelector(record: ChartImageRecord) {
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ انتخاب محدوده لغو شد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread({
+            val decoded = runCatching { decodeVerifiedPreview(record, 1400, 900) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed ||
+                    store.records()[record.timeframe]?.sha256 != record.sha256
+                ) {
+                    decoded.getOrNull()?.recycle()
+                    return@runOnUiThread
+                }
+                val preview = decoded.getOrElse {
+                    Toast.makeText(this, it.message ?: "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                showPlotSelector(record, preview)
+            }
+        }, "plot-selector-preview").start()
+    }
+
+    private fun showPlotSelector(record: ChartImageRecord, preview: android.graphics.Bitmap) {
+        val selector = PlotAreaSelectionView(this, preview, record.widthPx, record.heightPx).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(-1, dp(420))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("محدودهٔ خودِ نمودار ${record.timeframe.name} را بکش")
+            .setMessage("فقط ناحیهٔ کندل‌ها را انتخاب کن؛ محور قیمت، زمان، عنوان و پنل‌های کناری را وارد محدوده نکن.")
+            .setView(selector)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره محدوده", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selected = selector.selectedBounds()
+                if (selected == null) {
+                    Toast.makeText(this, "محدوده نامعتبر است؛ یک ناحیهٔ بزرگ‌تر انتخاب کن.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                runCatching { store.savePlotBounds(record, selected) }
+                    .onSuccess {
+                        Toast.makeText(this, "محدودهٔ نمودار برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                        render()
+                    }
+                    .onFailure {
+                        Toast.makeText(this, it.message ?: "ذخیره محدوده ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+        dialog.setOnDismissListener { if (!preview.isRecycled) preview.recycle() }
+        dialog.show()
+    }
+
+    private fun showColorProfileSelector(record: ChartImageRecord) {
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ نمونه‌برداری رنگ لغو شد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread({
+            val decoded = runCatching { decodeVerifiedPreview(record, 1400, 900) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed ||
+                    store.records()[record.timeframe]?.sha256 != record.sha256
+                ) {
+                    decoded.getOrNull()?.recycle()
+                    return@runOnUiThread
+                }
+                val preview = decoded.getOrElse {
+                    Toast.makeText(this, it.message ?: "پیش‌نمایش تصویر قابل‌خواندن نیست.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                showColorProfileSelector(record, preview)
+            }
+        }, "color-selector-preview").start()
+    }
+
+    private fun showColorProfileSelector(record: ChartImageRecord, preview: android.graphics.Bitmap) {
+        val file = store.imageFile(record)
+        val selector = CandleColorSampleView(this, preview, record.widthPx, record.heightPx).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(360))
+        }
+        var bullishRgb: Int? = null
+        var bearishRgb: Int? = null
+        val status = text("روی مرکز بدنهٔ یک کندل صعودی یا نزولی بزن، سپس نوع آن را ثبت کن.", 13, Color.DKGRAY, top = 6)
+        val bullishButton = Button(this).apply {
+            text = "ثبت رنگ کندل صعودی"
+            isAllCaps = false
+        }
+        val bearishButton = Button(this).apply {
+            text = "ثبت رنگ کندل نزولی"
+            isAllCaps = false
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bullishButton, layoutParams())
+            addView(bearishButton, layoutParams(top = 4))
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            addView(selector)
+            addView(status)
+            addView(controls)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("نمونه‌برداری رنگ کندل ${record.timeframe.name}")
+            .setMessage("از هر رنگ، وسط بدنهٔ یک کندل واضح را انتخاب کن. رنگ از پیکسل اصلی تصویر خوانده می‌شود.")
+            .setView(panel)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره پروفایل", null)
+            .create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.isEnabled = false
+            fun updateStatus() {
+                status.text = buildString {
+                    append("صعودی: ")
+                    append(bullishRgb?.let { "#%06X".format(it) } ?: "ثبت نشده")
+                    append("  |  نزولی: ")
+                    append(bearishRgb?.let { "#%06X".format(it) } ?: "ثبت نشده")
+                }
+                save.isEnabled = bullishRgb != null && bearishRgb != null && bullishRgb != bearishRgb
+            }
+            bullishButton.setOnClickListener {
+                val point = selector.selectedSourcePoint()
+                if (point == null) {
+                    Toast.makeText(this, "ابتدا روی بدنهٔ یک کندل صعودی بزن.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                bullishButton.isEnabled = false
+                sampleSourceRgbAsync(file.absolutePath, point.x, point.y) { rgb ->
+                    bullishButton.isEnabled = true
+                    if (!dialog.isShowing) return@sampleSourceRgbAsync
+                    if (rgb == null) {
+                        Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        return@sampleSourceRgbAsync
+                    }
+                    bullishRgb = rgb
+                    updateStatus()
+                }
+            }
+            bearishButton.setOnClickListener {
+                val point = selector.selectedSourcePoint()
+                if (point == null) {
+                    Toast.makeText(this, "ابتدا روی بدنهٔ یک کندل نزولی بزن.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                bearishButton.isEnabled = false
+                sampleSourceRgbAsync(file.absolutePath, point.x, point.y) { rgb ->
+                    bearishButton.isEnabled = true
+                    if (!dialog.isShowing) return@sampleSourceRgbAsync
+                    if (rgb == null) {
+                        Toast.makeText(this, "خواندن رنگ پیکسل تصویر ناموفق بود.", Toast.LENGTH_SHORT).show()
+                        return@sampleSourceRgbAsync
+                    }
+                    bearishRgb = rgb
+                    updateStatus()
+                }
+            }
+            save.setOnClickListener {
+                val up = bullishRgb
+                val down = bearishRgb
+                if (up == null || down == null || up == down) {
+                    Toast.makeText(this, "دو رنگ متفاوت برای کندل‌های صعودی و نزولی لازم است.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val profile = CandlePixelColorProfile(
+                    mapOf(up to CandlePixelDirection.BULLISH, down to CandlePixelDirection.BEARISH)
+                )
+                runCatching { store.saveColorProfile(record, profile) }
+                    .onSuccess {
+                        dialog.dismiss()
+                        Toast.makeText(this, "پروفایل رنگ برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        render()
+                    }
+                    .onFailure {
+                        Toast.makeText(this, it.message ?: "ذخیره پروفایل ناموفق بود.", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+        dialog.setOnDismissListener { if (!preview.isRecycled) preview.recycle() }
+        dialog.show()
+    }
+
+    private fun showTimeAxisSettings(record: ChartImageRecord) {
+        if (store.records()[record.timeframe]?.sha256 != record.sha256) {
+            Toast.makeText(this, "تصویر جایگزین شده است؛ تنظیم زمان لغو شد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread({
+            val valid = store.verifyIntegrity(record) &&
+                store.records()[record.timeframe]?.sha256 == record.sha256
+            runOnUiThread {
+                if (isFinishing || isDestroyed ||
+                    store.records()[record.timeframe]?.sha256 != record.sha256
+                ) return@runOnUiThread
+                if (!valid) {
+                    Toast.makeText(this, "هش تصویر معتبر نیست یا تصویر جایگزین شده است؛ تنظیم زمان ذخیره نشد.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                showTimeAxisSettingsVerified(record)
+            }
+        }, "time-axis-integrity").start()
+    }
+
+    private fun showTimeAxisSettingsVerified(record: ChartImageRecord) {
+        val saved = store.timeAxisSettings(record)
+        val zones = listOf("انتخاب منطقهٔ زمانی نمودار…") + ZoneId.getAvailableZoneIds().sorted()
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                zones
+            )
+            val savedIndex = saved?.let { zones.indexOf(it.zoneId) } ?: -1
+            setSelection(savedIndex.takeIf { it > 0 } ?: 0)
+        }
+        val barOpen = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "زمان برچسب محور = زمان بازشدن کندل"
+        }
+        val barClose = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "زمان برچسب محور = زمان بسته‌شدن کندل"
+        }
+        val conventionGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            addView(barOpen)
+            addView(barClose)
+            when (saved?.timestampConvention) {
+                ScreenshotTimestampConvention.BAR_OPEN -> check(barOpen.id)
+                ScreenshotTimestampConvention.BAR_CLOSE -> check(barClose.id)
+                null -> clearCheck()
+            }
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            addView(text("منطقهٔ زمانی‌ای را انتخاب کن که خودِ نمودار با آن نمایش داده شده است؛ منطقهٔ زمانی گوشی لزوماً همان نیست.", 13, Color.DKGRAY))
+            addView(spinner, layoutParams(top = 8))
+            addView(text("مبنای timestamp برچسب‌های محور افقی:", 13, Color.DKGRAY, top = 12))
+            addView(conventionGroup)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("تنظیم محور زمان ${record.timeframe.name}")
+            .setView(panel)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره", null)
+            .create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.isEnabled = false
+            fun refreshEnabled() {
+                save.isEnabled = spinner.selectedItemPosition > 0 &&
+                    conventionGroup.checkedRadioButtonId != View.NO_ID
+            }
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) =
+                    refreshEnabled()
+                override fun onNothingSelected(parent: AdapterView<*>?) = refreshEnabled()
+            }
+            conventionGroup.setOnCheckedChangeListener { _, _ -> refreshEnabled() }
+            refreshEnabled()
+            save.setOnClickListener {
+                val zone = zones.getOrNull(spinner.selectedItemPosition)
+                    ?.takeIf { spinner.selectedItemPosition > 0 } ?: return@setOnClickListener
+                val convention = when (conventionGroup.checkedRadioButtonId) {
+                    barOpen.id -> ScreenshotTimestampConvention.BAR_OPEN
+                    barClose.id -> ScreenshotTimestampConvention.BAR_CLOSE
+                    else -> return@setOnClickListener
+                }
+                val settings = ScreenshotTimeAxisSettings(zone, convention)
+                save.isEnabled = false
+                Thread({
+                    val valid = store.verifyIntegrity(record) &&
+                        store.records()[record.timeframe]?.sha256 == record.sha256
+                    val savedResult = if (valid) {
+                        runCatching { store.saveTimeAxisSettings(record, settings) }
+                    } else null
+                    runOnUiThread {
+                        if (!dialog.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                        if (!valid) {
+                            Toast.makeText(this, "تصویر از زمان بازشدن پنجره تغییر کرده است؛ تنظیمات ذخیره نشد.", Toast.LENGTH_LONG).show()
+                            dialog.dismiss()
+                            return@runOnUiThread
+                        }
+                        savedResult!!.onSuccess {
+                            dialog.dismiss()
+                            Toast.makeText(this, "تنظیمات زمان برای همین تصویر ذخیره شد.", Toast.LENGTH_SHORT).show()
+                            render()
+                        }.onFailure {
+                            save.isEnabled = true
+                            Toast.makeText(this, it.message ?: "ذخیره تنظیمات زمان ناموفق بود.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }, "time-axis-save").start()
+            }
+        }
+        dialog.show()
+    }
+
+    /** Decode a bounded image preview only from the exact, integrity-checked screenshot. */
+    private fun decodeVerifiedPreview(
+        record: ChartImageRecord,
+        requestedWidth: Int,
+        requestedHeight: Int
+    ): android.graphics.Bitmap {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot preview decoding must run off the Android main thread."
+        }
+        require(store.verifyIntegrity(record)) {
+            "Stored screenshot failed its SHA-256 integrity check."
+        }
+        val file = store.imageFile(record)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        require(bounds.outWidth == record.widthPx && bounds.outHeight == record.heightPx) {
+            "Screenshot dimensions differ from its stored intake record."
+        }
+        val sample = calculateInSampleSize(
+            bounds.outWidth, bounds.outHeight, requestedWidth, requestedHeight
+        )
+        val preview = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: error("Screenshot preview decoding failed.")
+        if (!store.verifyIntegrity(record) ||
+            store.records()[record.timeframe]?.sha256 != record.sha256
+        ) {
+            preview.recycle()
+            error("Screenshot changed while its preview was being decoded.")
+        }
+        return preview
+    }
+
+    private fun sampleSourceRgbAsync(
+        path: String,
+        x: Int,
+        y: Int,
+        callback: (Int?) -> Unit
+    ) {
+        Thread({
+            val rgb = sampleSourceRgb(path, x, y)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) callback(rgb)
+            }
+        }, "chart-candle-color-sample").start()
+    }
+
+    private fun sampleSourceRgb(path: String, x: Int, y: Int): Int? = runCatching {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Candle pixel sampling must run off the Android main thread."
+        }
+        val decoder = BitmapRegionDecoder.newInstance(path, false)
+            ?: error("ساخت decoder تصویر ناموفق بود.")
+        try {
+            val sample = decoder.decodeRegion(
+                Rect(x, y, x + 1, y + 1),
+                BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+            ) ?: error("خواندن پیکسل تصویر ناموفق بود.")
+            try {
+                val color = sample.getPixel(0, 0)
+                require(android.graphics.Color.alpha(color) >= 200) { "Pixel is transparent." }
+                color and 0x00FFFFFF
+            } finally {
+                sample.recycle()
+            }
+        } finally {
+            decoder.recycle()
+        }
+    }.getOrNull()
+
+    private fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int =
+        BitmapPreviewSampling.calculate(width, height, reqWidth, reqHeight)
 
     private fun sectionTitle(value: String, top: Int = 0) = text(value, 18, Color.rgb(24, 39, 58), true, top)
 

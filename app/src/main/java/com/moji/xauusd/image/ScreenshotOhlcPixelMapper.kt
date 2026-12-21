@@ -10,7 +10,14 @@ data class CandlePixelColorProfile(
     val directionByRgb: Map<Int, CandlePixelDirection>
 ) {
     fun validate(): String? {
-        if (directionByRgb.isEmpty()) return "A chart-specific candle color profile is required."
+        // JPEG palettes may contain multiple exact RGB shades for each direction.
+        // Preserve exact lookup so unobserved colors still fail closed.
+        if (directionByRgb.isEmpty() ||
+            directionByRgb.values.none { it == CandlePixelDirection.BULLISH } ||
+            directionByRgb.values.none { it == CandlePixelDirection.BEARISH }
+        ) {
+            return "Observed bullish and bearish candle color families are both required."
+        }
         if (directionByRgb.keys.any { it !in 0x000000..0xFFFFFF }) {
             return "Candle profile colors must be 24-bit RGB values."
         }
@@ -42,6 +49,12 @@ object ScreenshotOhlcPixelMapper {
         colorProfile.validate()?.let { return Result.failure(IllegalArgumentException(it)) }
         if (candidates.isEmpty()) {
             return Result.failure(IllegalArgumentException("No candle pixel candidates were supplied."))
+        }
+        val clippedIndex = candidates.indexOfFirst { it.touchesPlotBoundary }
+        if (clippedIndex >= 0) {
+            return Result.failure(IllegalArgumentException(
+                "Candle $clippedIndex touches the selected plot boundary; its body or wick may be clipped, so complete OHLC cannot be mapped safely."
+            ))
         }
         if (candidates.zipWithNext().any { (a, b) ->
                 a.left >= b.left || a.right >= b.left

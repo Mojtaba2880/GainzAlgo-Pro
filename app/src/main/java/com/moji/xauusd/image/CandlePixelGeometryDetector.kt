@@ -15,7 +15,9 @@ data class CandlePixelCandidate(
     val bodyTopY: Int,
     val bodyBottomY: Int,
     val dominantRgb: Int,
-    val chromaticPixelCount: Int
+    val chromaticPixelCount: Int,
+    /** True when the component touches the selected plot crop and may be clipped. */
+    val touchesPlotBoundary: Boolean = false
 )
 
 data class CandlePixelDetectionResult(
@@ -42,7 +44,8 @@ object CandlePixelGeometryDetector {
         plotLeft: Int,
         plotTop: Int,
         plotRight: Int,
-        plotBottom: Int
+        plotBottom: Int,
+        allowedRgbColors: Set<Int>? = null
     ): CandlePixelDetectionResult {
         if (width <= 0 || height <= 0 || width.toLong() * height.toLong() != pixels.size.toLong()) {
             return rejected("Pixel buffer dimensions are invalid.")
@@ -59,9 +62,16 @@ object CandlePixelGeometryDetector {
         }
         val plotArea = plotAreaLong.toInt()
 
+        if (allowedRgbColors != null && (allowedRgbColors.isEmpty() ||
+                allowedRgbColors.any { it !in 0x000000..0xFFFFFF })) {
+            return rejected("An explicit, non-empty 24-bit candle color profile is required.")
+        }
+
         fun isCandleColor(argb: Int): Boolean {
             val alpha = (argb ushr 24) and 0xff
             if (alpha < 200) return false
+            val rgb = argb and 0x00ffffff
+            if (allowedRgbColors != null) return rgb in allowedRgbColors
             val red = (argb ushr 16) and 0xff
             val green = (argb ushr 8) and 0xff
             val blue = argb and 0xff
@@ -129,6 +139,12 @@ object CandlePixelGeometryDetector {
                 }
             }
 
+            // Keep a valid candle-like component at the image edge in the visible
+            // candidate count, but mark it incomplete. OHLC mapping must fail closed
+            // because the unseen part of its body or wick cannot be reconstructed.
+            val touchesPlotBoundary =
+                left == plotLeft || right == plotRight || highY == plotTop || lowY == plotBottom
+
             val componentWidth = right - left + 1
             if (componentWidth !in 2..MAX_BODY_WIDTH) {
                 rejectedComponents++
@@ -173,7 +189,8 @@ object CandlePixelGeometryDetector {
                 bodyTopY = body.first + plotTop,
                 bodyBottomY = body.last + plotTop,
                 dominantRgb = dominant,
-                chromaticPixelCount = total
+                chromaticPixelCount = total,
+                touchesPlotBoundary = touchesPlotBoundary
             )
         }
 

@@ -35,10 +35,33 @@ class ScreenshotOhlcPixelMapperTest {
         assertEquals(2399.0, candles[1].close, 1e-8)
     }
 
+    @Test fun acceptsMultipleObservedJpegShadesForEachDirection() {
+        val greenA = 0x20C060
+        val greenB = 0x24C365
+        val redA = 0xE04444
+        val redB = 0xE64A49
+        val candidates = listOf(
+            CandlePixelCandidate(10, 14, 120, 280, 160, 240, greenA, 40),
+            CandlePixelCandidate(20, 24, 180, 340, 220, 300, redB, 40)
+        )
+        val profile = CandlePixelColorProfile(
+            mapOf(
+                greenA to CandlePixelDirection.BULLISH,
+                greenB to CandlePixelDirection.BULLISH,
+                redA to CandlePixelDirection.BEARISH,
+                redB to CandlePixelDirection.BEARISH
+            )
+        )
+        val result = ScreenshotOhlcPixelMapper.map(candidates, profile, calibration())
+        assertTrue(result.isSuccess)
+        assertEquals(CandlePixelDirection.BULLISH, result.getOrThrow()[0].direction)
+        assertEquals(CandlePixelDirection.BEARISH, result.getOrThrow()[1].direction)
+    }
+
     @Test fun rejectsUnknownColorInsteadOfGuessingDirection() {
         val candidate = CandlePixelCandidate(10, 14, 120, 280, 160, 240, 0x123456, 40)
         val result = ScreenshotOhlcPixelMapper.map(
-            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH)),
+            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH, 0xE04444 to CandlePixelDirection.BEARISH)),
             calibration()
         )
         assertTrue(result.isFailure)
@@ -48,11 +71,38 @@ class ScreenshotOhlcPixelMapperTest {
     @Test fun rejectsCandlesOutsideObservedAxisAnchorRange() {
         val candidate = CandlePixelCandidate(10, 14, 80, 280, 160, 240, 0x20C060, 40)
         val result = ScreenshotOhlcPixelMapper.map(
-            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH)),
+            listOf(candidate), CandlePixelColorProfile(mapOf(0x20C060 to CandlePixelDirection.BULLISH, 0xE04444 to CandlePixelDirection.BEARISH)),
             calibration()
         )
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("outside calibrated"))
+    }
+
+    @Test fun rejectsVisibleEdgeCandleCandidatesInsteadOfInventingMissingWickPrices() {
+        val clipped = CandlePixelCandidate(
+            left = 0,
+            right = 4,
+            highY = 80,
+            lowY = 280,
+            bodyTopY = 160,
+            bodyBottomY = 240,
+            dominantRgb = 0x20C060,
+            chromaticPixelCount = 40,
+            touchesPlotBoundary = true
+        )
+        val profile = CandlePixelColorProfile(
+            mapOf(
+                0x20C060 to CandlePixelDirection.BULLISH,
+                0xE04444 to CandlePixelDirection.BEARISH
+            )
+        )
+
+        val result = ScreenshotOhlcPixelMapper.map(
+            listOf(clipped), profile, calibration()
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("touches the selected plot boundary"))
     }
 
     @Test fun rejectsUnorderedOrOverlappingCandidates() {

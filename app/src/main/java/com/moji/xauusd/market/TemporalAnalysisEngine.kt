@@ -82,10 +82,10 @@ data class TemporalAnalysisConfig(
          * Indicative FX/CFD session windows, not an exchange calendar or broker trading schedule.
          * Local IANA zones make the definitions follow daylight-saving transitions.
          */
-        fun xauusdM5Reference(): TemporalAnalysisConfig = TemporalAnalysisConfig(
+        fun xauusdM5Reference(bucketZone: ZoneId = ZoneId.of("UTC")): TemporalAnalysisConfig = TemporalAnalysisConfig(
             expectedBarDurationMillis = 5L * 60L * 1000L,
             timestampConvention = CandleTimestampConvention.BAR_OPEN_TIME,
-            bucketZone = ZoneId.of("UTC"),
+            bucketZone = bucketZone,
             minimumBarsPerBucket = 30,
             minimumIndependentDaysPerBucket = 10,
             openingRangeDurationMillis = 30L * 60L * 1000L,

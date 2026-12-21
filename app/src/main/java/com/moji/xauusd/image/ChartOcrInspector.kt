@@ -3,17 +3,29 @@ package com.moji.xauusd.image
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Looper
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+
+internal data class OcrElementBox(
+    val text: String,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+)
 
 internal data class OcrLine(
     val text: String,
     val left: Int,
     val top: Int,
     val right: Int,
-    val bottom: Int
+    val bottom: Int,
+    val elements: List<OcrElementBox> = emptyList()
 )
 
 enum class PriceAxisSide { LEFT, RIGHT }
@@ -54,7 +66,9 @@ data class ChartTextAssessment(
     val imageWidthPx: Int = 0,
     val imageHeightPx: Int = 0,
     val priceAxisAnchors: List<PriceAxisAnchor> = emptyList(),
-    val timeAxisAnchors: List<TimeAxisAnchor> = emptyList()
+    val timeAxisAnchors: List<TimeAxisAnchor> = emptyList(),
+    // Content provenance binds OCR anchors to the exact screenshot bytes they were read from.
+    val sourceImageSha256: String? = null
 )
 
 /**
@@ -63,20 +77,56 @@ data class ChartTextAssessment(
  */
 object ChartOcrInspector {
     private const val MAX_OCR_DIMENSION = 2048
+
+    private fun sha256(file: File): String {
+        require(file.isFile && file.length() > 0L) { "Screenshot file is missing or empty." }
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Ensure the file still contains the bytes represented by the OCR provenance hash. */
+    internal fun matchesSourceSha256(file: File, expectedSha256: String): Boolean {
+        if (!expectedSha256.matches(Regex("[a-fA-F0-9]{64}"))) return false
+        return runCatching { sha256(file).equals(expectedSha256, ignoreCase = true) }
+            .getOrDefault(false)
+    }
+
     fun inspect(context: Context, file: File, callback: (Result<ChartTextAssessment>) -> Unit) {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Screenshot OCR decoding must run off the Android main thread."
+        }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        var sourceWidth = 0
+        var sourceHeight = 0
+        var sourceImageSha256: String? = null
         val bitmap = runCatching {
+            sourceImageSha256 = sha256(file)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) { "فایل تصویر قابل رمزگشایی نیست." }
+            sourceWidth = bounds.outWidth
+            sourceHeight = bounds.outHeight
             var sample = 1
             while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_OCR_DIMENSION) {
                 sample *= 2
             }
-            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }) ?: error("خواندن bitmap تصویر ناموفق بود.")
+            if (sourceImageSha256 == null || !matchesSourceSha256(file, sourceImageSha256!!)) {
+                decoded.recycle()
+                error("Screenshot changed while its OCR bitmap was being decoded.")
+            }
+            decoded
         }.getOrElse {
             recognizer.close()
             callback(Result.failure(it))
@@ -87,7 +137,17 @@ object ChartOcrInspector {
             .addOnSuccessListener { result ->
                 val chartLines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                     val box = line.boundingBox ?: return@mapNotNull null
-                    OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
+                    OcrLine(
+                        line.text.trim(), box.left, box.top, box.right, box.bottom,
+                        line.elements.mapNotNull { element ->
+                            element.boundingBox?.let { elementBox ->
+                                OcrElementBox(
+                                    element.text.trim(), elementBox.left, elementBox.top,
+                                    elementBox.right, elementBox.bottom
+                                )
+                            }
+                        }
+                    )
                 }.filter { it.text.isNotEmpty() }
                 // A tight top-left crop improves timeframe recognition (notably M15 versus M5)
                 // when the full chart contains dense candles and a small title.
@@ -100,11 +160,15 @@ object ChartOcrInspector {
                             val box = line.boundingBox ?: return@mapNotNull null
                             OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom)
                         }.filter { it.text.isNotEmpty() }
-                        callback(Result.success(assess(chartLines, bitmap.width, bitmap.height, headerLines)))
+                        val assessment = assess(chartLines, bitmap.width, bitmap.height, headerLines)
+                            .copy(sourceImageSha256 = sourceImageSha256)
+                        callback(Result.success(assessment.toSourceCoordinates(sourceWidth, sourceHeight)))
                     }
                     .addOnFailureListener {
                         // Full-frame OCR remains a conservative fallback if crop OCR fails.
-                        callback(Result.success(assess(chartLines, bitmap.width, bitmap.height)))
+                        val assessment = assess(chartLines, bitmap.width, bitmap.height)
+                            .copy(sourceImageSha256 = sourceImageSha256)
+                        callback(Result.success(assessment.toSourceCoordinates(sourceWidth, sourceHeight)))
                     }
                     .addOnCompleteListener {
                         headerBitmap.recycle()
@@ -117,6 +181,33 @@ object ChartOcrInspector {
                 recognizer.close()
                 callback(Result.failure(it))
             }
+    }
+
+    /**
+     * OCR may run on a downsampled bitmap for memory safety. Convert every anchor and
+     * reported dimension back to the original decoded screenshot coordinate space before
+     * those coordinates are combined with full-resolution pixel geometry.
+     */
+    internal fun ChartTextAssessment.toSourceCoordinates(
+        sourceWidthPx: Int,
+        sourceHeightPx: Int
+    ): ChartTextAssessment {
+        require(sourceWidthPx > 0 && sourceHeightPx > 0)
+        require(imageWidthPx > 0 && imageHeightPx > 0)
+        val scaleX = sourceWidthPx.toDouble() / imageWidthPx
+        val scaleY = sourceHeightPx.toDouble() / imageHeightPx
+        fun x(value: Int) = (value * scaleX).toInt().coerceIn(0, sourceWidthPx - 1)
+        fun y(value: Int) = (value * scaleY).toInt().coerceIn(0, sourceHeightPx - 1)
+        return copy(
+            imageWidthPx = sourceWidthPx,
+            imageHeightPx = sourceHeightPx,
+            priceAxisAnchors = priceAxisAnchors.map {
+                it.copy(xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx))
+            },
+            timeAxisAnchors = timeAxisAnchors.map {
+                it.copy(xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx))
+            }
+        )
     }
 
     private fun isMarketStatusOverlay(text: String): Boolean {
@@ -170,8 +261,43 @@ object ChartOcrInspector {
                 return (((line.left + line.right) / 2).coerceIn(0, imageWidth - 1)) to
                     AxisAnchorPositionMethod.OCR_LINE_CENTER
             }
-            // OCR supplies a box for the complete text line rather than each token.
-            // This is explicitly marked as an estimate; it is not an exact glyph coordinate.
+
+            // ML Kit exposes exact boxes for individual OCR elements. Use their union
+            // for a token or composite date-time label instead of estimating a character
+            // offset inside the much wider line box.
+            val elementRanges = mutableListOf<Pair<IntRange, OcrElementBox>>()
+            var searchFrom = 0
+            line.elements.forEach { element ->
+                val token = element.text.trim()
+                if (token.isNotEmpty()) {
+                    val tokenStart = line.text.indexOf(token, searchFrom, ignoreCase = true)
+                    if (tokenStart >= 0) {
+                        val tokenEnd = tokenStart + token.length
+                        elementRanges += (tokenStart until tokenEnd) to element
+                        searchFrom = tokenEnd
+                    }
+                }
+            }
+            val relevantElements = elementRanges.filter { (range, _) ->
+                range.first < endExclusive && range.last + 1 > start
+            }
+            if (relevantElements.isNotEmpty()) {
+                val coveredCharacters = relevantElements.flatMap { (range, _) ->
+                    (maxOf(range.first, start) until minOf(range.last + 1, endExclusive)).toList()
+                }.toSet()
+                val allLabelCharactersCovered = (start until endExclusive)
+                    .filter { !line.text[it].isWhitespace() }
+                    .all { it in coveredCharacters }
+                if (allLabelCharactersCovered) {
+                    val left = relevantElements.minOf { it.second.left }
+                    val right = relevantElements.maxOf { it.second.right }
+                    return ((left + right) / 2).coerceIn(0, imageWidth - 1) to
+                        AxisAnchorPositionMethod.OCR_LINE_CENTER
+                }
+            }
+
+            // The line box is not sufficient to locate one of several tokens. Keep the
+            // legacy estimate explicitly marked so calibrators continue rejecting it.
             val textLength = line.text.length.coerceAtLeast(1)
             val fraction = ((start + endExclusive) / 2.0 / textLength).coerceIn(0.0, 1.0)
             return (line.left + (line.right - line.left) * fraction).toInt()
@@ -293,15 +419,50 @@ object ChartOcrInspector {
         val dates = timeAxisLines.flatMap { line ->
             dateRegex.findAll(line.text).map { it.value }.toList()
         }.distinct()
-        val hasEnoughTimeAxisLabels = if (timeframe == "D1") dates.size >= 2 else times.size >= 2
+        // Keep OCR acceptance aligned with the downstream calibrators. Both price and
+        // intraday time fits require at least three exact OCR boxes; a line-level text-offset
+        // estimate is not sufficient geometry and clock-only labels cannot define absolute time.
+        val exactPriceAnchors = priceAxisAnchors.filter {
+            it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
+        }
+        val timeCalibrationAnchors = when (timeframe) {
+            "D1" -> timeAxisAnchors.filter {
+                it.kind == TimeAxisLabelKind.DATE &&
+                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
+                    TimeAxisCalibrator.hasStrictFullYearDate(it.label)
+            }
+            else -> timeAxisAnchors.filter {
+                it.kind == TimeAxisLabelKind.DATE_TIME &&
+                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
+                    TimeAxisCalibrator.hasStrictFullYearDateTime(it.label)
+            }
+        }
 
         val reasons = buildList {
             if (symbol == null) add("برچسب دقیق XAUUSD در تصویر خوانده نشد.")
             if (timeframe == null) add("تایم‌فریم از نوشتهٔ تصویر قابل تشخیص نیست.")
-            if (prices.size < 2) add("حداقل دو برچسب قیمت در حاشیهٔ محور قیمت پیدا نشد.")
-            if (!hasEnoughTimeAxisLabels) {
-                add(if (timeframe == "D1") "حداقل دو برچسب تاریخ در محور افقی نمودار روزانه پیدا نشد."
-                    else "حداقل دو برچسب زمان در نوار پایینی نمودار پیدا نشد.")
+            if (priceAxisAnchors.size < 3) {
+                add("حداقل سه برچسب قیمت برای کالیبراسیون محور لازم است.")
+            }
+            if (exactPriceAnchors.size != priceAxisAnchors.size) {
+                add("موقعیت حداقل یک برچسب قیمت فقط تخمینی است؛ مختصات دقیق OCR لازم است.")
+            }
+            if (priceAxisAnchors.map { it.side }.distinct().size > 1) {
+                add("برچسب‌های دو محور قیمت چپ و راست قابل ترکیب نیستند.")
+            }
+            if (timeCalibrationAnchors.size < 3) {
+                add(if (timeframe == "D1") {
+                    "حداقل سه لنگر دقیق تاریخ برای محور روزانه لازم است."
+                } else {
+                    "حداقل سه لنگر دقیق شامل تاریخ و ساعت برای کالیبراسیون محور زمان لازم است."
+                })
+            }
+            if (timeCalibrationAnchors.size != timeAxisAnchors.size) {
+                add(if (timeframe == "D1") {
+                    "همهٔ برچسب‌های روزانه باید تاریخ کاملِ معتبر با سال مشخص داشته باشند."
+                } else {
+                    "همهٔ برچسب‌های محور زمان باید تاریخ کاملِ معتبر با سال مشخص، ساعت و مختصات دقیق داشته باشند."
+                })
             }
         }
         return ChartTextAssessment(
