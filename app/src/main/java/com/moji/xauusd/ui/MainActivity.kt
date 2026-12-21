@@ -413,8 +413,7 @@ class MainActivity : ComponentActivity() {
                 "این بررسی فقط اجزای رنگیِ کاندیدا را می‌شمارد؛ تأیید کندل یا استخراج OHLC نیست.",
                 11, Color.GRAY, top = 2
             ))
-            val extractionReady = timeframe != Timeframe.D1 &&
-                savedBounds != null && timeSettings != null && ocr?.accepted == true
+            val extractionReady = savedBounds != null && timeSettings != null && ocr?.accepted == true
             val extractionButton = Button(this).apply {
                 text = "آزمایش استخراج اولیهٔ OHLC (غیرتأییدشده)"
                 isAllCaps = false
@@ -486,7 +485,7 @@ class MainActivity : ComponentActivity() {
         val colorProfile = store.colorProfile(record)
         val timeSettings = store.timeAxisSettings(record)
         if (plotBounds == null || timeSettings == null ||
-            !assessment.accepted || record.timeframe == Timeframe.D1
+            !assessment.accepted
         ) {
             Toast.makeText(this, "تنظیمات تصویر یا OCR برای استخراج اولیه کامل نیست.", Toast.LENGTH_LONG).show()
             return
@@ -496,7 +495,7 @@ class MainActivity : ComponentActivity() {
             Timeframe.M15 -> 15L * 60_000L
             Timeframe.H1 -> 60L * 60_000L
             Timeframe.H4 -> 4L * 60L * 60_000L
-            Timeframe.D1 -> return
+            Timeframe.D1 -> 24L * 60L * 60_000L
         }
         val diagnosticResidualCeiling = kotlin.math.hypot(
             record.widthPx.toDouble(), record.heightPx.toDouble()
