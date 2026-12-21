@@ -181,4 +181,32 @@ class TimeAxisCalibratorTest {
         )
         assertTrue(result is TimeAxisCalibrationResult.Rejected)
     }
+
+    @Test fun dailyAxisAcceptsThreeStrictFullYearDateOnlyAnchorsWhenExplicitlyEnabled() {
+        val result = TimeAxisCalibrator.fit(
+            listOf(
+                TimeAxisAnchor("18 Dec 2026", 100, 850, TimeAxisLabelKind.DATE, "18 Dec 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                TimeAxisAnchor("19 Dec 2026", 300, 850, TimeAxisLabelKind.DATE, "19 Dec 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+                TimeAxisAnchor("20 Dec 2026", 500, 850, TimeAxisLabelKind.DATE, "20 Dec 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+            ),
+            800, 900, zone, 1.0, allowDateOnly = true
+        )
+        assertTrue("D1 date-only axis should calibrate: $result", result is TimeAxisCalibrationResult.Candidate)
+        val candidate = (result as TimeAxisCalibrationResult.Candidate).calibration
+        assertEquals(86_400_000.0, candidate.millisPerPixel, 0.001)
+    }
+
+    @Test fun dateOnlyAxisRemainsRejectedForIntradayAndRejectsImpossibleDatesForD1() {
+        val anchors = listOf(
+            TimeAxisAnchor("18 Dec 2026", 100, 850, TimeAxisLabelKind.DATE, "18 Dec 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+            TimeAxisAnchor("19 Dec 2026", 300, 850, TimeAxisLabelKind.DATE, "19 Dec 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER),
+            TimeAxisAnchor("20 Dec 2026", 500, 850, TimeAxisLabelKind.DATE, "20 Dec 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+        )
+        assertTrue(TimeAxisCalibrator.fit(anchors, 800, 900, zone, 1.0) is TimeAxisCalibrationResult.Rejected)
+        val impossible = anchors.toMutableList().apply {
+            this[1] = TimeAxisAnchor("31 Feb 2026", 300, 850, TimeAxisLabelKind.DATE, "31 Feb 2026", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+        }
+        assertTrue(TimeAxisCalibrator.fit(impossible, 800, 900, zone, 1.0, allowDateOnly = true) is TimeAxisCalibrationResult.Rejected)
+    }
+
 }
