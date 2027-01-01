@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.moji.xauusd.ui.MainActivity
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,7 @@ class MainActivitySmokeTest {
                 assertTrue(labels.any { it.contains("تحلیل‌گر طلا") })
                 assertTrue(labels.any { it.contains("XAUUSD") })
                 assertTrue(labels.any { it.contains("M5") })
+                assertFalse(labels.any { it.contains("ماشین‌حساب حجم و مدیریت ریسک") })
             }
         }
     }
