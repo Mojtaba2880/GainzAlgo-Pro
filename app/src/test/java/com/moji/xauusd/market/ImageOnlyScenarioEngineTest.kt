@@ -454,6 +454,20 @@ class ImageOnlyScenarioEngineTest {
     }
 
 
+    @Test fun candidatePreviewSkipsAnUnconvertibleHigherTimeframeAndKeepsM5() {
+        val candidates = mapOf(
+            "H4" to extractionCandidate("H4", 1.0).copy(segments = emptyList()),
+            "H1" to extractionCandidate("H1", 1.0),
+            "M15" to extractionCandidate("M15", 1.0),
+            "M5" to extractionCandidate("M5", 1.0)
+        )
+
+        val result = ImageOnlyScenarioEngine.analyzeCandidatePreview(candidates)
+
+        assertTrue("An unconvertible optional H4 must not block M5: $result", result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any { it.contains("H4") && it.contains("کنار گذاشته شد") })
+    }
     @Test fun candidatePreviewRejectsWhenDroppingLatestCandleLeavesInsufficientHistory() {
         val shortM5 = series("M5", 1.0, count = 10)
         val candidates = mapOf(
