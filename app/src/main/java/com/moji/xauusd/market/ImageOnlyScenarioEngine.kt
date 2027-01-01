@@ -173,16 +173,19 @@ object ImageOnlyScenarioEngine {
             .filter { it !in usableScreenshots }
             .forEach { errors += "تصویر تایم‌فریم $it موجود نیست." }
 
-        usableScreenshots.forEach { (key, data) ->
-            if (key != data.timeframe) errors += "کلید تایم‌فریم $key با دادهٔ ${data.timeframe} یکسان نیست."
+        val validatedScreenshots = usableScreenshots.toMutableMap()
+        val candidateFrameWarnings = mutableListOf<String>()
+        usableScreenshots.toMap().forEach { (key, data) ->
+            val frameErrors = mutableListOf<String>()
+            if (key != data.timeframe) frameErrors += "کلید تایم‌فریم $key با دادهٔ ${data.timeframe} یکسان نیست."
             if (data.timeframe !in setOf("D1", "H4", "H1", "M15", "M5")) {
-                errors += "تایم‌فریم ${data.timeframe} پشتیبانی نمی‌شود."
+                frameErrors += "تایم‌فریم ${data.timeframe} پشتیبانی نمی‌شود."
             }
             if (runCatching { ZoneId.of(data.timeAxisZoneId) }.isFailure) {
-                errors += "منطقهٔ زمانی نمودار $key نامعتبر است؛ منطقهٔ زمانی باید صریح و معتبر باشد."
+                frameErrors += "منطقهٔ زمانی نمودار $key نامعتبر است؛ منطقهٔ زمانی باید صریح و معتبر باشد."
             }
             if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) {
-                errors += "شناسهٔ تصویر $key معتبر نیست."
+                frameErrors += "شناسهٔ تصویر $key معتبر نیست."
             }
             if (data.imageWidthPx <= 0 || data.imageHeightPx <= 0 ||
                 data.plotBounds.left < 0 || data.plotBounds.top < 0 ||
@@ -190,33 +193,41 @@ object ImageOnlyScenarioEngine {
                 data.plotBounds.bottom >= data.imageHeightPx ||
                 data.plotBounds.left >= data.plotBounds.right ||
                 data.plotBounds.top >= data.plotBounds.bottom
-            ) errors += "محدودهٔ نمودار تصویر $key معتبر نیست."
-            if (!candidatePreview && !data.extractionVerified) errors += "استخراج کندل‌های تصویر $key تأیید نشده است."
-            if (!candidatePreview && !data.priceAxisCalibrationVerified) errors += "کالیبراسیون محور قیمت تصویر $key تأیید نشده است."
-            if (!candidatePreview && !data.timeAxisCalibrationVerified) errors += "کالیبراسیون محور زمان تصویر $key تأیید نشده است."
+            ) frameErrors += "محدودهٔ نمودار تصویر $key معتبر نیست."
+            if (!candidatePreview && !data.extractionVerified) frameErrors += "استخراج کندل‌های تصویر $key تأیید نشده است."
+            if (!candidatePreview && !data.priceAxisCalibrationVerified) frameErrors += "کالیبراسیون محور قیمت تصویر $key تأیید نشده است."
+            if (!candidatePreview && !data.timeAxisCalibrationVerified) frameErrors += "کالیبراسیون محور زمان تصویر $key تأیید نشده است."
             if (data.visibleCandleCount <= 0 ||
                 data.visibleCandleCount != data.candles.size ||
                 data.visibleCandleCount != data.candlePixelBounds.size
             ) {
-                errors += "تعداد جعبه‌های پیکسلی کندل‌ها و OHLC تایم‌فریم $key دقیقاً برابر نیست."
+                frameErrors += "تعداد جعبه‌های پیکسلی کندل‌ها و OHLC تایم‌فریم $key دقیقاً برابر نیست."
             }
             if (!data.lastVisibleCandleClosed) {
-                errors += "آخرین کندل قابل‌مشاهدهٔ تصویر $key هنوز بسته نشده؛ ورود بر اساس کندل ناتمام ممنوع است."
+                frameErrors += "آخرین کندل قابل‌مشاهدهٔ تصویر $key هنوز بسته نشده؛ ورود بر اساس کندل ناتمام ممنوع است."
             }
             if (data.candlePixelBounds.any { !it.isInside(data.plotBounds) } ||
                 !data.candlePixelBounds.zipWithNext().all { (left, right) ->
                     left.left < right.left && left.right < right.left
                 }
-            ) errors += "جعبه‌های کندل تصویر $key خارج از نمودار، هم‌پوشان یا نامرتب‌اند."
-            if (data.candles.size < 10) errors += "حداقل ۱۰ کندل قابل‌مشاهده برای ساختار $key لازم است."
-            validateSegments(data)?.let { errors += "$key: $it" }
+            ) frameErrors += "جعبه‌های کندل تصویر $key خارج از نمودار، هم‌پوشان یا نامرتب‌اند."
+            if (data.candles.size < 10) frameErrors += "حداقل ۱۰ کندل قابل‌مشاهده برای ساختار $key لازم است."
+            validateSegments(data)?.let { frameErrors += "$key: $it" }
             data.candles.forEachIndexed { index, candle ->
-                if (!candle.isValid()) errors += "OHLC کندل $index در تصویر $key معتبر نیست."
+                if (!candle.isValid()) frameErrors += "OHLC کندل $index در تصویر $key معتبر نیست."
                 if (index > 0 && candle.epochMillis <= data.candles[index - 1].epochMillis) {
-                    errors += "ترتیب زمانی کندل‌های تصویر $key معتبر نیست."
+                    frameErrors += "ترتیب زمانی کندل‌های تصویر $key معتبر نیست."
                 }
             }
+
+            if (frameErrors.isNotEmpty() && candidatePreview && key != "M5") {
+                validatedScreenshots.remove(key)
+                candidateFrameWarnings += frameErrors.map { "$key: $it؛ این تایم‌فریم کنار گذاشته شد." }
+            } else {
+                errors += frameErrors
+            }
         }
+        if (candidatePreview) usableScreenshots = validatedScreenshots
         // A timestamp mismatch must not discard an otherwise readable screenshot set.
         // Keep each timeframe available for its own visual/structural reading, but exclude
         // unaligned frames from the combined higher-timeframe vote. This avoids false hard
@@ -449,7 +460,7 @@ object ImageOnlyScenarioEngine {
                 "تحلیل ساعت و روز صرفاً توصیفی است و فقط از آخرین بخش پیوستهٔ M5 تصویر محاسبه شده؛ زمان روز هیچ امتیاز یا جهت معاملاتی ایجاد نمی‌کند.",
                 "منطقهٔ زمانی دسته‌بندی ساعت و روز از تنظیم صریح محور زمانِ همان تصویر M5 گرفته شده؛ پنجره‌های سشن همچنان با منطقه‌های زمانی مستقل IANA محاسبه می‌شوند.",
                 "پنجره‌های توکیو، لندن و نیویورک زمان‌های مرجع عمومی‌اند، نه تقویم تعطیلات یا برنامهٔ معاملاتی بروکر."
-            ) + previewInputWarnings + alignmentWarnings + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
+            ) + previewInputWarnings + candidateFrameWarnings + alignmentWarnings + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
                 "$timeframe: ${data.segments.size - 1} فاصلهٔ زمانی نامشخص؛ فقط آخرین قطعهٔ پیوسته تحلیل شد و نوع فاصله تعیین نشده است."
             } + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" }),
             temporalAnalysis = temporalAnalysis
