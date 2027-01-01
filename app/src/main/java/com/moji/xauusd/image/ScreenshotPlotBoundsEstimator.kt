@@ -1,7 +1,6 @@
 package com.moji.xauusd.image
 
 import com.moji.xauusd.domain.Timeframe
-import kotlin.math.abs
 
 /**
  * Conservative geometric proposal for the main price-plot rectangle.
@@ -92,10 +91,10 @@ object ScreenshotPlotBoundsEstimator {
 
         val bounds = BitmapPlotBounds(plotLeft, plotTop, plotRight, plotBottom)
         require(bounds.isInside(width, height)) { "Proposed plot rectangle is outside the screenshot." }
-        require(bounds.right - bounds.left + 1 >= width * 0.45) {
+        require(bounds.right - bounds.left + 1 >= (width * 0.45).toInt()) {
             "Proposed plot width is too small relative to the screenshot."
         }
-        require(bounds.bottom - bounds.top + 1 >= height * 0.30) {
+        require(bounds.bottom - bounds.top + 1 >= (height * 0.30).toInt()) {
             "Proposed plot height is too small relative to the screenshot."
         }
         require(bounds.bottom < timeAxisTop) { "Proposed plot overlaps the time-axis labels." }
