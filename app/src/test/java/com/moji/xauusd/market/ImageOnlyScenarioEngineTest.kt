@@ -123,7 +123,7 @@ class ImageOnlyScenarioEngineTest {
         })
     }
 
-    @Test fun rejectsStaleHigherTimeframeScreenshotInsteadOfMixingDifferentMarketDates() {
+    @Test fun keepsReadableButUnalignedHigherTimeframeAndExcludesItFromCombinedVote() {
         val screenshots = validScreenshots().toMutableMap()
         val h4 = screenshots.getValue("H4")
         screenshots["H4"] = h4.copy(candles = h4.candles.map {
@@ -132,9 +132,29 @@ class ImageOnlyScenarioEngineTest {
 
         val result = ImageOnlyScenarioEngine.analyze(screenshots)
 
-        assertTrue("Stale H4 data must fail closed: $result", result is ImageOnlyScenarioResult.Rejected)
-        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
-            it.contains("H4") && it.contains("هم‌تراز نیست")
+        assertTrue("A readable chart set should not be hard-rejected only for time offset: $result",
+            result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any {
+            it.contains("H4") && it.contains("در رأی ترکیبی جهت بازار استفاده نمی‌شود")
+        })
+        // H4 is not silently combined with M5, while independent M5 analysis remains available.
+        assertTrue(assessment.bullish.evidence.isNotEmpty() || assessment.bearish.evidence.isNotEmpty())
+    }
+
+    @Test fun keepsAnOlderOptionalDailyChartAndReportsItsSeparateContext() {
+        val screenshots = validScreenshots().toMutableMap().toMutableMap()
+        val daily = series("D1", 1.0).copy(candles = series("D1", 1.0).candles.map {
+            it.copy(epochMillis = it.epochMillis - 10L * 24L * 60L * 60L * 1000L)
+        })
+        screenshots["D1"] = daily
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+
+        assertTrue(result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertTrue(assessment.limitations.any {
+            it.contains("D1") && it.contains("در رأی ترکیبی جهت بازار استفاده نمی‌شود")
         })
     }
 
