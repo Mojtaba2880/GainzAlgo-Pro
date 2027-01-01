@@ -1,6 +1,7 @@
 package com.moji.xauusd.market
 
 import java.time.ZoneId
+import com.moji.xauusd.image.ScreenshotExtractionCandidate
 
 data class ScreenshotPixelBounds(
     val left: Int,
@@ -79,8 +80,80 @@ object ImageOnlyScenarioEngine {
 
     fun analyze(
         screenshots: Map<String, ScreenshotTimeframeData>
+    ): ImageOnlyScenarioResult = analyzeInternal(screenshots, candidatePreview = false)
+
+    /**
+     * Non-trading preview from screenshot OHLC candidates.
+     * The rightmost visible candle is dropped because a static screenshot cannot prove it
+     * has closed. Every retained candle therefore has a later visible candle to its right.
+     * This method never creates VerifiedScreenshotExtraction evidence.
+     */
+    fun analyzeCandidatePreview(
+        candidates: Map<String, ScreenshotExtractionCandidate>
     ): ImageOnlyScenarioResult {
-        val optionalDailyRejection = screenshots["D1"]?.let(::optionalDailyRejection)
+        val converted = runCatching {
+            require(candidates.keys.containsAll(requiredTimeframes)) {
+                "تصاویر H4، H1، M15 و M5 برای پیش‌نمایش لازم‌اند."
+            }
+            candidates.mapValues { (key, candidate) ->
+                require(key == candidate.timeframe.name) {
+                    "کلید تایم‌فریم $key با کاندیدای ${candidate.timeframe.name} مطابقت ندارد."
+                }
+                candidate.toPreviewData()
+            }
+        }.getOrElse {
+            return ImageOnlyScenarioResult.Rejected(
+                listOf("ساخت پیش‌نمایش کاندیداها ناموفق بود: ${it.message ?: "خطای نامشخص"}")
+            )
+        }
+        return analyzeInternal(converted, candidatePreview = true)
+    }
+
+    private fun ScreenshotExtractionCandidate.toPreviewData(): ScreenshotTimeframeData {
+        require(timeAxisZoneId.isNotBlank()) {
+            "منطقهٔ زمانی صریح برای تصویر ${timeframe.name} ثبت نشده است."
+        }
+        require(candles.size >= 2 && detectedCandleCount == candles.size &&
+            candlePixelBounds.size == candles.size
+        ) {
+            "تعداد OHLC، کاندیداهای پیکسلی و شمارش تصویر ${timeframe.name} برابر نیست."
+        }
+        require(segments.isNotEmpty() && segments.last().lastIndex == candles.lastIndex) {
+            "مرزبندی کندل‌های ${timeframe.name} آخرین کندل قابل‌مشاهده را پوشش نمی‌دهد."
+        }
+        val retainedCount = candles.size - 1
+        val retainedSegments = segments.mapIndexed { index, segment ->
+            if (index == segments.lastIndex) segment.copy(lastIndex = segment.lastIndex - 1) else segment
+        }
+        require(retainedSegments.last().candleCount > 0) {
+            "پس از کنارگذاشتن کندل آخر، دادهٔ پیوسته‌ای برای ${timeframe.name} باقی نماند."
+        }
+        return ScreenshotTimeframeData(
+            timeframe = timeframe.name,
+            sourceImageSha256 = sourceImageSha256,
+            timeAxisZoneId = timeAxisZoneId,
+            imageWidthPx = imageWidthPx,
+            imageHeightPx = imageHeightPx,
+            plotBounds = ScreenshotPixelBounds(plotBounds.left, plotBounds.top, plotBounds.right, plotBounds.bottom),
+            candlePixelBounds = candlePixelBounds.dropLast(1).map {
+                ScreenshotPixelBounds(it.left, it.highY, it.right, it.lowY)
+            },
+            visibleCandleCount = retainedCount,
+            candles = candles.dropLast(1),
+            segments = retainedSegments,
+            // The retained rightmost bar is followed by the discarded visible bar, so it is closed.
+            lastVisibleCandleClosed = true,
+            extractionVerified = false,
+            priceAxisCalibrationVerified = false,
+            timeAxisCalibrationVerified = false
+        )
+    }
+
+    private fun analyzeInternal(
+        screenshots: Map<String, ScreenshotTimeframeData>,
+        candidatePreview: Boolean
+    ): ImageOnlyScenarioResult {
+        val optionalDailyRejection = screenshots["D1"]?.let { optionalDailyRejection(it, candidatePreview) }
         val usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
         val errors = mutableListOf<String>()
         val repeatedSourceHashes = usableScreenshots.values
@@ -110,9 +183,9 @@ object ImageOnlyScenarioEngine {
                 data.plotBounds.left >= data.plotBounds.right ||
                 data.plotBounds.top >= data.plotBounds.bottom
             ) errors += "محدودهٔ نمودار تصویر $key معتبر نیست."
-            if (!data.extractionVerified) errors += "استخراج کندل‌های تصویر $key تأیید نشده است."
-            if (!data.priceAxisCalibrationVerified) errors += "کالیبراسیون محور قیمت تصویر $key تأیید نشده است."
-            if (!data.timeAxisCalibrationVerified) errors += "کالیبراسیون محور زمان تصویر $key تأیید نشده است."
+            if (!candidatePreview && !data.extractionVerified) errors += "استخراج کندل‌های تصویر $key تأیید نشده است."
+            if (!candidatePreview && !data.priceAxisCalibrationVerified) errors += "کالیبراسیون محور قیمت تصویر $key تأیید نشده است."
+            if (!candidatePreview && !data.timeAxisCalibrationVerified) errors += "کالیبراسیون محور زمان تصویر $key تأیید نشده است."
             if (data.visibleCandleCount <= 0 ||
                 data.visibleCandleCount != data.candles.size ||
                 data.visibleCandleCount != data.candlePixelBounds.size
@@ -322,8 +395,11 @@ object ImageOnlyScenarioEngine {
                 } ?: "سقف ابطال از تصویر فعلی قابل‌استخراج نیست."
             ),
             noTradePercent = percentages[2],
-            scoreLabel = "درصد قدرت شواهد تصویری؛ احتمال واقعی برد یا رسیدن به هدف نیست.",
-            limitations = listOf(
+            scoreLabel = if (candidatePreview) "امتیاز آزمایشی شواهد از OHLC کاندیدا؛ نه سیگنال و نه احتمال برد." else "درصد قدرت شواهد تصویری؛ احتمال واقعی برد یا رسیدن به هدف نیست.",
+            limitations = (if (candidatePreview) listOf(
+                "این پیش‌نمایش از استخراج پیکسلیِ مستقل‌تأییدنشده استفاده می‌کند و برای ورود یا اجرای معامله مجاز نیست.",
+                "آخرین کندل قابل‌مشاهدهٔ هر تصویر کنار گذاشته شد؛ امتیازها فقط برای بررسی پژوهشی هستند."
+            ) else emptyList()) + listOf(
                 "فقط کندل‌ها و سطوح قابل‌مشاهده در تصاویر ورودی تحلیل شده‌اند؛ هیچ قیمت یا کندلی از بیرون تصویر افزوده نشده است.",
                 "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
                 "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است.",
@@ -342,7 +418,7 @@ object ImageOnlyScenarioEngine {
      * D1 is optional. If supplied but incomplete or malformed, omit it from context rather
      * than allowing a non-required image to invalidate otherwise complete H4/H1/M15/M5 input.
      */
-    private fun optionalDailyRejection(data: ScreenshotTimeframeData): String? {
+    private fun optionalDailyRejection(data: ScreenshotTimeframeData, candidatePreview: Boolean): String? {
         if (data.timeframe != "D1") return "شناسهٔ تایم‌فریم نامعتبر است."
         if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) return "هش تصویر معتبر نیست."
         if (runCatching { ZoneId.of(data.timeAxisZoneId) }.isFailure) {
@@ -353,7 +429,7 @@ object ImageOnlyScenarioEngine {
             data.plotBounds.right >= data.imageWidthPx || data.plotBounds.bottom >= data.imageHeightPx ||
             data.plotBounds.left >= data.plotBounds.right || data.plotBounds.top >= data.plotBounds.bottom
         ) return "ابعاد یا محدودهٔ نمودار معتبر نیست."
-        if (!data.extractionVerified || !data.priceAxisCalibrationVerified || !data.timeAxisCalibrationVerified) {
+        if (!candidatePreview && (!data.extractionVerified || !data.priceAxisCalibrationVerified || !data.timeAxisCalibrationVerified)) {
             return "استخراج کندل یا کالیبراسیون محور تأیید نشده است."
         }
         if (data.visibleCandleCount < 10 || data.visibleCandleCount != data.candles.size ||
