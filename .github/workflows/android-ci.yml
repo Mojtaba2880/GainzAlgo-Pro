@@ -9,6 +9,7 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-ci.yml"
+      - "README.md"
   pull_request:
   workflow_dispatch:
 
