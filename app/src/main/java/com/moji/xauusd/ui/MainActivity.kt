@@ -888,9 +888,9 @@ class MainActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     val message = buildString {
-                        append("تحلیل ساختاری تایم‌فریم‌ها (فقط کاندیدا):\\n")
+                        append("تحلیل ساختاری تایم‌فریم‌ها (فقط کاندیدا):\n")
                         if (!mtf.valid) {
-                            append("MTF رد شد: ${mtf.errors.joinToString("؛ ")}\\n")
+                            append("MTF رد شد: ${mtf.errors.joinToString("؛ ")}\n")
                         } else {
                             mtf.structures.forEach { (timeframe, structure) ->
                                 append("$timeframe: ${directionLabel(structure.direction)}")
@@ -899,49 +899,49 @@ class MainActivity : ComponentActivity() {
                                         it.type == com.moji.xauusd.market.EventType.CHOCH
                                 }
                                 lastBreak?.let { append(" · ${it.type}") }
-                                append("\\n")
+                                append("\n")
                             }
-                            append("زمینهٔ تایم‌فریم‌های بالاتر: ${directionLabel(mtf.higherTimeframeBias)}\\n")
-                            append("جهت ساختار M5: ${directionLabel(mtf.m5Direction)}\\n")
+                            append("زمینهٔ تایم‌فریم‌های بالاتر: ${directionLabel(mtf.higherTimeframeBias)}\n")
+                            append("جهت ساختار M5: ${directionLabel(mtf.m5Direction)}\n")
                             if (mtf.conflictingTimeframes.isNotEmpty()) {
-                                append("تعارض جهت در: ${mtf.conflictingTimeframes.joinToString()}\\n")
+                                append("تعارض جهت در: ${mtf.conflictingTimeframes.joinToString()}\n")
                             }
                         }
-                        append("\\n$dailyStatus\\n")
+                        append("\n$dailyStatus\n")
                         if (skippedStatus.isNotEmpty()) {
-                            append("\\nتایم‌فریم‌های کنارگذاشته‌شده؛ تحلیل با داده‌های خوانا ادامه یافت:\\n")
-                            skippedStatus.forEach { append("• $it\\n") }
+                            append("\nتایم‌فریم‌های کنارگذاشته‌شده؛ تحلیل با داده‌های خوانا ادامه یافت:\n")
+                            skippedStatus.forEach { append("• $it\n") }
                         }
                         val extractionWarnings = candidateWarnings.entries.flatMap { (timeframe, warnings) ->
                             warnings.map { "$timeframe: $it" }
                         }
                         if (extractionWarnings.isNotEmpty()) {
-                            append("\\nهشدارهای موضعیِ تشخیص تصویر: ${extractionWarnings.joinToString("؛ ")}\\n")
+                            append("\nهشدارهای موضعیِ تشخیص تصویر: ${extractionWarnings.joinToString("؛ ")}\n")
                         }
                         if (mtf.warnings.isNotEmpty()) {
-                            append("\\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\\n")
+                            append("\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\n")
                         }
                         when (scenario) {
                             is ImageOnlyScenarioResult.Rejected -> {
-                                append("\\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\\n")
-                                scenario.reasons.forEach { append("• $it\\n") }
+                                append("\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\n")
+                                scenario.reasons.forEach { append("• $it\n") }
                             }
                             is ImageOnlyScenarioResult.Valid -> {
                                 val assessment = scenario.assessment
-                                append("\\nامتیاز شواهد سناریوها (نه احتمال برد):\\n")
-                                append("صعودی: ${"%.1f".format(Locale.ROOT, assessment.bullish.strengthPercent)}٪\\n")
-                                append("نزولی: ${"%.1f".format(Locale.ROOT, assessment.bearish.strengthPercent)}٪\\n")
-                                append("عدم معامله: ${"%.1f".format(Locale.ROOT, assessment.noTradePercent)}٪\\n")
-                                append("\\n${scenarioCaseText("صعودی", assessment.bullish)}\\n")
-                                append("\\n${scenarioCaseText("نزولی", assessment.bearish)}\\n")
-                                append("\\n${assessment.scoreLabel}\\n")
+                                append("\nامتیاز شواهد سناریوها (نه احتمال برد):\n")
+                                append("صعودی: ${"%.1f".format(Locale.ROOT, assessment.bullish.strengthPercent)}٪\n")
+                                append("نزولی: ${"%.1f".format(Locale.ROOT, assessment.bearish.strengthPercent)}٪\n")
+                                append("عدم معامله: ${"%.1f".format(Locale.ROOT, assessment.noTradePercent)}٪\n")
+                                append("\n${scenarioCaseText("صعودی", assessment.bullish)}\n")
+                                append("\n${scenarioCaseText("نزولی", assessment.bearish)}\n")
+                                append("\n${assessment.scoreLabel}\n")
                                 if (assessment.limitations.isNotEmpty()) {
-                                    append("\\nمحدودیت‌ها: ${assessment.limitations.joinToString("؛ ")}\\n")
+                                    append("\nمحدودیت‌ها: ${assessment.limitations.joinToString("؛ ")}\n")
                                 }
                             }
                         }
-                        append("\\nریسک: فقط فاصلهٔ قیمتی و R ناخالص از سطوح تصویری قابل نمایش است؛ اسپرد، لغزش، کمیسیون، سوآپ، مشخصات قرارداد و حجم معامله از تصویر معلوم نیستند.")
-                        append("\\n\\nاین گزارش آزمایشی است. استخراج OHLC و کالیبراسیون محور از نمودار واقعی مستقل اعتبارسنجی نشده‌اند؛ AnalysisGate عمداً بسته می‌ماند و هیچ سیگنال قابل معامله صادر نمی‌شود.")
+                        append("\nریسک: فقط فاصلهٔ قیمتی و R ناخالص از سطوح تصویری قابل نمایش است؛ اسپرد، لغزش، کمیسیون، سوآپ، مشخصات قرارداد و حجم معامله از تصویر معلوم نیستند.")
+                        append("\n\nاین گزارش آزمایشی است. استخراج OHLC و کالیبراسیون محور از نمودار واقعی مستقل اعتبارسنجی نشده‌اند؛ AnalysisGate عمداً بسته می‌ماند و هیچ سیگنال قابل معامله صادر نمی‌شود.")
                     }
                     AlertDialog.Builder(this)
                         .setTitle("پیش‌نمایش یکپارچهٔ XAUUSD")
