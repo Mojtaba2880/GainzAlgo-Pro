@@ -147,7 +147,8 @@ class ChartTextAssessmentTest {
         assertFalse(result.accepted)
         assertNull(result.detectedSymbol)
         assertNull(result.detectedTimeframe)
-        assertTrue(result.rejectionReasons.size >= 4)
+        assertTrue(result.rejectionReasons.size >= 3)
+        assertFalse(result.rejectionReasons.any { it.contains("زمان") })
     }
     @Test fun ignoresPersianMarketClosedOverlayWithoutRejectingChart() {
         val lines = listOf(

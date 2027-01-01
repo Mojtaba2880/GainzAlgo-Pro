@@ -236,7 +236,8 @@ class ChartOcrInspectorTest {
         val lines = listOf(
             OcrLine("XAUUSD M15", 20, 12, 220, 42),
             priceLine("3,350.00", 220),
-            priceLine("3,345.00", 420)
+            priceLine("3,345.00", 320),
+            priceLine("3,340.00", 420)
         )
 
         val result = ChartOcrInspector.assess(lines, 1600, 900)

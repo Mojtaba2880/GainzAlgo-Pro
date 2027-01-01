@@ -128,6 +128,20 @@ class ScreenshotCandleSeriesMapperTest {
         assertTrue(directionResult.exceptionOrNull()?.message.orEmpty().contains("conflicts"))
     }
 
+    @Test fun mapsRelativeCandleOrderWithoutInventingChartTimestamps() {
+        val result = ScreenshotCandleSeriesMapper.mapRelative(
+            listOf(candidate(100,100), candidate(200,200), candidate(300,300)),
+            300_000L
+        )
+        assertTrue(result.isSuccess)
+        val candles = result.getOrThrow().candles
+        assertEquals(3, candles.size)
+        assertTrue(candles[0].timestampEpochMillis < candles[1].timestampEpochMillis)
+        assertTrue(candles[1].timestampEpochMillis < candles[2].timestampEpochMillis)
+        assertEquals(1, result.getOrThrow().segments.size)
+        assertTrue(result.getOrThrow().gaps.isEmpty())
+    }
+
     @Test fun rejectsCandlesOutsideTimeAnchorCoverage() {
         val result = ScreenshotCandleSeriesMapper.map(
             listOf(candidate(50,50)), timeAxis(), 300_000L, ScreenshotTimestampConvention.BAR_OPEN
