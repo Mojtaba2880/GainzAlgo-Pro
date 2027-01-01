@@ -54,14 +54,11 @@ object CandlePixelColorProfileInference {
                 rgb to direction
             }
 
-            require(directions.values.contains(CandlePixelDirection.BULLISH) &&
-                directions.values.contains(CandlePixelDirection.BEARISH)) {
-                "Both clearly green and red candle bodies must be visible to infer chart color semantics."
-            }
-
+            // A screenshot window can legitimately contain only bullish or only bearish
+            // candles. Each observed component is classified by its own clear hue family;
+            // the opposite color does not have to appear in the same screenshot.
             CandlePixelColorProfile(directions).also { profile ->
-                require(profile.directionByRgb.values.all { it == CandlePixelDirection.BULLISH ||
-                    it == CandlePixelDirection.BEARISH })
+                require(profile.directionByRgb.isNotEmpty())
             }
         }
 }
