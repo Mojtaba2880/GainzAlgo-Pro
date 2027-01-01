@@ -34,7 +34,7 @@ class TimeAxisCalibratorTest {
 
         assertTrue(result is TimeAxisCalibrationResult.Rejected)
         assertTrue((result as TimeAxisCalibrationResult.Rejected).reasons.any {
-            it.contains("Every time-axis label")
+            it.contains("Every intraday time-axis label")
         })
     }
 
