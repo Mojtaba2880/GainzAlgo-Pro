@@ -29,9 +29,9 @@ class RiskSizingCalculatorTest {
         val plan = RiskSizingCalculator.calculate(input())
         assertTrue(plan.errors.joinToString(), plan.valid)
         assertEquals(100.0, plan.riskBudget, 1e-8)
-        assertEquals(10.4, plan.riskPerLot, 1e-8)
+        assertEquals(106.0, plan.riskPerLot, 1e-8)
         assertNotNull(plan.suggestedLotSize)
-        assertEquals(9.61, plan.suggestedLotSize!!, 1e-8)
+        assertEquals(0.94, plan.suggestedLotSize!!, 1e-8)
         assertTrue(plan.estimatedLossAtStop!! <= plan.riskBudget)
         assertTrue(plan.estimatedRiskPercent!! <= 1.0)
     }
