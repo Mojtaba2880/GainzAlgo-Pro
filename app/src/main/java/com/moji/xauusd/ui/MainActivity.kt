@@ -235,11 +235,35 @@ class MainActivity : ComponentActivity() {
             if (gate.mayAnalyze) "آماده بررسی" else "فعلاً تحلیل معتبر صادر نمی‌شود",
             16, Color.rgb(147, 63, 26), true, top = 8
         ))
-        val reason = when {
-            gate.reasons.any { it.contains("تصویر") } -> "ابتدا تصاویر ضروری را کامل کن."
-            gate.reasons.any { it.contains("استخراج") } ->
-                "تشخیص پیکسلی کندل‌ها و تبدیل آن‌ها به OHLC از خود تصویر هنوز کامل و اعتبارسنجی نشده است؛ بنابراین فعلاً درصد یا سناریوی ساختگی نمایش داده نمی‌شود."
-            else -> "ورودی تصویری هنوز تمام شروط لازم برای تحلیل را ندارد."
+        val missingRequiredImages = gate.reasons
+            .filter { it.startsWith("تصویر تایم‌فریم ") && it.endsWith(" دریافت نشده است.") }
+            .map { it.removePrefix("تصویر تایم‌فریم ").removeSuffix(" دریافت نشده است.") }
+        val extractionPending = gate.reasons.any { it.startsWith("استخراج OHLC") }
+        val otherGateIssues = gate.reasons.filterNot {
+            (it.startsWith("تصویر تایم‌فریم ") && it.endsWith(" دریافت نشده است.")) ||
+                it.startsWith("استخراج OHLC")
+        }
+        val reason = if (gate.mayAnalyze) {
+            "ورودی‌ها برای تحلیل آماده‌اند."
+        } else buildString {
+            if (missingRequiredImages.isNotEmpty()) {
+                append("تصاویر ضروریِ دریافت‌نشده: ")
+                append(missingRequiredImages.joinToString("، "))
+                append("؛ تصویر D1 اختیاری است.")
+            }
+            if (otherGateIssues.isNotEmpty()) {
+                if (isNotEmpty()) append("\n")
+                append(otherGateIssues.joinToString("\n"))
+            }
+            if (extractionPending) {
+                if (isNotEmpty()) append("\n")
+                append(
+                    "فایل‌های تصویری موجود به‌تنهایی تأیید OHLC محسوب نمی‌شوند؛ " +
+                        "استخراج کندل‌ها، تطبیق هش و کالیبراسیون باید جداگانه بررسی شوند. " +
+                        "این وضعیت به‌تنهایی به معنی ناقص‌بودن تصاویر نیست."
+                )
+            }
+            if (isEmpty()) append("ورودی تصویری هنوز تمام شروط لازم برای تحلیل را ندارد.")
         }
         content.addView(text(reason, 14, Color.DKGRAY, top = 6))
 
