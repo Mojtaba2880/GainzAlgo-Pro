@@ -21,12 +21,29 @@ class PriceAxisCalibrationCandidate internal constructor(
     val maximumPrice: Double,
     val maximumResidualPixels: Double,
     val rootMeanSquareResidualPixels: Double,
-    val residualLimitPixels: Double
+    val residualLimitPixels: Double,
+    /** Maximum edge extrapolation, limited to half the median distance between OCR ticks. */
+    val maximumExtrapolationPixels: Double
 ) {
     /** Returns null outside the vertical span supported by the observed axis labels. */
     fun priceAt(pixelY: Double): Double? {
         if (!pixelY.isFinite() || pixelY < minimumPixelY || pixelY > maximumPixelY) return null
         return (priceAtPixelZero + pricePerPixel * pixelY).takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    /**
+     * Maps a point inside the selected plot, allowing only the small edge continuation
+     * needed when the plot extends half a tick beyond the first/last visible OCR label.
+     * It never extrapolates beyond that bounded margin or outside the selected plot.
+     */
+    fun priceAtWithinPlot(pixelY: Double, plotTopY: Int, plotBottomY: Int): Double? {
+        if (!pixelY.isFinite() || plotTopY < 0 || plotTopY > plotBottomY ||
+            pixelY < plotTopY || pixelY > plotBottomY ||
+            pixelY < minimumPixelY - maximumExtrapolationPixels ||
+            pixelY > maximumPixelY + maximumExtrapolationPixels
+        ) return null
+        return (priceAtPixelZero + pricePerPixel * pixelY)
+            .takeIf { it.isFinite() && it > 0.0 }
     }
 
     /** Returns null when the requested price would require extrapolation beyond the anchors. */
@@ -138,6 +155,19 @@ object PriceAxisCalibrator {
         }
 
         val prices = ordered.map { it.value }
+        val tickSpacings = ordered.zipWithNext { a, b ->
+            (b.yCenterPx - a.yCenterPx).toDouble()
+        }.sorted()
+        val middle = tickSpacings.size / 2
+        val medianTickSpacing = if (tickSpacings.size % 2 == 0) {
+            (tickSpacings[middle - 1] + tickSpacings[middle]) / 2.0
+        } else {
+            tickSpacings[middle]
+        }
+        // Keep this equal to the half-tick vertical margin used by
+        // ScreenshotPlotBoundsEstimator. No unrestricted price-axis extrapolation is allowed.
+        val maximumExtrapolationPixels = kotlin.math.floor(medianTickSpacing / 2.0)
+            .coerceAtLeast(1.0)
         return PriceAxisCalibrationResult.Candidate(
             PriceAxisCalibrationCandidate(
                 side = ordered.first().side,
@@ -150,7 +180,8 @@ object PriceAxisCalibrator {
                 maximumPrice = prices.maxOrNull()!!,
                 maximumResidualPixels = maxResidual,
                 rootMeanSquareResidualPixels = rmsResidual,
-                residualLimitPixels = maxResidualPixels
+                residualLimitPixels = maxResidualPixels,
+                maximumExtrapolationPixels = maximumExtrapolationPixels
             )
         )
     }

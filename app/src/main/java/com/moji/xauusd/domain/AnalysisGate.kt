@@ -6,27 +6,41 @@ data class GateResult(
 )
 
 /**
- * Screenshot-only analysis gate.
- * Broker feeds, live quotes, spreads, news calendars and statistical win-rate calibration
- * are not runtime prerequisites for descriptive chart scenarios and evidence-strength scores.
+ * Screenshot-only analysis gate. A caller-provided Boolean is insufficient:
+ * provenance-bound evidence for every required timeframe is mandatory.
  */
 object AnalysisGate {
     fun evaluate(
         records: Map<Timeframe, ChartImageRecord>,
-        candleExtractionVerified: Boolean = false
+        verifiedExtraction: VerifiedScreenshotExtraction? = null
     ): GateResult {
         val reasons = mutableListOf<String>()
+        val required = setOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
         listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
             .filter { it !in records }
             .forEach { reasons += "تصویر تایم‌فریم ${it.name} دریافت نشده است." }
 
-        records.values.forEach { image ->
+        // A map key is not proof of the timeframe stored inside its value. Reject aliases
+        // and duplicate-image substitution instead of letting one screenshot satisfy several
+        // required timeframe slots.
+        records.forEach { (key, image) ->
+            if (key != image.timeframe) {
+                reasons += "کلید تایم‌فریم ${key.name} با تصویر ${image.timeframe.name} مطابقت ندارد."
+            }
+        }
+
+        val sourceHashes = records.values.map { it.sha256.lowercase() }
+        if (sourceHashes.size != sourceHashes.distinct().size) {
+            reasons += "یک تصویر تکراری نمی‌تواند بیش از یک تایم‌فریم را تأمین کند."
+        }
+
+        records.values.filter { it.timeframe != Timeframe.D1 }.forEach { image ->
             if (!image.horizontalLayout) reasons += "تصویر ${image.timeframe.name} افقی و عریض نیست."
             if (!image.resolutionAdequate) reasons += "وضوح تصویر ${image.timeframe.name} برای بررسی کافی نیست."
         }
 
-        if (!candleExtractionVerified) {
-            reasons += "استخراج و کالیبراسیون OHLC از کندل‌های قابل‌مشاهدهٔ خود تصویر هنوز تأیید نشده است."
+        if (verifiedExtraction == null || !verifiedExtraction.validates(records)) {
+            reasons += "استخراج OHLC، تطبیق هش تصویر، شمارش کندل‌های قابل‌مشاهده و کالیبراسیون هر چهار تایم‌فریم هنوز به‌صورت یکپارچه تأیید نشده است."
         }
 
         return GateResult(mayAnalyze = reasons.isEmpty(), reasons = reasons)

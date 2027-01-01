@@ -15,7 +15,9 @@ data class CandlePixelCandidate(
     val bodyTopY: Int,
     val bodyBottomY: Int,
     val dominantRgb: Int,
-    val chromaticPixelCount: Int
+    val chromaticPixelCount: Int,
+    /** True when the component touches the selected plot crop and may be clipped. */
+    val touchesPlotBoundary: Boolean = false
 )
 
 data class CandlePixelDetectionResult(
@@ -29,6 +31,10 @@ object CandlePixelGeometryDetector {
     private const val MIN_MAX_CHANNEL = 88
     private const val MIN_BODY_HEIGHT = 2
     private const val MAX_BODY_WIDTH = 32
+    private const val GREEN_HUE_MIN_DEGREES = 90.0
+    private const val GREEN_HUE_MAX_DEGREES = 165.0
+    private const val RED_HUE_MAX_DEGREES = 12.0
+    private const val RED_HUE_MIN_DEGREES = 348.0
     private const val MAX_PLOT_PIXELS = 4_000_000L
 
     /**
@@ -42,7 +48,8 @@ object CandlePixelGeometryDetector {
         plotLeft: Int,
         plotTop: Int,
         plotRight: Int,
-        plotBottom: Int
+        plotBottom: Int,
+        allowedRgbColors: Set<Int>? = null
     ): CandlePixelDetectionResult {
         if (width <= 0 || height <= 0 || width.toLong() * height.toLong() != pixels.size.toLong()) {
             return rejected("Pixel buffer dimensions are invalid.")
@@ -59,15 +66,36 @@ object CandlePixelGeometryDetector {
         }
         val plotArea = plotAreaLong.toInt()
 
+        if (allowedRgbColors != null && (allowedRgbColors.isEmpty() ||
+                allowedRgbColors.any { it !in 0x000000..0xFFFFFF })) {
+            return rejected("An explicit, non-empty 24-bit candle color profile is required.")
+        }
+
         fun isCandleColor(argb: Int): Boolean {
             val alpha = (argb ushr 24) and 0xff
             if (alpha < 200) return false
+            val rgb = argb and 0x00ffffff
+            if (allowedRgbColors != null) return rgb in allowedRgbColors
             val red = (argb ushr 16) and 0xff
             val green = (argb ushr 8) and 0xff
             val blue = argb and 0xff
             val maximum = maxOf(red, green, blue)
             val minimum = minOf(red, green, blue)
-            return maximum >= MIN_MAX_CHANNEL && maximum - minimum >= MIN_CHANNEL_SPREAD
+            val spread = maximum - minimum
+            if (maximum < MIN_MAX_CHANNEL || spread < MIN_CHANNEL_SPREAD) return false
+
+            // Automatic mode is intentionally limited to the same conventional red/green
+            // hue families accepted by CandlePixelColorProfileInference. This prevents
+            // unrelated yellow/orange/blue annotations from being merged into the candle
+            // candidate set and poisoning an otherwise supported chart palette. Explicit
+            // user profiles still use exact RGB membership above.
+            val hue = when (maximum) {
+                red -> 60.0 * (((green - blue).toDouble() / spread) % 6.0)
+                green -> 60.0 * ((blue - red).toDouble() / spread + 2.0)
+                else -> 60.0 * ((red - green).toDouble() / spread + 4.0)
+            }.let { if (it < 0.0) it + 360.0 else it }
+            return hue in GREEN_HUE_MIN_DEGREES..GREEN_HUE_MAX_DEGREES ||
+                hue <= RED_HUE_MAX_DEGREES || hue >= RED_HUE_MIN_DEGREES
         }
 
         // Eight-connected components avoid merging two candles merely because their
@@ -129,6 +157,12 @@ object CandlePixelGeometryDetector {
                 }
             }
 
+            // Keep a valid candle-like component at the image edge in the visible
+            // candidate count, but mark it incomplete. OHLC mapping must fail closed
+            // because the unseen part of its body or wick cannot be reconstructed.
+            val touchesPlotBoundary =
+                left == plotLeft || right == plotRight || highY == plotTop || lowY == plotBottom
+
             val componentWidth = right - left + 1
             if (componentWidth !in 2..MAX_BODY_WIDTH) {
                 rejectedComponents++
@@ -173,7 +207,8 @@ object CandlePixelGeometryDetector {
                 bodyTopY = body.first + plotTop,
                 bodyBottomY = body.last + plotTop,
                 dominantRgb = dominant,
-                chromaticPixelCount = total
+                chromaticPixelCount = total,
+                touchesPlotBoundary = touchesPlotBoundary
             )
         }
 
@@ -182,10 +217,26 @@ object CandlePixelGeometryDetector {
             emptyList(), rejectedComponents,
             "No unambiguous chromatic candle bodies were detected in the selected plot area."
         )
-        if (ordered.zipWithNext().any { (a, b) -> a.right >= b.left }) {
-            return rejected("Detected candle components overlap; no candidates are accepted.")
+        // A horizontally overlapping pair is ambiguous: it may be a drawing annotation,
+        // two stacked components, or merged candle geometry. Reject only the conflicting
+        // components; keep independently separated candidates from the same screenshot.
+        val overlaps = BooleanArray(ordered.size)
+        for (index in 0 until ordered.lastIndex) {
+            if (ordered[index].right >= ordered[index + 1].left) {
+                overlaps[index] = true
+                overlaps[index + 1] = true
+            }
         }
-        return CandlePixelDetectionResult(ordered, rejectedComponents, null)
+        val safeCandidates = ordered.filterIndexed { index, _ -> !overlaps[index] }
+        rejectedComponents += overlaps.count { it }
+        if (safeCandidates.isEmpty()) {
+            return CandlePixelDetectionResult(
+                emptyList(),
+                rejectedComponents,
+                "Detected candle components overlap; no unambiguous candidates remain."
+            )
+        }
+        return CandlePixelDetectionResult(safeCandidates, rejectedComponents, null)
     }
 
     private fun rejected(reason: String) = CandlePixelDetectionResult(emptyList(), 0, reason)

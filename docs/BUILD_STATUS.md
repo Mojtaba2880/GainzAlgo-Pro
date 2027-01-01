@@ -1,58 +1,42 @@
-# گزارش مستقل وضعیت ساخت — 2026-12-19
+## اصلاحات PR6 — 2026-12-20
+- PR شمارهٔ 6، شاخهٔ `feature/bitmap-candle-intake-bridge`، commit تأییدشدهٔ `810f58140a73296ee119240b105c57356f3b691c`.
+- [Android CI run #507](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50656653360): کل workflow با نتیجهٔ success؛ Unit tests، Assemble debug APK، Upload debug APK و Android emulator smoke test با API 36 همگی PASS.
+- Artifact شمارهٔ `17378253849` با نام `xauusd-chart-analyst-debug` و اندازهٔ آرشیو `23298887` بایت. این فقط خروجی debug است و release APK یا فایل نصب نهایی نیست.
+- این CI تست فیزیکی Galaxy M33، اعتبارسنجی OHLC روی نمودار واقعی، اتصال تولیدی موتور سناریو یا آمادگی انتشار را ثابت نمی‌کند.
 
-## وضعیت سورس
-- مخزن: Mojtaba2880/GainzAlgo-Pro
-- شاخهٔ اصلی: `main`
-- نسخهٔ توسعه: 0.2.0 (versionCode 2)
-- اصلاحات دروازهٔ نهایی تصمیم در PR شمارهٔ 2 ادغام شده‌اند: https://github.com/Mojtaba2880/GainzAlgo-Pro/pull/2
-- pipeline تاریخی توسعه‌یافتهٔ 2022–2026 در PR شمارهٔ 3 ادغام شده است: https://github.com/Mojtaba2880/GainzAlgo-Pro/pull/3
-- commit ادغام pipeline پژوهشی: `199fb2e2c5edbefec3239bc1be7b769f0ceb12ba`
-- آخرین commitهای پس از آن در این گزارش صرفاً مستندات را به‌روزرسانی کرده‌اند.
+## Android CI run #511 — latest PR6 head
+- PR: #6, branch `feature/bitmap-candle-intake-bridge`.
+- Commit: `1cedb569477d951e888d8cfd690cbc1d54894242`.
+- [Android CI run #511](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50657337285): completed with conclusion `success`; unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17378387317`; name: `xauusd-chart-analyst-debug`; ZIP size: `23298882` bytes; SHA-256 ZIP digest: `e317c53e86cd295741e2e102b80af83c5db6ba962658bf5cfa4c4d9f3b726c13`.
+- The artifact is debug-only. This workflow does not validate real-chart OHLC accuracy, the production scenario pipeline, signed release output, or physical Galaxy M33 operation.
 
-## شواهد CI اندروید — API 36
-- اجرای main: [Android CI run270](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50527318961)
-- Unit tests: PASS
-- Assemble debug APK: PASS
-- Upload debug APK: PASS
-- Android Emulator instrumentation smoke test (API 36): PASS
-- کل workflow: completed / success.
-- اصلاحات پژوهشی PR3 نیز در [Android CI run284](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50528507076) با Unit tests، Assemble debug APK و emulator API 36 همگی PASS اعتبارسنجی شدند.
-- CI روی Ubuntu 24.04 مجوز KVM را پیش از اجرای emulator تنظیم و کنترل می‌کند. آزمون API36 با شتاب سخت‌افزاری انجام شده است.
-- این آزمون، نصب و اجرای واقعی روی Galaxy M33 5G / Android 16 نیست.
+## Android CI run #513 — hue-safe color inference
+- Commit: `e3a66223143e5d5c08a44c8b9ef751980ac2d168`.
+- [Android CI run #513](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50657994330) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17379281219`; `xauusd-chart-analyst-debug`; ZIP size 23,298,446 bytes; SHA-256 `5bca9b4a1f18c31084857f061ea01a56acde12704b5fbdefce530fad293ac832`.
+- Automatic palette inference rejects yellow/orange and low-contrast annotations rather than assigning bearish/bullish direction. The artifact is debug-only.
 
-## خروجی قابل تأیید CI — فقط نسخهٔ توسعه
-- Artifact name: `xauusd-chart-analyst-debug`
-- Artifact ID: `17325503042` (run270)
-- اندازهٔ آرشیو ZIP: 23,146,997 bytes
-- فایل داخل آرشیو: `app-debug.apk`
-- اندازهٔ APK: 47,170,908 bytes
-- SHA-256 APK: `bbc7a9abe35693007df54d9dd471b5e3edbefe847556c7d6029061495fae59de`
-- ZIP با موفقیت integrity-check و APK از آن استخراج شد. این شواهد، نصب و اجرای روی گوشی فیزیکی یا آمادگی انتشار را ثابت نمی‌کند.
-- این debug APK خروجی توسعه است و نسخهٔ نهایی قابل تحویل نیست.
+## Android CI run #514 — strict calendar parsing
+- Commit: `5b0f188212467e2a8978d3e91e814c50e74bb541`.
+- [Android CI run #514](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50658572726) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17379171656`; `xauusd-chart-analyst-debug`; ZIP size 23,298,414 bytes; SHA-256 `75d9e28e17e45f710e799b0d2b84e7cced0be350088e144b6b1ea3614a617f67`.
+- Date-time anchors now use strict calendar parsing: impossible dates such as 31 February are rejected, and leap-day validity is tested. The artifact is debug-only, not a signed release APK.
 
-## پژوهش تاریخی استراتژی — workflow 57 (2022–2026 YTD)
-- اجرای PR: [Historical workflow run56](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50528507034) موفق؛ اجرای پس از ادغام روی main نیز موفق: [Historical workflow run57](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50528893454)
-- Artifact ID: `17326535379`; شامل Bid/Ask CSV، `research_report.json` و `trades.csv`.
-- 352,402 timestamp منبع در هر سمت دریافت شد؛ یک کندل با Ask Low و Close پایین‌تر از Bid حذف شد و 352,401 کندل هم‌تراز در هر سمت باقی ماند.
-- اولین کندل 2022-01-02 23:00 UTC و آخرین کندل موجود 2026-12-18 21:55 UTC بود؛ پوشش درخواستی تا 2026-12-20 exclusive است.
-- ممیزی gap: 985 وقفهٔ نگهداری روزانه، 239 تعطیلی آخر هفته و 66 وقفهٔ نامشخص. ستاپ‌ها، pivotها و تأیید next-bar از gap نامشخص عبور نمی‌کنند؛ معاملهٔ باز در مرز چنین gapی سانسور می‌شود و segment بعدی مستقل ارزیابی می‌شود.
-- Spread در close: mean 0.48065، median 0.410، p95 برابر 0.810.
-- 95 معاملهٔ بسته در 42 segment مستقل؛ expectancy کل -0.0531R؛ PF 0.9224؛ max drawdown داخل بدترین segment برابر 4R؛ یک معامله در gap نامشخص right-censored.
-- توسعهٔ 2022–2023: 47 معامله، Expectancy -0.1064R، PF 0.8485.
-- اعتبارسنجی 2024: 22 معامله، Expectancy -0.0455R، PF 0.9333.
-- OOS 2025: 18 معامله، Expectancy +0.3333R، PF 1.60.
-- OOS 2026 YTD: 8 معامله، Expectancy -0.6310R، PF 0.2838.
-- 2025 و 2026 هر دو نمونهٔ کوچک دارند؛ 2026 نتیجهٔ منفی است و نتیجهٔ کل نیز منفی باقی مانده است. Drawdown و loss streak بین segmentهای مستقل reset می‌شوند؛ این نتایج یک equity curve پیوستهٔ حساب معاملاتی نیستند.
-- نتیجهٔ پژوهش همچنان `RESEARCH_ONLY_NOT_APPROVED_FOR_LIVE_SIGNALS` است. دادهٔ Dukascopy، دادهٔ بروکر کاربر نیست؛ commission، slippage، swap، خبر تاریخی و قواعد اجرایی بروکر لحاظ نشده‌اند.
+## Android CI run #517 — clipped edge candidate handling
+- Commit: `b0cfdcbc93eff971404ca8e390c960b63b1ff1d0`.
+- [Android CI run #517](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50659749553) completed successfully: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17379762325`; `xauusd-chart-analyst-debug`; ZIP size 23,297,875 bytes; SHA-256 `dcfc1b751c2b40a931f610eca1a4d145fd8b1acded0c12eb9ac76c32372bd9de`.
+- The test set confirms four-edge candidate counting, incomplete-edge OHLC rejection, and rejection of an edge wick without a visible body. The artifact is debug-only, not a signed release APK.
 
-## محدودیت‌های انتشار
-- استخراج OHLC از پیکسل‌های کندل نمودار پیاده‌سازی نشده است؛ OCR فقط متن و برچسب‌های محورها را می‌خواند.
-- Biquote فید مرجع است، نه فید بروکر کاربر؛ همسانی داده/قیمت و هزینه‌های اجرای بروکر تأیید نشده است.
-- تعریف عددی و اعتبارسنجی‌شده برای حذف impulse ضعیف/رنج وجود ندارد.
-- درصد برداشت جزئی در TP1 از راهنمای کاربر مشخص نشده و جعل نشده است.
-- مطالعهٔ توان آماری، walk-forward کامل، کالیبراسیون مستقل احتمال و ارزیابی خارج از نمونهٔ مستقل تکمیل نشده‌اند.
-- تمام ۱۷ روش تحلیلی هنوز به معیار عملیاتی کامل، آزمون جامع و اتصال نهایی به decision gate نرسیده‌اند.
-- Decision gate با شروط fail-closed سخت‌گیرانه‌تر شده، اما دادهٔ لازم برای عبور معتبر از آن موجود نیست و مسیر خروجی production به آن متصل نشده است.
-- تست فیزیکی Galaxy M33 5G / Android 16، امضای نسخهٔ Release و آزمون‌های نهایی دستگاه هنوز انجام نشده‌اند.
 
-بنابراین پروژه هنوز ۱۰۰٪ تکمیل نشده است. APK این گزارش صرفاً artefact توسعه‌ای CI است و به‌عنوان فایل نصب نهایی تحویل داده نمی‌شود.
+## Android CI run #533 — current verified PR6 code
+- Commit: `1276d0c9d796548420879d36557985afc840a67d`.
+- [Android CI run #533](https://github.com/Mojtaba2880/GainzAlgo-Pro/actions/runs/50663977249) completed with conclusion `success`: unit tests, debug APK assembly/upload, and API 36 emulator instrumentation/smoke test all passed.
+- Artifact ID: `17381616509`; name: `xauusd-chart-analyst-debug`; ZIP size: 23,306,153 bytes; SHA-256: `692287b30df66bf7eaeadcade5b8ba459a4d15f232707192be7135f3ac3b7302`.
+- This is a debug-only artifact, not a signed Release APK. CI success does not prove real-chart OHLC precision/recall, production scenario integration, or physical Galaxy M33 behavior.
+
+## Changes included in CI #533
+- Temporal analysis is attached descriptively to the image-only M5 scenario prototype, using only the latest contiguous M5 segment and the explicit chart timezone saved against that screenshot. It does not affect directional scores.
+- Screenshot file save/delete, hashing, OCR decode, plot crop decode, previews, selector previews, color sampling, and time-axis verification/save are moved off the Android main thread. Instrumentation tests verify main-thread guards for persistence, deletion, hashing, OCR and crop decoding.
+- Remaining blockers: manual plot bounds, lack of labelled real-chart dataset and precision/recall, candidate-only extraction/no production provenance, no production UI scenario integration, incomplete analysis-family/OOS calibration work, no physical target-device test, and no signed Release APK.

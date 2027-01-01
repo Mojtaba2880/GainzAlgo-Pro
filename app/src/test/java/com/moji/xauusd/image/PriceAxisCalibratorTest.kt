@@ -33,6 +33,30 @@ class PriceAxisCalibratorTest {
         assertEquals(4, model.anchorCount)
     }
 
+    @Test fun mapsOnlyHalfTickBeyondAxisAnchorsWhenInsidePlotBounds() {
+        val result = PriceAxisCalibrator.fit(
+            listOf(
+                anchor("2400.00", 100),
+                anchor("2399.00", 300),
+                anchor("2398.00", 500),
+                anchor("2397.00", 700)
+            ),
+            imageWidthPx = 1600,
+            imageHeightPx = 900,
+            maxResidualPixels = 1.0
+        )
+        assertTrue(result is PriceAxisCalibrationResult.Candidate)
+        val model = (result as PriceAxisCalibrationResult.Candidate).calibration
+
+        // The fit remains strict for ordinary callers. Screenshot extraction may map
+        // only the half-tick margin represented by the estimated plot rectangle.
+        assertNull(model.priceAt(750.0))
+        assertNotNull(model.priceAtWithinPlot(50.0, 50, 750))
+        assertNotNull(model.priceAtWithinPlot(750.0, 50, 750))
+        assertNull(model.priceAtWithinPlot(801.0, 50, 801))
+        assertNull(model.priceAtWithinPlot(50.0, 51, 750))
+    }
+
     @Test fun supportsInvertedPriceScaleWithoutAssumingScreenOrientation() {
         val result = PriceAxisCalibrator.fit(
             listOf(anchor("2397.00", 100), anchor("2398.00", 300), anchor("2399.00", 500)),

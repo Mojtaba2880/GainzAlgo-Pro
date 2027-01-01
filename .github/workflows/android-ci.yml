@@ -2,14 +2,16 @@ name: Android CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, feature/bitmap-candle-intake-bridge ]
     paths:
       - "app/**"
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-ci.yml"
+      - "README.md"
   pull_request:
+    types: [ opened, synchronize, reopened, ready_for_review ]
   workflow_dispatch:
 
 concurrency:
@@ -55,6 +57,25 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify installable signature and offline permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          # minSdk is 26 (Android 8.0), so legacy v1/JAR signing is not
+          # required. Verify the modern v2 signature used by supported devices.
+          SIGNATURE_REPORT="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE_REPORT"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$SIGNATURE_REPORT"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "sdkVersion:'26'"
+          PERMISSIONS="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK")"
+          printf '%s\n' "$PERMISSIONS"
+          if printf '%s\n' "$PERMISSIONS" | grep -Fq "android.permission.INTERNET"; then
+            echo "ERROR: APK unexpectedly requests INTERNET permission."
+            exit 1
+          fi
+          echo "PASS: APK is signed and does not request INTERNET permission."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -75,3 +96,26 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save -camera-back none -no-metrics -memory 2048 -cores 2
           script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Publish Android instrumentation failure details
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          echo "=== Android instrumentation XML reports ==="
+          if [ -d app/build/outputs/androidTest-results/connected ]; then
+            find app/build/outputs/androidTest-results/connected -type f -name "*.xml" -print -exec sed -n "1,260p" {} \;
+          else
+            echo "No connected Android test result directory was created."
+          fi
+          echo "=== Android instrumentation HTML report files ==="
+          find app/build/reports/androidTests/connected -maxdepth 4 -type f -print 2>/dev/null || true
+      - name: Upload Android instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 7
