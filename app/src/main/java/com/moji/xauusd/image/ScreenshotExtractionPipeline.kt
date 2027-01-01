@@ -224,7 +224,10 @@ object ScreenshotExtractionPipeline {
         val ohlc = ScreenshotOhlcPixelMapper.map(
             candidates = completeCandidates,
             colorProfile = colorProfile,
-            calibration = priceCalibration
+            calibration = priceCalibration,
+            // The auto plot proposal extends half a median tick beyond the OCR labels.
+            // Map that small edge area, but never extrapolate outside the selected plot.
+            plotBounds = config.plotBounds
         ).getOrThrow()
         val series = ScreenshotCandleSeriesMapper.mapRelative(
             ohlc = ohlc,
