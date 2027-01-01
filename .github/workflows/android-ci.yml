@@ -55,6 +55,20 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify installable signature and offline permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          PERMISSIONS="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK")"
+          printf '%s\\n' "$PERMISSIONS"
+          if printf '%s\\n' "$PERMISSIONS" | grep -Fq "android.permission.INTERNET"; then
+            echo "ERROR: APK unexpectedly requests INTERNET permission."
+            exit 1
+          fi
+          echo "PASS: APK is signed and does not request INTERNET permission."
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
