@@ -258,7 +258,7 @@ class MainActivity : ComponentActivity() {
             records[timeframe]?.let { record ->
                 ocrResults[timeframe]?.let { assessment ->
                     automaticPlotBounds(record, assessment) != null &&
-                        store.timeAxisSettings(record) != null
+                        effectiveTimeAxisSettings(record) != null
                 } == true
             } == true
         }
@@ -442,14 +442,20 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { showColorProfileSelector(record) }
             }
             card.addView(selectColors, layoutParams(top = 4))
-            val timeSettings = store.timeAxisSettings(record)
+            val ownTimeSettings = store.timeAxisSettings(record)
+            val timeSettings = ownTimeSettings ?: store.inheritedTimeAxisSettings(record)
             card.addView(text(
-                if (timeSettings == null) "منطقهٔ زمانی و مبنای زمان کندل: تنظیم نشده" else
-                    "منطقهٔ نمودار: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}",
+                if (timeSettings == null) "تنظیم زمان نمودار: یک‌بار برای تصاویر این نمودار لازم است" else
+                    "منطقهٔ نمودار: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}" +
+                        if (ownTimeSettings == null) " · به‌ارث‌رسیده از تصویر دیگر همین نمودار" else " · ثبت‌شده برای همین تصویر",
                 12, if (timeSettings == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
             ))
             val timeButton = Button(this).apply {
-                text = if (timeSettings == null) "تنظیم منطقهٔ زمانی نمودار" else "اصلاح تنظیمات زمان نمودار"
+                text = when {
+                    timeSettings == null -> "تنظیم زمان نمودار (فقط یک‌بار)"
+                    ownTimeSettings == null -> "ثبت تنظیم اختصاصی برای این تصویر"
+                    else -> "اصلاح تنظیمات زمان نمودار"
+                }
                 isAllCaps = false
                 setOnClickListener { showTimeAxisSettings(record) }
             }
@@ -497,6 +503,14 @@ class MainActivity : ComponentActivity() {
      * proposal from exact OCR axis-label boxes bound to this exact screenshot hash.
      * The proposal remains candidate-only and never opens AnalysisGate.
      */
+    /**
+     * The chart timezone and bar-label convention are shared by screenshots from one chart.
+     * Reuse another current timeframe only when its saved settings do not conflict.
+     */
+    private fun effectiveTimeAxisSettings(record: ChartImageRecord): ScreenshotTimeAxisSettings? {
+        return store.timeAxisSettings(record) ?: store.inheritedTimeAxisSettings(record)
+    }
+
     private fun automaticPlotBounds(
         record: ChartImageRecord,
         assessment: ChartTextAssessment
@@ -561,7 +575,7 @@ class MainActivity : ComponentActivity() {
         }
         val plotBounds = automaticPlotBounds(record, assessment)
         val colorProfile = store.colorProfile(record)
-        val timeSettings = store.timeAxisSettings(record)
+        val timeSettings = effectiveTimeAxisSettings(record)
         if (plotBounds == null || timeSettings == null ||
             !assessment.accepted
         ) {
@@ -776,7 +790,7 @@ class MainActivity : ComponentActivity() {
             val assessment = ocrResults[timeframe]
             record == null || assessment == null ||
                 automaticPlotBounds(record, assessment) == null ||
-                store.timeAxisSettings(record) == null
+                effectiveTimeAxisSettings(record) == null
         }
         if (missing.isNotEmpty()) {
             Toast.makeText(
@@ -791,7 +805,7 @@ class MainActivity : ComponentActivity() {
             val record = records[timeframe] ?: return@mapNotNull null
             val assessment = ocrResults[timeframe] ?: return@mapNotNull null
             if (assessment.accepted && automaticPlotBounds(record, assessment) != null &&
-                store.timeAxisSettings(record) != null
+                effectiveTimeAxisSettings(record) != null
             ) record to assessment else null
         }
         Thread({
@@ -919,7 +933,7 @@ class MainActivity : ComponentActivity() {
         }
         val plotBounds = automaticPlotBounds(record, assessment)
             ?: error("محدودهٔ نمودار ${record.timeframe.name} از OCR دقیق تصویر قابل استخراج نیست؛ انتخاب دستی لازم است.")
-        val timeSettings = store.timeAxisSettings(record)
+        val timeSettings = effectiveTimeAxisSettings(record)
             ?: error("منطقهٔ زمانی و مبنای زمان ${record.timeframe.name} تنظیم نشده است.")
         require(assessment.accepted && assessment.sourceImageSha256.equals(record.sha256, ignoreCase = true)) {
             "OCR تصویر ${record.timeframe.name} با هش همین تصویر تطبیق ندارد."
@@ -1227,7 +1241,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showTimeAxisSettingsVerified(record: ChartImageRecord) {
-        val saved = store.timeAxisSettings(record)
+        val saved = effectiveTimeAxisSettings(record)
         val zones = listOf("انتخاب منطقهٔ زمانی نمودار…") + ZoneId.getAvailableZoneIds().sorted()
         val spinner = Spinner(this).apply {
             adapter = ArrayAdapter(
