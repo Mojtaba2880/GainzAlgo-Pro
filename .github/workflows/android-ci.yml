@@ -89,3 +89,26 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save -camera-back none -no-metrics -memory 2048 -cores 2
           script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Publish Android instrumentation failure details
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          echo "=== Android instrumentation XML reports ==="
+          if [ -d app/build/outputs/androidTest-results/connected ]; then
+            find app/build/outputs/androidTest-results/connected -type f -name "*.xml" -print -exec sed -n "1,260p" {} \;
+          else
+            echo "No connected Android test result directory was created."
+          fi
+          echo "=== Android instrumentation HTML report files ==="
+          find app/build/reports/androidTests/connected -maxdepth 4 -type f -print 2>/dev/null || true
+      - name: Upload Android instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 7
