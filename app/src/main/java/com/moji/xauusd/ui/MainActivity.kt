@@ -254,14 +254,12 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(reviewButton, layoutParams(top = 14))
 
-        val candidatePreviewReady = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5).all { timeframe ->
-            records[timeframe]?.let { record ->
-                ocrResults[timeframe]?.let { assessment ->
-                    automaticPlotBounds(record, assessment) != null &&
-                        effectiveTimeAxisSettings(record) != null
-                } == true
+        val candidatePreviewReady = records[Timeframe.M5]?.let { record ->
+            ocrResults[Timeframe.M5]?.let { assessment ->
+                assessment.accepted && automaticPlotBounds(record, assessment) != null &&
+                    effectiveTimeAxisSettings(record) != null
             } == true
-        }
+        } == true
         val candidatePreviewButton = Button(this).apply {
             text = "تحلیل آزمایشی چندتایم‌فریمی و سناریوها"
             isAllCaps = false
@@ -784,84 +782,113 @@ class MainActivity : ComponentActivity() {
      * its output to structural MTF and scenario-evidence engines. This is not a trade signal.
      */
     private fun runCandidateAnalysisPreview(records: Map<Timeframe, ChartImageRecord>) {
-        val required = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
-        val missing = required.filter { timeframe ->
-            val record = records[timeframe]
-            val assessment = ocrResults[timeframe]
-            record == null || assessment == null ||
-                automaticPlotBounds(record, assessment) == null ||
-                effectiveTimeAxisSettings(record) == null
-        }
-        if (missing.isNotEmpty()) {
+        // M5 is the only mandatory timeframe for a candidate preview. Higher timeframes
+        // improve context when available, but one unreadable chart must not block M5.
+        val m5Record = records[Timeframe.M5]
+        val m5Assessment = ocrResults[Timeframe.M5]
+        val m5Ready = m5Record != null && m5Assessment != null &&
+            m5Assessment.accepted && automaticPlotBounds(m5Record, m5Assessment) != null &&
+            effectiveTimeAxisSettings(m5Record) != null
+        if (!m5Ready) {
             Toast.makeText(
                 this,
-                "برای ${missing.joinToString { it.name }} تصویر، OCR، محدودهٔ نمودار و تنظیم زمان لازم است.",
+                "برای پیش‌نمایش، تصویر M5 همراه با OCR، محدودهٔ نمودار و تنظیم زمان لازم است.",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
 
-        val selected = (listOf(Timeframe.D1) + required).mapNotNull { timeframe ->
+        val requested = listOf(Timeframe.D1, Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+        val selected = requested.mapNotNull { timeframe ->
             val record = records[timeframe] ?: return@mapNotNull null
             val assessment = ocrResults[timeframe] ?: return@mapNotNull null
             if (assessment.accepted && automaticPlotBounds(record, assessment) != null &&
                 effectiveTimeAxisSettings(record) != null
             ) record to assessment else null
         }
+        val unavailable = requested.mapNotNull { timeframe ->
+            val record = records[timeframe]
+            val assessment = record?.let { ocrResults[timeframe] }
+            val reason = when {
+                record == null -> "تصویر ارسال نشده است."
+                assessment == null -> "OCR تصویر آماده نیست."
+                !assessment.accepted -> "متن/مشخصات نمودار از OCR تأیید نشد."
+                automaticPlotBounds(record, assessment) == null -> "محدودهٔ نمودار از محورهای OCR قابل استخراج نیست."
+                effectiveTimeAxisSettings(record) == null -> "تنظیم زمان با تصاویر دیگر سازگار یا ثبت نشده است."
+                else -> null
+            }
+            reason?.let { "$timeframe: $it" }
+        }
         Thread({
+            val skippedTimeframes = unavailable.toMutableList()
             var dailyMessage = if (selected.any { it.first.timeframe == Timeframe.D1 }) {
                 "D1 در حال بررسی است."
             } else {
-                "D1 اختیاری است؛ تصویر یا تنظیمات کامل برای آن ثبت نشده است."
+                "D1 اختیاری استفاده نشد؛ تصویر یا تنظیمات کامل برای آن موجود نیست."
             }
             val result = runCatching {
                 val candidates = linkedMapOf<String, ScreenshotExtractionCandidate>()
                 selected.forEach { (record, assessment) ->
                     val unchanged = store.records()[record.timeframe]?.sha256 == record.sha256
                     if (!unchanged) {
-                        if (record.timeframe == Timeframe.D1) {
-                            dailyMessage = "D1 اختیاری حذف شد؛ تصویر در حین آماده‌سازی تغییر کرده بود."
-                            return@forEach
-                        }
-                        error("تصویر ${record.timeframe.name} در حین آماده‌سازی تغییر کرده است.")
+                        val reason = "تصویر هنگام استخراج جایگزین شد."
+                        if (record.timeframe == Timeframe.M5) error("تصویر M5 هنگام استخراج جایگزین شد؛ پیش‌نمایش لغو شد.")
+                        skippedTimeframes += "${record.timeframe}: $reason"
+                        if (record.timeframe == Timeframe.D1) dailyMessage = "D1 اختیاری کنار گذاشته شد: $reason"
+                        return@forEach
                     }
 
                     val extraction = runCatching { extractCandidateForPreview(record, assessment) }
-                    if (record.timeframe == Timeframe.D1) {
-                        val dailyCandidate = extraction.getOrNull()
-                        if (dailyCandidate == null) {
-                            dailyMessage = "D1 اختیاری استفاده نشد: ${extraction.exceptionOrNull()?.message ?: "استخراج ناموفق"}"
-                        } else {
-                            candidates["D1"] = dailyCandidate
-                            dailyMessage = "D1 نیز در پیش‌نمایش لحاظ شد."
+                    when (record.timeframe) {
+                        Timeframe.M5 -> candidates["M5"] = extraction.getOrElse { throw it }
+                        Timeframe.D1 -> {
+                            val dailyCandidate = extraction.getOrNull()
+                            if (dailyCandidate == null) {
+                                val reason = extraction.exceptionOrNull()?.message ?: "استخراج ناموفق"
+                                dailyMessage = "D1 اختیاری استفاده نشد: $reason"
+                                skippedTimeframes += "D1: $reason"
+                            } else {
+                                candidates["D1"] = dailyCandidate
+                                dailyMessage = "D1 نیز در پیش‌نمایش لحاظ شد."
+                            }
                         }
-                    } else {
-                        candidates[record.timeframe.name] = extraction.getOrElse { throw it }
+                        else -> {
+                            extraction.onSuccess { candidate -> candidates[record.timeframe.name] = candidate }
+                                .onFailure { error ->
+                                    skippedTimeframes += "${record.timeframe}: ${error.message ?: "استخراج ناموفق"}"
+                                }
+                        }
                     }
                 }
 
+                require("M5" in candidates) { "استخراج تصویر M5 موفق نشد؛ تحلیل ساختار ورود ممکن نیست." }
                 val scenario = ImageOnlyScenarioEngine.analyzeCandidatePreview(candidates)
                 val mtfCandles = candidates.mapValues { (_, candidate) ->
                     val last = candidate.segments.last()
                     candidate.candles.subList(last.firstIndex, last.lastIndex)
                 }
-                val mtf = MultiTimeframeEngine.analyze(mtfCandles)
-                Triple(scenario, mtf, dailyMessage)
+                val mtf = MultiTimeframeEngine.analyze(
+                    mtfCandles, allowPartialHigherTimeframes = true
+                )
+                val hashes = candidates.mapValues { it.value.sourceImageSha256 }
+                Triple(scenario, mtf, Triple(dailyMessage, skippedTimeframes.toList(), hashes))
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (selected.any { (record, _) ->
-                        store.records()[record.timeframe]?.sha256 != record.sha256
+                result.onSuccess { (scenario, mtf, previewStatus) ->
+                    val (dailyStatus, skippedStatus, candidateHashes) = previewStatus
+                    val staleCandidate = candidateHashes.any { (timeframe, hash) ->
+                        val key = runCatching { Timeframe.valueOf(timeframe) }.getOrNull() ?: return@any true
+                        store.records()[key]?.sha256?.equals(hash, ignoreCase = true) != true
                     }
-                ) {
-                    Toast.makeText(this, "یکی از تصاویر تغییر کرده است؛ گزارش کنار گذاشته شد.", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                result.onSuccess { (scenario, mtf, dailyStatus) ->
+                    if (staleCandidate) {
+                        Toast.makeText(this, "یکی از تصاویر استفاده‌شده تغییر کرده است؛ گزارش کنار گذاشته شد.", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
                     val message = buildString {
-                        append("تحلیل ساختاری تایم‌فریم‌ها (فقط کاندیدا):\n")
+                        append("تحلیل ساختاری تایم‌فریم‌ها (فقط کاندیدا):\\n")
                         if (!mtf.valid) {
-                            append("MTF رد شد: ${mtf.errors.joinToString("؛ ")}\n")
+                            append("MTF رد شد: ${mtf.errors.joinToString("؛ ")}\\n")
                         } else {
                             mtf.structures.forEach { (timeframe, structure) ->
                                 append("$timeframe: ${directionLabel(structure.direction)}")
@@ -870,42 +897,60 @@ class MainActivity : ComponentActivity() {
                                         it.type == com.moji.xauusd.market.EventType.CHOCH
                                 }
                                 lastBreak?.let { append(" · ${it.type}") }
-                                append("\n")
+                                append("\\n")
                             }
-                            append("زمینهٔ تایم‌فریم‌های بالاتر: ${directionLabel(mtf.higherTimeframeBias)}\n")
-                            append("جهت ساختار M5: ${directionLabel(mtf.m5Direction)}\n")
+                            append("زمینهٔ تایم‌فریم‌های بالاتر: ${directionLabel(mtf.higherTimeframeBias)}\\n")
+                            append("جهت ساختار M5: ${directionLabel(mtf.m5Direction)}\\n")
                             if (mtf.conflictingTimeframes.isNotEmpty()) {
-                                append("تعارض جهت در: ${mtf.conflictingTimeframes.joinToString()}\n")
+                                append("تعارض جهت در: ${mtf.conflictingTimeframes.joinToString()}\\n")
                             }
                         }
-                        append("\n$dailyStatus\n")
-                        val extractionWarnings = candidates.entries.flatMap { (timeframe, candidate) ->
-                            candidate.warnings.map { "$timeframe: $it" }
+                        append("\\n$dailyStatus\\n")
+                        if (skippedStatus.isNotEmpty()) {
+                            append("\\nتایم‌فریم‌های کنارگذاشته‌شده؛ تحلیل با داده‌های خوانا ادامه یافت:\\n")
+                            skippedStatus.forEach { append("• $it\\n") }
                         }
-                        if (extractionWarnings.isNotEmpty()) {
-                            append("\nهشدارهای موضعیِ تشخیص تصویر: ${extractionWarnings.joinToString("؛ ")}\n")
+                        val extractionWarnings = selected.flatMap { (record, _) ->
+                            val candidate = candidateHashes[record.timeframe.name]?.let { expectedHash ->
+                                if (expectedHash.equals(record.sha256, ignoreCase = true)) null else null
+                            }
+                            emptyList<String>()
+                        }
+                        val currentCandidates = candidateHashes.keys.mapNotNull { timeframe ->
+                            val key = runCatching { Timeframe.valueOf(timeframe) }.getOrNull()
+                            val currentRecord = key?.let { records[it] }
+                            val stored = key?.let { store.records()[it] }
+                            if (currentRecord != null && stored?.sha256 == candidateHashes[timeframe]) {
+                                ocrResults[key]?.let { assessment -> extractWarningsForPreview(key, assessment) }
+                            } else null
+                        }.flatten()
+                        if (currentCandidates.isNotEmpty()) {
+                            append("\\nهشدارهای موضعیِ تشخیص تصویر: ${currentCandidates.joinToString("؛ ")}\\n")
                         }
                         if (mtf.warnings.isNotEmpty()) {
-                            append("\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\n")
+                            append("\\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\\n")
                         }
                         when (scenario) {
                             is ImageOnlyScenarioResult.Rejected -> {
-                                append("\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\n")
-                                scenario.reasons.forEach { append("• $it\n") }
+                                append("\\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\\n")
+                                scenario.reasons.forEach { append("• $it\\n") }
                             }
                             is ImageOnlyScenarioResult.Valid -> {
                                 val assessment = scenario.assessment
-                                append("\nامتیاز شواهد سناریوها (نه احتمال برد):\n")
-                                append("صعودی: ${"%.1f".format(Locale.ROOT, assessment.bullish.strengthPercent)}٪\n")
-                                append("نزولی: ${"%.1f".format(Locale.ROOT, assessment.bearish.strengthPercent)}٪\n")
-                                append("عدم معامله: ${"%.1f".format(Locale.ROOT, assessment.noTradePercent)}٪\n")
-                                append("\n${scenarioCaseText("صعودی", assessment.bullish)}\n")
-                                append("\n${scenarioCaseText("نزولی", assessment.bearish)}\n")
-                                append("\n${assessment.scoreLabel}\n")
+                                append("\\nامتیاز شواهد سناریوها (نه احتمال برد):\\n")
+                                append("صعودی: ${"%.1f".format(Locale.ROOT, assessment.bullish.strengthPercent)}٪\\n")
+                                append("نزولی: ${"%.1f".format(Locale.ROOT, assessment.bearish.strengthPercent)}٪\\n")
+                                append("عدم معامله: ${"%.1f".format(Locale.ROOT, assessment.noTradePercent)}٪\\n")
+                                append("\\n${scenarioCaseText("صعودی", assessment.bullish)}\\n")
+                                append("\\n${scenarioCaseText("نزولی", assessment.bearish)}\\n")
+                                append("\\n${assessment.scoreLabel}\\n")
+                                if (assessment.limitations.isNotEmpty()) {
+                                    append("\\nمحدودیت‌ها: ${assessment.limitations.joinToString("؛ ")}\\n")
+                                }
                             }
                         }
-                        append("\nریسک: فقط فاصلهٔ قیمتی و R ناخالص از سطوح تصویری قابل نمایش است؛ اسپرد، لغزش، کمیسیون، سوآپ، مشخصات قرارداد و حجم معامله از تصویر معلوم نیستند.")
-                        append("\n\nاین گزارش آزمایشی است. استخراج OHLC و کالیبراسیون محور از نمودار واقعی مستقل اعتبارسنجی نشده‌اند؛ AnalysisGate عمداً بسته می‌ماند و هیچ سیگنال قابل معامله صادر نمی‌شود.")
+                        append("\\nریسک: فقط فاصلهٔ قیمتی و R ناخالص از سطوح تصویری قابل نمایش است؛ اسپرد، لغزش، کمیسیون، سوآپ، مشخصات قرارداد و حجم معامله از تصویر معلوم نیستند.")
+                        append("\\n\\nاین گزارش آزمایشی است. استخراج OHLC و کالیبراسیون محور از نمودار واقعی مستقل اعتبارسنجی نشده‌اند؛ AnalysisGate عمداً بسته می‌ماند و هیچ سیگنال قابل معامله صادر نمی‌شود.")
                     }
                     AlertDialog.Builder(this)
                         .setTitle("پیش‌نمایش یکپارچهٔ XAUUSD")
@@ -922,7 +967,6 @@ class MainActivity : ComponentActivity() {
             }
         }, "candidate-multi-timeframe-analysis").start()
     }
-
     /** Must be called from a worker thread; all screenshot/OCR provenance remains hash-bound. */
     private fun extractCandidateForPreview(
         record: ChartImageRecord,
