@@ -153,7 +153,10 @@ object ImageOnlyScenarioEngine {
         screenshots: Map<String, ScreenshotTimeframeData>,
         candidatePreview: Boolean
     ): ImageOnlyScenarioResult {
-        val optionalDailyRejection = screenshots["D1"]?.let { optionalDailyRejection(it, candidatePreview) }
+        val m5ReferenceTime = screenshots["M5"]?.candles?.lastOrNull()?.epochMillis
+        val optionalDailyRejection = screenshots["D1"]?.let {
+            optionalDailyRejection(it, candidatePreview, m5ReferenceTime)
+        }
         val usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
         val errors = mutableListOf<String>()
         val repeatedSourceHashes = usableScreenshots.values
@@ -206,6 +209,23 @@ object ImageOnlyScenarioEngine {
                 if (!candle.isValid()) errors += "OHLC کندل $index در تصویر $key معتبر نیست."
                 if (index > 0 && candle.epochMillis <= data.candles[index - 1].epochMillis) {
                     errors += "ترتیب زمانی کندل‌های تصویر $key معتبر نیست."
+                }
+            }
+        }
+        // Multi-timeframe structure is meaningful only when every required screenshot
+        // represents approximately the same market moment. A chart from weeks earlier
+        // must never be blended with a current M5 chart merely because its timeframe label matches.
+        val referenceM5Time = usableScreenshots["M5"]?.candles?.lastOrNull()?.epochMillis
+        if (referenceM5Time != null) {
+            requiredTimeframes.filter { it != "M5" }.forEach { timeframe ->
+                val latest = usableScreenshots[timeframe]?.candles?.lastOrNull()?.epochMillis
+                val tolerance = timeframeIntervalMillis(timeframe)
+                if (latest != null && tolerance != null) {
+                    val difference = runCatching { kotlin.math.abs(Math.subtractExact(referenceM5Time, latest)) }
+                        .getOrElse { Long.MAX_VALUE }
+                    if (difference > tolerance) {
+                        errors += "زمان آخرین کندل $timeframe با M5 هم‌تراز نیست؛ اختلاف ${difference / 60_000L} دقیقه است. این تصاویر برای تحلیل چندتایم‌فریمی هم‌زمان نیستند."
+                    }
                 }
             }
         }
@@ -418,7 +438,11 @@ object ImageOnlyScenarioEngine {
      * D1 is optional. If supplied but incomplete or malformed, omit it from context rather
      * than allowing a non-required image to invalidate otherwise complete H4/H1/M15/M5 input.
      */
-    private fun optionalDailyRejection(data: ScreenshotTimeframeData, candidatePreview: Boolean): String? {
+    private fun optionalDailyRejection(
+        data: ScreenshotTimeframeData,
+        candidatePreview: Boolean,
+        m5ReferenceTime: Long?
+    ): String? {
         if (data.timeframe != "D1") return "شناسهٔ تایم‌فریم نامعتبر است."
         if (!data.sourceImageSha256.matches(Regex("[a-fA-F0-9]{64}"))) return "هش تصویر معتبر نیست."
         if (runCatching { ZoneId.of(data.timeAxisZoneId) }.isFailure) {
@@ -437,6 +461,14 @@ object ImageOnlyScenarioEngine {
         ) return "تعداد کندل‌های قابل‌مشاهده با OHLC و محدوده‌های پیکسلی برابر نیست."
         validateSegments(data)?.let { return it }
         if (!data.lastVisibleCandleClosed) return "آخرین کندل قابل‌مشاهده بسته نشده است."
+        if (m5ReferenceTime != null && data.candles.isNotEmpty()) {
+            val difference = runCatching {
+                kotlin.math.abs(Math.subtractExact(m5ReferenceTime, data.candles.last().epochMillis))
+            }.getOrElse { Long.MAX_VALUE }
+            if (difference > 24L * 60L * 60L * 1000L) {
+                return "زمان آخرین کندل D1 با M5 هم‌راستا نیست؛ تصویر روزانهٔ قدیمی نادیده گرفته شد."
+            }
+        }
         if (data.candlePixelBounds.any { !it.isInside(data.plotBounds) } ||
             !data.candlePixelBounds.zipWithNext().all { (left, right) ->
                 left.left < right.left && left.right < right.left
