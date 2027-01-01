@@ -16,7 +16,15 @@ android {
     }
 
     // Installable free build: Android's generated debug certificate is used.
+    // Emit both legacy v1/JAR and modern v2 signatures. Some OEM package
+    // installers still reject v2-only APKs with a generic parse error.
     // No personal keystore, password, API key, or CI secret is required.
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
     buildTypes {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
