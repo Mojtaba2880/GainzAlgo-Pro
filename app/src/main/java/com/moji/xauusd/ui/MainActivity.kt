@@ -413,7 +413,7 @@ class MainActivity : ComponentActivity() {
             card.addView(text(
                 when {
                     savedBounds != null -> "محدودهٔ نمودار برای همین تصویر ذخیره شده است."
-                    suggestedBounds != null -> "محدودهٔ پیشنهادی از OCR آمادهٔ بازبینی بصری است."
+                    suggestedBounds != null -> "محدودهٔ پیشنهادی OCR در استخراج آزمایشی خودکار استفاده می‌شود؛ بازبینی دستی اختیاری است."
                     else -> "محدودهٔ نمودار: انتخاب دستی لازم است."
                 },
                 12,
@@ -423,7 +423,7 @@ class MainActivity : ComponentActivity() {
             val selectPlot = Button(this).apply {
                 text = when {
                     savedBounds != null -> "اصلاح محدودهٔ نمودار"
-                    suggestedBounds != null -> "بازبینی محدودهٔ پیشنهادی خودکار"
+                    suggestedBounds != null -> "بازبینی یا اصلاح محدودهٔ خودکار"
                     else -> "تعیین محدودهٔ نمودار"
                 }
                 isAllCaps = false
