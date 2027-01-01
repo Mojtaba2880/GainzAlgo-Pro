@@ -273,17 +273,6 @@ class MainActivity : ComponentActivity() {
             12, Color.rgb(125, 73, 16), top = 4
         ))
 
-        val riskSizingButton = Button(this).apply {
-            text = "ماشین‌حساب حجم و مدیریت ریسک"
-            isAllCaps = false
-            setOnClickListener { showRiskSizingDialog() }
-        }
-        content.addView(riskSizingButton, layoutParams(top = 10))
-        content.addView(text(
-            "برای محاسبهٔ لات باید ارزش تیک و حداقل لات/گام لات/حداکثر لاتِ همان حساب بروکر را وارد کنی؛ این مشخصات از برنامه حدس زده نمی‌شوند.",
-            12, Color.DKGRAY, top = 4
-        ))
-
         val resetButton = Button(this).apply {
             text = "پاک‌کردن تصاویر این پرونده"
             isAllCaps = false
