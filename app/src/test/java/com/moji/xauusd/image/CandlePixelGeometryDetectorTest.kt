@@ -257,7 +257,9 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(expected, result.candidates.size)
         assertEquals(0, result.rejectedColumnGroups)
         val inferred = CandlePixelColorProfileInference.infer(result.candidates).getOrThrow()
-        assertEquals(expected, inferred.directionByRgb.size)
+        assertEquals(2, inferred.directionByRgb.size)
+        assertTrue(inferred.directionByRgb.values.contains(CandlePixelDirection.BULLISH))
+        assertTrue(inferred.directionByRgb.values.contains(CandlePixelDirection.BEARISH))
     }
 
     @Test fun rejectsOverwideChromaticRegionsInsteadOfCallingThemCandles() {
