@@ -224,6 +224,42 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(expected, result.candidates.map { it.left }.distinct().size)
     }
 
+    @Test fun automaticDetectionIgnoresUnsupportedOrangeAndBlueAnnotations() {
+        val width = 180
+        val height = 100
+        val pixels = canvas(width, height)
+        val orange = 0xffff9900.toInt()
+        val blue = 0xff2080e0.toInt()
+        val expected = 8
+
+        // Supported green/red candle bodies and wicks.
+        repeat(expected) { index ->
+            val left = 10 + index * 18
+            val top = 25 + (index % 3) * 6
+            val bottom = top + 9
+            val high = top - 7
+            val low = bottom + 6
+            val color = if (index % 2 == 0) bullishColor else bearishColor
+            paint(pixels, width, left, left + 4, top, bottom, color)
+            paint(pixels, width, left + 2, left + 2, high, low, color)
+        }
+
+        // These are common annotation colors, not candle directions in the supported
+        // automatic palette. They must not poison the red/green inference set.
+        paint(pixels, width, 145, 170, 12, 13, orange)
+        paint(pixels, width, 150, 174, 30, 31, blue)
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 176, 95
+        )
+
+        assertNull(result.reason)
+        assertEquals(expected, result.candidates.size)
+        assertEquals(0, result.rejectedColumnGroups)
+        val inferred = CandlePixelColorProfileInference.infer(result.candidates).getOrThrow()
+        assertEquals(expected, inferred.directionByRgb.size)
+    }
+
     @Test fun rejectsOverwideChromaticRegionsInsteadOfCallingThemCandles() {
         val width = 60
         val height = 40
