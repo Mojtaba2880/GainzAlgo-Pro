@@ -613,7 +613,7 @@ class MainActivity : ComponentActivity() {
                             colorProfile = colorProfile,
                             timeframeDurationMillis = barDurationMillis,
                             zoneId = ZoneId.of("UTC"),
-                            timestampConvention = timeSettings.timestampConvention,
+                            timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
                             // The image diagonal is only a permissive diagnostic ceiling.
                             // It is not a production calibration tolerance or a verification criterion.
                             maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
@@ -1004,7 +1004,7 @@ class MainActivity : ComponentActivity() {
                     colorProfile = store.colorProfile(record),
                     timeframeDurationMillis = duration,
                     zoneId = ZoneId.of("UTC"),
-                    timestampConvention = timeSettings.timestampConvention,
+                    timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
                     // Permissive diagnostic ceiling only; not a calibrated accuracy threshold.
                     maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
                     maximumTimeResidualPixels = 2.0

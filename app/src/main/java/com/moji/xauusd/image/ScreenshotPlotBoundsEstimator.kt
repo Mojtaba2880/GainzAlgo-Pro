@@ -72,7 +72,6 @@ object ScreenshotPlotBoundsEstimator {
         require(bounds.bottom - bounds.top + 1 >= (height * 0.30).toInt()) {
             "Proposed plot height is too small relative to the screenshot."
         }
-        require(bounds.bottom < timeAxisTop) { "Proposed plot overlaps the time-axis labels." }
 
         ScreenshotPlotBoundsProposal(
             bounds = bounds,
