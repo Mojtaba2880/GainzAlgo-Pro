@@ -294,18 +294,38 @@ object ImageOnlyScenarioEngine {
         val marketContext = runCatching { TechnicalFeatureEngine.analyze(m5Candles) }.getOrElse {
             return ImageOnlyScenarioResult.Rejected(listOf("ویژگی‌های تکنیکال M5 از تصویر قابل محاسبه نیست: ${it.message ?: "خطای نامشخص"}"))
         }
-        // ScreenshotCandleSeriesMapper normalizes both BAR_OPEN and BAR_CLOSE source
-        // labels to the corresponding bar-open instant before constructing Candle.
-        // Temporal statistics therefore use normalized M5 timestamps and only the
-        // latest contiguous segment; no temporal pattern crosses an unclassified gap.
-        val temporalAnalysis = when (val temporal = TemporalAnalysisEngine.analyze(
-            m5Candles,
-            TemporalAnalysisConfig.xauusdM5Reference(bucketZone = ZoneId.of(m5Data.timeAxisZoneId))
-        )) {
-            is TemporalAnalysisResult.Valid -> temporal.snapshot
-            is TemporalAnalysisResult.Rejected -> return ImageOnlyScenarioResult.Rejected(
-                listOf("تحلیل زمانی M5 از دادهٔ تصویری رد شد: ${temporal.reasons.joinToString("؛ ")}")
+        // Candidate screenshots have relative bar ordering only. Never classify their
+        // neutral ordering coordinates as dates, hours, weekdays, or trading sessions.
+        val temporalAnalysis = if (candidatePreview) {
+            TemporalAnalysisSnapshot(
+                bucketZone = "UNAVAILABLE",
+                firstBarOpenMillis = 0L,
+                lastBarOpenMillis = 0L,
+                barCount = m5Candles.size,
+                cadence = TemporalCadenceAudit(
+                    expectedIntervalMillis = timeframeIntervalMillis("M5")!!,
+                    observedIntervals = 0,
+                    exactIntervals = 0,
+                    gaps = 0,
+                    estimatedMissingBars = 0L,
+                    irregularIntervals = 0,
+                    largestObservedIntervalMillis = null
+                ),
+                hourOfDay = emptyList(),
+                dayOfWeek = emptyList(),
+                sessions = emptyList(),
+                notes = listOf("تاریخ و ساعت واقعی از تصویر قابل‌تأیید نیست؛ تحلیل روز/ساعت/سشن انجام نشد.")
             )
+        } else {
+            when (val temporal = TemporalAnalysisEngine.analyze(
+                m5Candles,
+                TemporalAnalysisConfig.xauusdM5Reference(bucketZone = ZoneId.of(m5Data.timeAxisZoneId))
+            )) {
+                is TemporalAnalysisResult.Valid -> temporal.snapshot
+                is TemporalAnalysisResult.Rejected -> return ImageOnlyScenarioResult.Rejected(
+                    listOf("تحلیل زمانی M5 از دادهٔ تصویری رد شد: ${temporal.reasons.joinToString("؛ ")}")
+                )
+            }
         }
 
         var bullishPoints = 0.0
@@ -478,9 +498,17 @@ object ImageOnlyScenarioEngine {
                 "فقط کندل‌ها و سطوح قابل‌مشاهده در تصاویر ورودی تحلیل شده‌اند؛ هیچ قیمت یا کندلی از بیرون تصویر افزوده نشده است.",
                 "سطوح هدف فقط از swingهای قابل‌مشاهده استخراج می‌شوند؛ نبود سطح معتبر به‌معنای ناموجود بودن هدف قابل‌دفاع است.",
                 "برای تبدیل امتیاز شواهد به احتمال آماری واقعی، کالیبراسیون مستقل و آزمون خارج از نمونه لازم است.",
-                "تحلیل ساعت و روز صرفاً توصیفی است و فقط از آخرین بخش پیوستهٔ M5 تصویر محاسبه شده؛ زمان روز هیچ امتیاز یا جهت معاملاتی ایجاد نمی‌کند.",
-                "منطقهٔ زمانی دسته‌بندی ساعت و روز از تنظیم صریح محور زمانِ همان تصویر M5 گرفته شده؛ پنجره‌های سشن همچنان با منطقه‌های زمانی مستقل IANA محاسبه می‌شوند.",
-                "پنجره‌های توکیو، لندن و نیویورک زمان‌های مرجع عمومی‌اند، نه تقویم تعطیلات یا برنامهٔ معاملاتی بروکر."
+                if (candidatePreview) {
+                    "تاریخ، ساعت، روز هفته و سشن از تصویر فاقد لنگر زمان قابل‌تأیید نیست؛ هیچ زمان ساختگی برای این تحلیل استفاده نشده است."
+                } else {
+                    "تحلیل ساعت و روز صرفاً توصیفی است و فقط از آخرین بخش پیوستهٔ M5 تصویر محاسبه شده؛ زمان روز هیچ امتیاز یا جهت معاملاتی ایجاد نمی‌کند."
+                },
+                if (candidatePreview) {
+                    "زمان‌بندی سشن‌های توکیو، لندن و نیویورک در این پیش‌نمایش غیرفعال است."
+                } else {
+                    "منطقهٔ زمانی دسته‌بندی ساعت و روز از تنظیم صریح محور زمانِ همان تصویر M5 گرفته شده؛ پنجره‌های سشن همچنان با منطقه‌های زمانی مستقل IANA محاسبه می‌شوند."
+                },
+                if (!candidatePreview) "پنجره‌های توکیو، لندن و نیویورک زمان‌های مرجع عمومی‌اند، نه تقویم تعطیلات یا برنامهٔ معاملاتی بروکر." else ""
             ) + previewInputWarnings + candidateFrameWarnings + alignmentWarnings + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
                 "$timeframe: ${data.segments.size - 1} فاصلهٔ زمانی نامشخص؛ فقط آخرین قطعهٔ پیوسته تحلیل شد و نوع فاصله تعیین نشده است."
             } + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" }),
