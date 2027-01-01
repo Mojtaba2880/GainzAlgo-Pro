@@ -440,6 +440,20 @@ class ImageOnlyScenarioEngineTest {
         assertTrue(assessment.limitations.any { it.contains("مجاز نیست") })
     }
 
+    @Test fun candidatePreviewContinuesWithM5WhenHigherTimeframeScreenshotsAreUnavailable() {
+        val result = ImageOnlyScenarioEngine.analyzeCandidatePreview(
+            mapOf("M5" to extractionCandidate("M5", 1.0))
+        )
+
+        assertTrue("M5-only preview should remain available: $result", result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertEquals(39, assessment.temporalAnalysis.barCount)
+        assertTrue(assessment.limitations.any { it.contains("H4") && it.contains("موجود نیست") })
+        assertTrue(assessment.limitations.any { it.contains("H1") && it.contains("موجود نیست") })
+        assertTrue(assessment.limitations.any { it.contains("M15") && it.contains("موجود نیست") })
+    }
+
+
     @Test fun candidatePreviewRejectsWhenDroppingLatestCandleLeavesInsufficientHistory() {
         val shortM5 = series("M5", 1.0, count = 10)
         val candidates = mapOf(
