@@ -92,8 +92,8 @@ object ImageOnlyScenarioEngine {
         candidates: Map<String, ScreenshotExtractionCandidate>
     ): ImageOnlyScenarioResult {
         val converted = runCatching {
-            require(candidates.keys.containsAll(requiredTimeframes)) {
-                "تصاویر H4، H1، M15 و M5 برای پیش‌نمایش لازم‌اند."
+            require("M5" in candidates) {
+                "تصویر M5 برای پیش‌نمایش لازم است؛ تایم‌فریم‌های بالاتر اختیاری‌اند و در صورت نبود فقط هشدار می‌گیرند."
             }
             candidates.mapValues { (key, candidate) ->
                 require(key == candidate.timeframe.name) {
@@ -158,13 +158,19 @@ object ImageOnlyScenarioEngine {
         }
         val usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
         val errors = mutableListOf<String>()
+        val previewInputWarnings = if (candidatePreview) {
+            listOf("H4", "H1", "M15")
+                .filter { it !in usableScreenshots }
+                .map { "تصویر $it در پیش‌نمایش موجود نیست؛ تحلیل با تایم‌فریم‌های خوانا ادامه یافت." }
+        } else emptyList()
         val repeatedSourceHashes = usableScreenshots.values
             .groupBy { it.sourceImageSha256.lowercase() }
             .filterValues { it.size > 1 }
         if (repeatedSourceHashes.isNotEmpty()) {
             errors += "یک تصویر تکراری نمی‌تواند دادهٔ چند تایم‌فریم را تأمین کند."
         }
-        requiredTimeframes.filter { it !in usableScreenshots }
+        (if (candidatePreview) listOf("M5") else requiredTimeframes)
+            .filter { it !in usableScreenshots }
             .forEach { errors += "تصویر تایم‌فریم $it موجود نیست." }
 
         usableScreenshots.forEach { (key, data) ->
@@ -291,22 +297,29 @@ object ImageOnlyScenarioEngine {
         }
 
         // Higher-timeframe alignment is one composite factor, not four independent votes.
+        // A partial preview never treats one or two available frames as a complete HTF bias.
+        val alignedHigherFrameCount = listOf("D1", "H4", "H1", "M15")
+            .count { it in structures && it !in unalignedTimeframes }
         val higherDirections = listOf("D1", "H4", "H1", "M15")
             .filterNot { it in unalignedTimeframes }
             .mapNotNull { structures[it]?.direction }
             .filter { it != Direction.NEUTRAL }
         val higherBullish = higherDirections.count { it == Direction.BULLISH }
         val higherBearish = higherDirections.count { it == Direction.BEARISH }
-        when {
-            higherBullish > higherBearish && higherBullish >= 3 ->
-                addDirectional(Direction.BULLISH, 20.0, "ساختار تایم‌فریم‌های بالاتر عمدتاً صعودی است.")
-            higherBearish > higherBullish && higherBearish >= 3 ->
-                addDirectional(Direction.BEARISH, 20.0, "ساختار تایم‌فریم‌های بالاتر عمدتاً نزولی است.")
-            higherBullish > higherBearish && higherBullish >= 2 ->
-                addDirectional(Direction.BULLISH, 12.0, "بخشی از تایم‌فریم‌های بالاتر صعودی‌اند، اما هم‌راستایی کامل نیست.")
-            higherBearish > higherBullish && higherBearish >= 2 ->
-                addDirectional(Direction.BEARISH, 12.0, "بخشی از تایم‌فریم‌های بالاتر نزولی‌اند، اما هم‌راستایی کامل نیست.")
-            higherBullish > 0 && higherBearish > 0 -> noTradePoints += 10.0
+        if (alignedHigherFrameCount >= 3) {
+            when {
+                higherBullish > higherBearish && higherBullish >= 3 ->
+                    addDirectional(Direction.BULLISH, 20.0, "ساختار تایم‌فریم‌های بالاتر عمدتاً صعودی است.")
+                higherBearish > higherBullish && higherBearish >= 3 ->
+                    addDirectional(Direction.BEARISH, 20.0, "ساختار تایم‌فریم‌های بالاتر عمدتاً نزولی است.")
+                higherBullish > higherBearish && higherBullish >= 2 ->
+                    addDirectional(Direction.BULLISH, 12.0, "بخشی از تایم‌فریم‌های بالاتر صعودی‌اند، اما هم‌راستایی کامل نیست.")
+                higherBearish > higherBullish && higherBearish >= 2 ->
+                    addDirectional(Direction.BEARISH, 12.0, "بخشی از تایم‌فریم‌های بالاتر نزولی‌اند، اما هم‌راستایی کامل نیست.")
+                higherBullish > 0 && higherBearish > 0 -> noTradePoints += 10.0
+            }
+        } else {
+            noTradePoints += 12.0
         }
 
         addDirectional(
@@ -354,11 +367,13 @@ object ImageOnlyScenarioEngine {
             }
         }
 
-        val higherBias = when {
-            higherBullish > higherBearish -> Direction.BULLISH
-            higherBearish > higherBullish -> Direction.BEARISH
-            else -> Direction.NEUTRAL
-        }
+        val higherBias = if (alignedHigherFrameCount >= 3) {
+            when {
+                higherBullish > higherBearish -> Direction.BULLISH
+                higherBearish > higherBullish -> Direction.BEARISH
+                else -> Direction.NEUTRAL
+            }
+        } else Direction.NEUTRAL
         if (higherBias != Direction.NEUTRAL && m5Structure.direction != Direction.NEUTRAL &&
             higherBias != m5Structure.direction
         ) {
@@ -434,7 +449,7 @@ object ImageOnlyScenarioEngine {
                 "تحلیل ساعت و روز صرفاً توصیفی است و فقط از آخرین بخش پیوستهٔ M5 تصویر محاسبه شده؛ زمان روز هیچ امتیاز یا جهت معاملاتی ایجاد نمی‌کند.",
                 "منطقهٔ زمانی دسته‌بندی ساعت و روز از تنظیم صریح محور زمانِ همان تصویر M5 گرفته شده؛ پنجره‌های سشن همچنان با منطقه‌های زمانی مستقل IANA محاسبه می‌شوند.",
                 "پنجره‌های توکیو، لندن و نیویورک زمان‌های مرجع عمومی‌اند، نه تقویم تعطیلات یا برنامهٔ معاملاتی بروکر."
-            ) + alignmentWarnings + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
+            ) + previewInputWarnings + alignmentWarnings + usableScreenshots.filterValues { it.segments.size > 1 }.map { (timeframe, data) ->
                 "$timeframe: ${data.segments.size - 1} فاصلهٔ زمانی نامشخص؛ فقط آخرین قطعهٔ پیوسته تحلیل شد و نوع فاصله تعیین نشده است."
             } + listOfNotNull(optionalDailyRejection?.let { "تصویر اختیاری D1 استفاده نشد: $it" }),
             temporalAnalysis = temporalAnalysis
