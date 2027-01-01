@@ -253,11 +253,11 @@ object ChartOcrInspector {
         val normalizedHeader = headerLines.joinToString(" ") { it.text }.uppercase().replace(" ", "").replace("-", "").replace("/", "")
         val symbol = if (Regex("XAUUSD").containsMatchIn(normalizedHeader)) "XAUUSD" else null
         val timeframePatterns = listOf(
-            "M5" to Regex("(?i)(?:^|\\W)M\\s*[5S](?:\\W|$)|(?:^|\\W)5\\s*(?:MIN|M)(?:UTE)?(?:\\W|$)"),
-            "M15" to Regex("(?i)(?:^|\\W)M\\s*15(?:\\W|$)|(?:^|\\W)15\\s*(?:MIN|M)(?:UTE)?(?:\\W|$)"),
-            "H1" to Regex("(?i)(?:^|\\W)H\\s*1(?:\\W|$)|(?:^|\\W)1\\s*(?:H|HR)(?:\\W|$)"),
-            "H4" to Regex("(?i)(?:^|\\W)H\\s*4(?:\\W|$)|(?:^|\\W)4\\s*(?:H|HR)(?:\\W|$)"),
-            "D1" to Regex("(?i)(?:^|\\W)D\\s*1(?:\\W|$)|(?:^|\\W)1\\s*(?:D|DAY)(?:\\W|$)")
+            "M5" to Regex("(?i)M\\s*[5S](?!\\d)|(?<!\\d)5\\s*(?:MIN|M)(?:UTE)?(?![A-Z0-9])"),
+            "M15" to Regex("(?i)M\\s*15(?!\\d)|(?<!\\d)15\\s*(?:MIN|M)(?:UTE)?(?![A-Z0-9])"),
+            "H1" to Regex("(?i)H\\s*1(?!\\d)|(?<!\\d)1\\s*(?:H|HR)(?![A-Z0-9])"),
+            "H4" to Regex("(?i)H\\s*4(?!\\d)|(?<!\\d)4\\s*(?:H|HR)(?![A-Z0-9])"),
+            "D1" to Regex("(?i)D\\s*1(?!\\d)|(?<!\\d)1\\s*(?:D|DAY)(?![A-Z0-9])")
         )
         val timeframe = timeframePatterns.firstOrNull { (_, pattern) -> headerLines.any { pattern.containsMatchIn(it.text) } }?.first
 
