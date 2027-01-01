@@ -5,6 +5,7 @@ import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.BitmapPlotBounds
 import com.moji.xauusd.image.CandlePixelCandidate
 import com.moji.xauusd.image.ScreenshotExtractionCandidate
+import com.moji.xauusd.image.ScreenshotTimestampConvention
 import org.junit.Test
 import kotlin.math.sin
 
@@ -343,6 +344,7 @@ class ImageOnlyScenarioEngineTest {
             sourceImageSha256 = data.sourceImageSha256,
             timeframe = Timeframe.valueOf(timeframe),
             timeAxisZoneId = "UTC",
+            timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
             imageWidthPx = data.imageWidthPx,
             imageHeightPx = data.imageHeightPx,
             plotBounds = BitmapPlotBounds(0, 0, 1000, 700),
@@ -393,6 +395,7 @@ class ImageOnlyScenarioEngineTest {
                 sourceImageSha256 = "e".repeat(64),
                 timeframe = Timeframe.M5,
                 timeAxisZoneId = "UTC",
+                timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
                 imageWidthPx = 1200,
                 imageHeightPx = 800,
                 plotBounds = BitmapPlotBounds(0, 0, 1000, 700),
