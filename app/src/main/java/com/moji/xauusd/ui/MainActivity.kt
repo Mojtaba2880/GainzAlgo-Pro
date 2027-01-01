@@ -45,6 +45,7 @@ import com.moji.xauusd.image.ScreenshotExtractionConfig
 import com.moji.xauusd.image.ScreenshotExtractionCandidate
 import com.moji.xauusd.image.ScreenshotExtractionPipeline
 import com.moji.xauusd.image.ScreenshotPlotBoundsEstimator
+import com.moji.xauusd.image.BitmapPlotBounds
 import com.moji.xauusd.market.Direction
 import com.moji.xauusd.market.ImageOnlyScenarioEngine
 import com.moji.xauusd.market.ImageOnlyScenarioResult
@@ -255,9 +256,10 @@ class MainActivity : ComponentActivity() {
 
         val candidatePreviewReady = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5).all { timeframe ->
             records[timeframe]?.let { record ->
-                ocrResults[timeframe]?.accepted == true &&
-                    store.plotBounds(record) != null &&
-                    store.timeAxisSettings(record) != null
+                ocrResults[timeframe]?.let { assessment ->
+                    automaticPlotBounds(record, assessment) != null &&
+                        store.timeAxisSettings(record) != null
+                } == true
             } == true
         }
         val candidatePreviewButton = Button(this).apply {
@@ -464,7 +466,9 @@ class MainActivity : ComponentActivity() {
                 "این بررسی فقط اجزای رنگیِ کاندیدا را می‌شمارد؛ تأیید کندل یا استخراج OHLC نیست.",
                 11, Color.GRAY, top = 2
             ))
-            val extractionReady = savedBounds != null && timeSettings != null && ocr?.accepted == true
+            val extractionReady = ocr?.let { assessment ->
+                automaticPlotBounds(record, assessment) != null && timeSettings != null
+            } == true
             val extractionButton = Button(this).apply {
                 text = "آزمایش استخراج اولیهٔ OHLC (غیرتأییدشده)"
                 isAllCaps = false
@@ -486,6 +490,29 @@ class MainActivity : ComponentActivity() {
             addView(card)
             setPadding(0, dp(6), 0, 0)
         }
+    }
+
+    /**
+     * Uses a saved per-image rectangle when present; otherwise derives a conservative
+     * proposal from exact OCR axis-label boxes bound to this exact screenshot hash.
+     * The proposal remains candidate-only and never opens AnalysisGate.
+     */
+    private fun automaticPlotBounds(
+        record: ChartImageRecord,
+        assessment: ChartTextAssessment
+    ): BitmapPlotBounds? {
+        store.plotBounds(record)?.let { saved ->
+            return saved.takeIf { it.isInside(record.widthPx, record.heightPx) }
+        }
+        if (!assessment.accepted ||
+            assessment.sourceImageSha256?.equals(record.sha256, ignoreCase = true) != true ||
+            assessment.imageWidthPx != record.widthPx ||
+            assessment.imageHeightPx != record.heightPx
+        ) return null
+        return ScreenshotPlotBoundsEstimator.estimate(assessment)
+            .getOrNull()
+            ?.bounds
+            ?.takeIf { it.isInside(record.widthPx, record.heightPx) }
     }
 
     private fun runGeometryDiagnostic(record: ChartImageRecord) {
@@ -532,7 +559,7 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "تصویر جایگزین شده است؛ استخراج لغو شد.", Toast.LENGTH_LONG).show()
             return
         }
-        val plotBounds = store.plotBounds(record)
+        val plotBounds = automaticPlotBounds(record, assessment)
         val colorProfile = store.colorProfile(record)
         val timeSettings = store.timeAxisSettings(record)
         if (plotBounds == null || timeSettings == null ||
@@ -743,8 +770,10 @@ class MainActivity : ComponentActivity() {
         val required = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
         val missing = required.filter { timeframe ->
             val record = records[timeframe]
-            record == null || ocrResults[timeframe]?.accepted != true ||
-                store.plotBounds(record) == null || store.timeAxisSettings(record) == null
+            val assessment = ocrResults[timeframe]
+            record == null || assessment == null ||
+                automaticPlotBounds(record, assessment) == null ||
+                store.timeAxisSettings(record) == null
         }
         if (missing.isNotEmpty()) {
             Toast.makeText(
@@ -758,7 +787,7 @@ class MainActivity : ComponentActivity() {
         val selected = (listOf(Timeframe.D1) + required).mapNotNull { timeframe ->
             val record = records[timeframe] ?: return@mapNotNull null
             val assessment = ocrResults[timeframe] ?: return@mapNotNull null
-            if (assessment.accepted && store.plotBounds(record) != null &&
+            if (assessment.accepted && automaticPlotBounds(record, assessment) != null &&
                 store.timeAxisSettings(record) != null
             ) record to assessment else null
         }
@@ -879,8 +908,8 @@ class MainActivity : ComponentActivity() {
         check(Looper.myLooper() != Looper.getMainLooper()) {
             "Candidate extraction must run off the Android main thread."
         }
-        val plotBounds = store.plotBounds(record)
-            ?: error("محدودهٔ نمودار ${record.timeframe.name} تعیین نشده است.")
+        val plotBounds = automaticPlotBounds(record, assessment)
+            ?: error("محدودهٔ نمودار ${record.timeframe.name} از OCR دقیق تصویر قابل استخراج نیست؛ انتخاب دستی لازم است.")
         val timeSettings = store.timeAxisSettings(record)
             ?: error("منطقهٔ زمانی و مبنای زمان ${record.timeframe.name} تنظیم نشده است.")
         require(assessment.accepted && assessment.sourceImageSha256.equals(record.sha256, ignoreCase = true)) {
