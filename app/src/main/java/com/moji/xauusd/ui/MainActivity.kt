@@ -49,6 +49,8 @@ import com.moji.xauusd.market.Direction
 import com.moji.xauusd.market.ImageOnlyScenarioEngine
 import com.moji.xauusd.market.ImageOnlyScenarioResult
 import com.moji.xauusd.market.MultiTimeframeEngine
+import com.moji.xauusd.risk.RiskSizingCalculator
+import com.moji.xauusd.risk.RiskSizingInput
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -268,6 +270,17 @@ class MainActivity : ComponentActivity() {
         content.addView(text(
             "این گزارش از OHLC کاندیدا ساخته می‌شود؛ درصدها امتیاز شواهد هستند، نه احتمال برد. تا اعتبارسنجی مستقل، برای معامله قابل استفاده نیست.",
             12, Color.rgb(125, 73, 16), top = 4
+        ))
+
+        val riskSizingButton = Button(this).apply {
+            text = "ماشین‌حساب حجم و مدیریت ریسک"
+            isAllCaps = false
+            setOnClickListener { showRiskSizingDialog() }
+        }
+        content.addView(riskSizingButton, layoutParams(top = 10))
+        content.addView(text(
+            "برای محاسبهٔ لات باید ارزش تیک و حداقل لات/گام لات/حداکثر لاتِ همان حساب بروکر را وارد کنی؛ این مشخصات از برنامه حدس زده نمی‌شوند.",
+            12, Color.DKGRAY, top = 4
         ))
 
         val resetButton = Button(this).apply {
@@ -600,6 +613,139 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }, "screenshot-ohlc-candidate").start()
+    }
+
+    private fun showRiskSizingDialog() {
+        val fields = linkedMapOf<String, android.widget.EditText>()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        val direction = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("خرید (Buy)", "فروش (Sell)")
+            )
+            setSelection(0)
+        }
+        panel.addView(text("جهت معامله", 13, Color.DKGRAY, bold = true))
+        panel.addView(direction, layoutParams(top = 2))
+
+        fun addNumberField(key: String, label: String, defaultValue: String = "") {
+            panel.addView(text(label, 12, Color.DKGRAY, top = 8))
+            val input = android.widget.EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setSingleLine(true)
+                textSize = 15f
+                if (defaultValue.isNotEmpty()) setText(defaultValue)
+                hint = "عدد را وارد کن"
+            }
+            fields[key] = input
+            panel.addView(input, layoutParams(top = 2))
+        }
+
+        addNumberField("balance", "موجودی حساب (به ارز حساب)")
+        addNumberField("riskPercent", "حداکثر ریسک هر معامله (%)", "1")
+        addNumberField("entry", "قیمت ورود XAUUSD")
+        addNumberField("stop", "قیمت حد ضرر")
+        addNumberField("spread", "اسپرد (فاصلهٔ قیمت؛ اگر نمی‌دانی صفر وارد نکن)", "")
+        addNumberField("slippage", "لغزش نامطلوب هر سمت (فاصلهٔ قیمت)", "0")
+        addNumberField("tickSize", "اندازهٔ تیک قرارداد (Tick Size)")
+        addNumberField("tickValue", "ارزش یک تیک برای ۱ لات، به ارز حساب")
+        addNumberField("commission", "کمیسیون رفت‌وبرگشت هر لات، به ارز حساب", "0")
+        addNumberField("swap", "بافر سوآپ هر لات، به ارز حساب", "0")
+        addNumberField("minLot", "حداقل لات بروکر")
+        addNumberField("lotStep", "گام تغییر لات بروکر")
+        addNumberField("maxLot", "حداکثر لات مجاز بروکر")
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(panel)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("محاسبهٔ حجم بر اساس ریسک")
+            .setMessage(
+                "ارزش تیک باید مربوط به همان نماد، نوع حساب و ارز حساب باشد. " +
+                    "اسپرد، لغزش و کمیسیون را هم بر اساس شرایط واقعی حسابت وارد کن. " +
+                    "حجم نهایی همیشه رو به پایین گرد می‌شود تا از سقف ریسک عبور نکند."
+            )
+            .setView(scroll)
+            .setNegativeButton("بستن", null)
+            .setPositiveButton("محاسبه", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                fun number(key: String): Double? = parseUserNumber(fields[key]?.text?.toString().orEmpty())
+                val requiredKeys = listOf(
+                    "balance", "riskPercent", "entry", "stop", "spread", "slippage",
+                    "tickSize", "tickValue", "commission", "swap", "minLot", "lotStep", "maxLot"
+                )
+                val missing = requiredKeys.filter { number(it) == null }
+                if (missing.isNotEmpty()) {
+                    Toast.makeText(this, "همهٔ فیلدهای عددی را با مقدار معتبر کامل کن.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val input = RiskSizingInput(
+                    direction = if (direction.selectedItemPosition == 0) Direction.BULLISH else Direction.BEARISH,
+                    accountBalance = number("balance")!!,
+                    riskPercent = number("riskPercent")!!,
+                    entryPrice = number("entry")!!,
+                    stopPrice = number("stop")!!,
+                    spreadPrice = number("spread")!!,
+                    slippagePricePerSide = number("slippage")!!,
+                    tickSize = number("tickSize")!!,
+                    tickValuePerLot = number("tickValue")!!,
+                    roundTripCommissionPerLot = number("commission")!!,
+                    swapRiskBufferPerLot = number("swap")!!,
+                    minimumLot = number("minLot")!!,
+                    lotStep = number("lotStep")!!,
+                    maximumLot = number("maxLot")!!
+                )
+                val plan = RiskSizingCalculator.calculate(input)
+                val resultText = if (plan.valid) {
+                    buildString {
+                        append("حجم مجاز پیشنهادی: ${"%.2f".format(Locale.ROOT, plan.suggestedLotSize)} لات\n")
+                        append("بودجهٔ ریسک: ${"%.2f".format(Locale.ROOT, plan.riskBudget)}\n")
+                        append("زیان برآوردی در حد ضرر با هزینه‌ها: ${"%.2f".format(Locale.ROOT, plan.estimatedLossAtStop)}\n")
+                        append("ریسک واقعی: ${"%.3f".format(Locale.ROOT, plan.estimatedRiskPercent)}٪\n")
+                        append("فاصلهٔ حد ضرر: ${"%.2f".format(Locale.ROOT, plan.stopDistancePrice)}\n")
+                        append("هزینهٔ قیمتی لحاظ‌شده: ${"%.2f".format(Locale.ROOT, plan.executionBufferPrice)}")
+                        if (plan.cappedByMaximumLot) {
+                            append("\nحجم به‌علت سقف بروکر محدود شده است.")
+                        }
+                    }
+                } else {
+                    "محاسبه رد شد؛ معامله با این ورودی‌ها مجاز نیست:\n" + plan.errors.joinToString("\n")
+                }
+                AlertDialog.Builder(this)
+                    .setTitle(if (plan.valid) "برنامهٔ ریسک محاسبه شد" else "حجم قابل‌استفاده نیست")
+                    .setMessage(resultText + "\n\nاین مقدار تخمین ریاضی بر اساس ورودی‌های توست؛ صحت ارزش تیک و هزینه‌ها باید از مشخصات همان بروکر تأیید شود.")
+                    .setPositiveButton("باشه", null)
+                    .show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun parseUserNumber(raw: String): Double? {
+        val normalizedDigits = raw.trim()
+            .replace('۰', '0').replace('۱', '1').replace('۲', '2').replace('۳', '3')
+            .replace('۴', '4').replace('۵', '5').replace('۶', '6').replace('۷', '7')
+            .replace('۸', '8').replace('۹', '9')
+            .replace('٠', '0').replace('١', '1').replace('٢', '2').replace('٣', '3')
+            .replace('٤', '4').replace('٥', '5').replace('٦', '6').replace('٧', '7')
+            .replace('٨', '8').replace('٩', '9')
+            .replace(" ", "")
+        val canonical = if (normalizedDigits.contains('.') && normalizedDigits.contains(',')) {
+            normalizedDigits.replace(",", "")
+        } else {
+            normalizedDigits.replace(',', '.')
+        }
+        return canonical.toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 
     /**
