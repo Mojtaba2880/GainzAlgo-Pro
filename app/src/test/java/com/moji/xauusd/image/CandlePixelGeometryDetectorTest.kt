@@ -262,6 +262,46 @@ class CandlePixelGeometryDetectorTest {
         assertTrue(inferred.directionByRgb.values.contains(CandlePixelDirection.BEARISH))
     }
 
+    @Test fun rejectsSameHueAnnotationThatConnectsSeparateCandlesInsteadOfInventingTheirBoundaries() {
+        val width = 100
+        val height = 60
+        val pixels = canvas(width, height)
+        // Two bearish candles become one connected component because a red drawing
+        // annotation bridges them. The detector must reject the merged region rather
+        // than split it into two guessed candles.
+        paint(pixels, width, 10, 14, 20, 30, bearishColor)
+        paint(pixels, width, 12, 12, 15, 35, bearishColor)
+        paint(pixels, width, 55, 59, 18, 28, bearishColor)
+        paint(pixels, width, 57, 57, 12, 34, bearishColor)
+        paint(pixels, width, 14, 55, 24, 24, bearishColor)
+        // A separate valid green candle remains detectable, but the rejected group
+        // means exact visible-candle count cannot be claimed for this screenshot.
+        paint(pixels, width, 75, 79, 20, 30, bullishColor)
+        paint(pixels, width, 77, 77, 15, 35, bullishColor)
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 95, 55
+        )
+
+        assertEquals(1, result.candidates.size)
+        assertEquals(bullishColor and 0x00ffffff, result.candidates.single().dominantRgb)
+        assertEquals(1, result.rejectedColumnGroups)
+    }
+
+    @Test fun rejectsOnePixelWideVerticalBarsBecauseBodyAndWickCannotBeDistinguished() {
+        val width = 40
+        val height = 40
+        val pixels = canvas(width, height)
+        paint(pixels, width, 12, 12, 8, 28, bullishColor)
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 37, 37
+        )
+
+        assertTrue(result.candidates.isEmpty())
+        assertEquals(1, result.rejectedColumnGroups)
+    }
+
     @Test fun rejectsOverwideChromaticRegionsInsteadOfCallingThemCandles() {
         val width = 60
         val height = 40
