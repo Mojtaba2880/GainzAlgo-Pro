@@ -66,10 +66,12 @@ class CandlePixelColorProfileInferenceTest {
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("insufficient contrast"))
     }
 
-    @Test fun rejectsSingleDirectionPalette() {
+    @Test fun acceptsSingleDirectionPaletteWhenEveryObservedColorIsUnambiguous() {
         val result = CandlePixelColorProfileInference.infer(
             listOf(candle(0x20c060), candle(0x27bb64))
-        )
-        assertTrue(result.isFailure)
+        ).getOrThrow()
+
+        assertEquals(2, result.directionByRgb.size)
+        assertTrue(result.directionByRgb.values.all { it == CandlePixelDirection.BULLISH })
     }
 }
