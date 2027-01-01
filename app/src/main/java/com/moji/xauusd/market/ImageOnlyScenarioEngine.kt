@@ -245,24 +245,34 @@ object ImageOnlyScenarioEngine {
         // failures caused by bar-open/bar-close labels, chart timezone settings or capture lag.
         val unalignedTimeframes = linkedSetOf<String>()
         val alignmentWarnings = mutableListOf<String>()
-        val referenceM5Time = usableScreenshots["M5"]?.candles?.lastOrNull()?.epochMillis
-        if (referenceM5Time != null) {
-            (requiredTimeframes.filter { it != "M5" } + listOf("D1").filter { it in usableScreenshots })
-                .forEach { timeframe ->
-                    val latest = usableScreenshots[timeframe]?.candles?.lastOrNull()?.epochMillis
-                    val tolerance = timeframeIntervalMillis(timeframe)
-                    if (latest != null && tolerance != null) {
-                        val difference = runCatching {
-                            Math.subtractExact(referenceM5Time, latest).let {
-                                if (it == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(it)
+        if (candidatePreview) {
+            // Candidate timestamps are deliberately relative ordering coordinates, not chart
+            // timestamps. Keep higher-timeframe structures visible, but never claim they are
+            // synchronized with M5 or include them in a combined directional vote.
+            unalignedTimeframes += usableScreenshots.keys.filter { it != "M5" }
+            if (unalignedTimeframes.isNotEmpty()) {
+                alignmentWarnings += "زمان واقعی تایم‌فریم‌ها از تصویر قابل‌تأیید نیست؛ ساختار تایم‌فریم‌های بالاتر جداگانه نمایش داده می‌شود و در رأی ترکیبی با M5 دخالت ندارد."
+            }
+        } else {
+            val referenceM5Time = usableScreenshots["M5"]?.candles?.lastOrNull()?.epochMillis
+            if (referenceM5Time != null) {
+                (requiredTimeframes.filter { it != "M5" } + listOf("D1").filter { it in usableScreenshots })
+                    .forEach { timeframe ->
+                        val latest = usableScreenshots[timeframe]?.candles?.lastOrNull()?.epochMillis
+                        val tolerance = timeframeIntervalMillis(timeframe)
+                        if (latest != null && tolerance != null) {
+                            val difference = runCatching {
+                                Math.subtractExact(referenceM5Time, latest).let {
+                                    if (it == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(it)
+                                }
+                            }.getOrElse { Long.MAX_VALUE }
+                            if (difference > tolerance) {
+                                unalignedTimeframes += timeframe
+                                alignmentWarnings += "زمان آخرین کندل $timeframe با M5 حدود ${difference / 60_000L} دقیقه اختلاف دارد؛ ساختار این تایم‌فریم جداگانه خوانده می‌شود، اما در رأی ترکیبی جهت بازار استفاده نمی‌شود."
                             }
-                        }.getOrElse { Long.MAX_VALUE }
-                        if (difference > tolerance) {
-                            unalignedTimeframes += timeframe
-                            alignmentWarnings += "زمان آخرین کندل $timeframe با M5 حدود ${difference / 60_000L} دقیقه اختلاف دارد؛ ساختار این تایم‌فریم جداگانه خوانده می‌شود، اما در رأی ترکیبی جهت بازار استفاده نمی‌شود."
                         }
                     }
-                }
+            }
         }
         if (errors.isNotEmpty()) return ImageOnlyScenarioResult.Rejected(errors.distinct())
 

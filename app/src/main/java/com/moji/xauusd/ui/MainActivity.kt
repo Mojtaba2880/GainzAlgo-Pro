@@ -429,10 +429,27 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { showColorProfileSelector(record) }
             }
             card.addView(selectColors, layoutParams(top = 4))
+            val ownTimeSettings = store.timeAxisSettings(record)
+            val inheritedTimeSettings = if (ownTimeSettings == null) {
+                store.inheritedTimeAxisSettings(record)
+            } else null
+            val timeSettings = ownTimeSettings ?: inheritedTimeSettings ?: effectiveTimeAxisSettings(record)
+            val automaticTimeSettings = ownTimeSettings == null && inheritedTimeSettings == null
             card.addView(text(
-                "زمان واقعی یا منطقهٔ زمانی از تصویر حدس زده نمی‌شود؛ تحلیل بر اساس ترتیب کندل‌های قابل‌مشاهده انجام می‌شود.",
+                if (automaticTimeSettings) {
+                    "زمان محور به‌صورت خودکار از برچسب‌های خود تصویر خوانده می‌شود؛ زمان نمودار بدون تبدیل منطقهٔ زمانی و با مبنای آغاز کندل نگهداری می‌شود."
+                } else {
+                    "مبنای زمان: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}" +
+                        if (ownTimeSettings == null) " · هماهنگ‌شده با تصویر دیگر" else " · تنظیم اختصاصی همین تصویر"
+                },
                 12, Color.rgb(40, 100, 65), top = 5
             ))
+            val timeButton = Button(this).apply {
+                text = if (automaticTimeSettings) "تنظیم دستی زمان (اختیاری)" else "اصلاح تنظیمات زمان"
+                isAllCaps = false
+                setOnClickListener { showTimeAxisSettings(record) }
+            }
+            card.addView(timeButton, layoutParams(top = 4))
             val geometryButton = Button(this).apply {
                 text = "آزمایش هندسهٔ پیکسلی نمودار"
                 isAllCaps = false
@@ -446,7 +463,7 @@ class MainActivity : ComponentActivity() {
                 11, Color.GRAY, top = 2
             ))
             val extractionReady = ocr?.let { assessment ->
-                automaticPlotBounds(record, assessment) != null
+                automaticPlotBounds(record, assessment) != null && timeSettings != null
             } == true
             val extractionButton = Button(this).apply {
                 text = "آزمایش استخراج اولیهٔ OHLC (غیرتأییدشده)"
@@ -596,7 +613,7 @@ class MainActivity : ComponentActivity() {
                             colorProfile = colorProfile,
                             timeframeDurationMillis = barDurationMillis,
                             zoneId = ZoneId.of("UTC"),
-                            timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
+                            timestampConvention = timeSettings.timestampConvention,
                             // The image diagonal is only a permissive diagnostic ceiling.
                             // It is not a production calibration tolerance or a verification criterion.
                             maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
@@ -987,7 +1004,7 @@ class MainActivity : ComponentActivity() {
                     colorProfile = store.colorProfile(record),
                     timeframeDurationMillis = duration,
                     zoneId = ZoneId.of("UTC"),
-                    timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
+                    timestampConvention = timeSettings.timestampConvention,
                     // Permissive diagnostic ceiling only; not a calibrated accuracy threshold.
                     maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
                     maximumTimeResidualPixels = 2.0
