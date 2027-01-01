@@ -74,11 +74,15 @@ class ScreenshotOhlcPixelMapperTest {
     @Test fun mapsEdgeCandlesOnlyWithinBoundedPlotAndAxisCoverage() {
         val green = 0x20C060
         val profile = CandlePixelColorProfile(mapOf(green to CandlePixelDirection.BULLISH))
-        val edgeCandidate = candidate(10, 14).copy(
+        val edgeCandidate = CandlePixelCandidate(
+            left = 10,
+            right = 14,
             highY = 480,
             lowY = 550,
             bodyTopY = 500,
-            bodyBottomY = 530
+            bodyBottomY = 530,
+            dominantRgb = green,
+            chromaticPixelCount = 40
         )
         val plot = BitmapPlotBounds(left = 0, top = 90, right = 100, bottom = 550)
 
