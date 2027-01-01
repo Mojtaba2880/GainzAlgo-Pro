@@ -217,10 +217,26 @@ object CandlePixelGeometryDetector {
             emptyList(), rejectedComponents,
             "No unambiguous chromatic candle bodies were detected in the selected plot area."
         )
-        if (ordered.zipWithNext().any { (a, b) -> a.right >= b.left }) {
-            return rejected("Detected candle components overlap; no candidates are accepted.")
+        // A horizontally overlapping pair is ambiguous: it may be a drawing annotation,
+        // two stacked components, or merged candle geometry. Reject only the conflicting
+        // components; keep independently separated candidates from the same screenshot.
+        val overlaps = BooleanArray(ordered.size)
+        for (index in 0 until ordered.lastIndex) {
+            if (ordered[index].right >= ordered[index + 1].left) {
+                overlaps[index] = true
+                overlaps[index + 1] = true
+            }
         }
-        return CandlePixelDetectionResult(ordered, rejectedComponents, null)
+        val safeCandidates = ordered.filterIndexed { index, _ -> !overlaps[index] }
+        rejectedComponents += overlaps.count { it }
+        if (safeCandidates.isEmpty()) {
+            return CandlePixelDetectionResult(
+                emptyList(),
+                rejectedComponents,
+                "Detected candle components overlap; no unambiguous candidates remain."
+            )
+        }
+        return CandlePixelDetectionResult(safeCandidates, rejectedComponents, null)
     }
 
     private fun rejected(reason: String) = CandlePixelDetectionResult(emptyList(), 0, reason)
