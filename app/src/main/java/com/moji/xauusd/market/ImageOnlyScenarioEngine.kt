@@ -221,8 +221,11 @@ object ImageOnlyScenarioEngine {
                 val latest = usableScreenshots[timeframe]?.candles?.lastOrNull()?.epochMillis
                 val tolerance = timeframeIntervalMillis(timeframe)
                 if (latest != null && tolerance != null) {
-                    val difference = runCatching { kotlin.math.abs(Math.subtractExact(referenceM5Time, latest)) }
-                        .getOrElse { Long.MAX_VALUE }
+                    val difference = runCatching {
+                        Math.subtractExact(referenceM5Time, latest).let {
+                            if (it == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(it)
+                        }
+                    }.getOrElse { Long.MAX_VALUE }
                     if (difference > tolerance) {
                         errors += "زمان آخرین کندل $timeframe با M5 هم‌تراز نیست؛ اختلاف ${difference / 60_000L} دقیقه است. این تصاویر برای تحلیل چندتایم‌فریمی هم‌زمان نیستند."
                     }
@@ -463,7 +466,9 @@ object ImageOnlyScenarioEngine {
         if (!data.lastVisibleCandleClosed) return "آخرین کندل قابل‌مشاهده بسته نشده است."
         if (m5ReferenceTime != null && data.candles.isNotEmpty()) {
             val difference = runCatching {
-                kotlin.math.abs(Math.subtractExact(m5ReferenceTime, data.candles.last().epochMillis))
+                Math.subtractExact(m5ReferenceTime, data.candles.last().epochMillis).let {
+                    if (it == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(it)
+                }
             }.getOrElse { Long.MAX_VALUE }
             if (difference > 24L * 60L * 60L * 1000L) {
                 return "زمان آخرین کندل D1 با M5 هم‌راستا نیست؛ تصویر روزانهٔ قدیمی نادیده گرفته شد."
