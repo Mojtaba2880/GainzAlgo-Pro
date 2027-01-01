@@ -63,6 +63,26 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
+          # AGP's debug signer on this minSdk/build-tools combination emitted v2
+          # only even with enableV1Signing=true. Re-sign the final APK explicitly
+          # with both schemes so the artifact that gets uploaded is the verified one.
+          CI_KEYSTORE="$RUNNER_TEMP/gainz-ci-debug.keystore"
+          keytool -genkeypair -noprompt \
+            -keystore "$CI_KEYSTORE" \
+            -storepass android -keypass android \
+            -alias androiddebugkey \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$CI_KEYSTORE" \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --out "$RUNNER_TEMP/app-debug-signed.apk" \
+            "$APK"
+          mv "$RUNNER_TEMP/app-debug-signed.apk" "$APK"
           SIGNATURE_REPORT="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$SIGNATURE_REPORT"
           grep -Fq "Verified using v1 scheme (JAR signing): true" <<<"$SIGNATURE_REPORT"
