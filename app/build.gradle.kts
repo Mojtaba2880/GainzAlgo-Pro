@@ -21,7 +21,7 @@ android {
     // No personal keystore, password, API key, or CI secret is required.
     signingConfigs {
         getByName("debug") {
-            enableV1Signing = true
+            enableV1Signing = false
             enableV2Signing = true
         }
     }
