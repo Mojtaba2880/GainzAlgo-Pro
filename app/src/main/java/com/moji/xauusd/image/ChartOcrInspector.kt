@@ -39,7 +39,11 @@ data class PriceAxisAnchor(
     val yCenterPx: Int,
     val side: PriceAxisSide,
     val sourceText: String,
-    val positionMethod: AxisAnchorPositionMethod
+    val positionMethod: AxisAnchorPositionMethod,
+    val labelLeftPx: Int? = null,
+    val labelTopPx: Int? = null,
+    val labelRightPx: Int? = null,
+    val labelBottomPx: Int? = null
 )
 
 data class TimeAxisAnchor(
@@ -48,7 +52,11 @@ data class TimeAxisAnchor(
     val yCenterPx: Int,
     val kind: TimeAxisLabelKind,
     val sourceText: String,
-    val positionMethod: AxisAnchorPositionMethod
+    val positionMethod: AxisAnchorPositionMethod,
+    val labelLeftPx: Int? = null,
+    val labelTopPx: Int? = null,
+    val labelRightPx: Int? = null,
+    val labelBottomPx: Int? = null
 )
 
 data class ChartTextAssessment(
@@ -202,10 +210,22 @@ object ChartOcrInspector {
             imageWidthPx = sourceWidthPx,
             imageHeightPx = sourceHeightPx,
             priceAxisAnchors = priceAxisAnchors.map {
-                it.copy(xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx))
+                it.copy(
+                    xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx),
+                    labelLeftPx = it.labelLeftPx?.let(::x),
+                    labelTopPx = it.labelTopPx?.let(::y),
+                    labelRightPx = it.labelRightPx?.let(::x),
+                    labelBottomPx = it.labelBottomPx?.let(::y)
+                )
             },
             timeAxisAnchors = timeAxisAnchors.map {
-                it.copy(xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx))
+                it.copy(
+                    xCenterPx = x(it.xCenterPx), yCenterPx = y(it.yCenterPx),
+                    labelLeftPx = it.labelLeftPx?.let(::x),
+                    labelTopPx = it.labelTopPx?.let(::y),
+                    labelRightPx = it.labelRightPx?.let(::x),
+                    labelBottomPx = it.labelBottomPx?.let(::y)
+                )
             }
         )
     }
@@ -250,21 +270,33 @@ object ChartOcrInspector {
             nearSideAxis && insidePriceScale
         }
         val timeAxisLines = chartLines.filter { it.top >= imageHeight * 0.82 }
-        fun matchCenter(
+        data class MatchLocation(
+            val xCenter: Int,
+            val method: AxisAnchorPositionMethod,
+            val leftPx: Int?,
+            val topPx: Int?,
+            val rightPx: Int?,
+            val bottomPx: Int?
+        )
+
+        fun matchLocation(
             line: OcrLine,
             start: Int,
             endExclusive: Int,
             matchCount: Int
-        ): Pair<Int, AxisAnchorPositionMethod> {
+        ): MatchLocation {
             val matchedText = line.text.substring(start, endExclusive).trim()
             if (matchCount <= 1 && matchedText == line.text.trim()) {
-                return (((line.left + line.right) / 2).coerceIn(0, imageWidth - 1)) to
-                    AxisAnchorPositionMethod.OCR_LINE_CENTER
+                return MatchLocation(
+                    ((line.left + line.right) / 2).coerceIn(0, imageWidth - 1),
+                    AxisAnchorPositionMethod.OCR_LINE_CENTER,
+                    line.left.coerceIn(0, imageWidth - 1),
+                    line.top.coerceIn(0, imageHeight - 1),
+                    line.right.coerceIn(0, imageWidth - 1),
+                    line.bottom.coerceIn(0, imageHeight - 1)
+                )
             }
 
-            // ML Kit exposes exact boxes for individual OCR elements. Use their union
-            // for a token or composite date-time label instead of estimating a character
-            // offset inside the much wider line box.
             val elementRanges = mutableListOf<Pair<IntRange, OcrElementBox>>()
             var searchFrom = 0
             line.elements.forEach { element ->
@@ -289,19 +321,26 @@ object ChartOcrInspector {
                     .filter { !line.text[it].isWhitespace() }
                     .all { it in coveredCharacters }
                 if (allLabelCharactersCovered) {
-                    val left = relevantElements.minOf { it.second.left }
-                    val right = relevantElements.maxOf { it.second.right }
-                    return ((left + right) / 2).coerceIn(0, imageWidth - 1) to
-                        AxisAnchorPositionMethod.OCR_LINE_CENTER
+                    val left = relevantElements.minOf { it.second.left }.coerceIn(0, imageWidth - 1)
+                    val top = relevantElements.minOf { it.second.top }.coerceIn(0, imageHeight - 1)
+                    val right = relevantElements.maxOf { it.second.right }.coerceIn(0, imageWidth - 1)
+                    val bottom = relevantElements.maxOf { it.second.bottom }.coerceIn(0, imageHeight - 1)
+                    return MatchLocation(
+                        (left + right) / 2,
+                        AxisAnchorPositionMethod.OCR_LINE_CENTER,
+                        left, top, right, bottom
+                    )
                 }
             }
 
-            // The line box is not sufficient to locate one of several tokens. Keep the
-            // legacy estimate explicitly marked so calibrators continue rejecting it.
             val textLength = line.text.length.coerceAtLeast(1)
             val fraction = ((start + endExclusive) / 2.0 / textLength).coerceIn(0.0, 1.0)
-            return (line.left + (line.right - line.left) * fraction).toInt()
-                .coerceIn(0, imageWidth - 1) to AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE
+            val estimatedX = (line.left + (line.right - line.left) * fraction).toInt()
+                .coerceIn(0, imageWidth - 1)
+            return MatchLocation(
+                estimatedX, AxisAnchorPositionMethod.TEXT_OFFSET_ESTIMATE,
+                null, null, null, null
+            )
         }
 
         val priceAxisAnchors = priceLines.flatMap { line ->
@@ -314,7 +353,7 @@ object ChartOcrInspector {
                     line.right >= imageWidth * 0.90 -> PriceAxisSide.RIGHT
                     else -> return@mapNotNull null
                 }
-                val (xCenter, positionMethod) = matchCenter(
+                val (xCenter, positionMethod, labelLeftPx, labelTopPx, labelRightPx, labelBottomPx) = matchLocation(
                     line, match.range.first, match.range.last + 1, matches.size
                 )
                 PriceAxisAnchor(
@@ -324,7 +363,11 @@ object ChartOcrInspector {
                     yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                     side = side,
                     sourceText = line.text,
-                    positionMethod = positionMethod
+                    positionMethod = positionMethod,
+                    labelLeftPx = labelLeftPx,
+                    labelTopPx = labelTopPx,
+                    labelRightPx = labelRightPx,
+                    labelBottomPx = labelBottomPx
                 )
             }
         }.distinctBy { Triple(it.value, it.yCenterPx, it.side) }
@@ -341,20 +384,24 @@ object ChartOcrInspector {
                         val clockMatch = clockMatches[index]
                         val start = minOf(dateMatch.range.first, clockMatch.range.first)
                         val end = maxOf(dateMatch.range.last, clockMatch.range.last) + 1
-                        val (xCenter, method) = matchCenter(line, start, end, pairCount)
+                        val (xCenter, method, labelLeftPx, labelTopPx, labelRightPx, labelBottomPx) = matchLocation(line, start, end, pairCount)
                         TimeAxisAnchor(
                             label = "${dateMatch.value} ${clockMatch.value}",
                             xCenterPx = xCenter,
                             yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                             kind = TimeAxisLabelKind.DATE_TIME,
                             sourceText = line.text,
-                            positionMethod = method
+                            positionMethod = method,
+                            labelLeftPx = labelLeftPx,
+                            labelTopPx = labelTopPx,
+                            labelRightPx = labelRightPx,
+                            labelBottomPx = labelBottomPx
                         )
                     }
                 }
                 dateMatches.isNotEmpty() && clockMatches.isNotEmpty() -> {
                     val dateAnchors = dateMatches.map { match ->
-                        val (xCenter, method) = matchCenter(
+                        val (xCenter, method, labelLeftPx, labelTopPx, labelRightPx, labelBottomPx) = matchLocation(
                             line, match.range.first, match.range.last + 1, dateMatches.size
                         )
                         TimeAxisAnchor(
@@ -363,11 +410,15 @@ object ChartOcrInspector {
                             yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                             kind = TimeAxisLabelKind.DATE,
                             sourceText = line.text,
-                            positionMethod = method
+                            positionMethod = method,
+                            labelLeftPx = labelLeftPx,
+                            labelTopPx = labelTopPx,
+                            labelRightPx = labelRightPx,
+                            labelBottomPx = labelBottomPx
                         )
                     }
                     val clockAnchors = clockMatches.map { match ->
-                        val (xCenter, method) = matchCenter(
+                        val (xCenter, method, labelLeftPx, labelTopPx, labelRightPx, labelBottomPx) = matchLocation(
                             line, match.range.first, match.range.last + 1, clockMatches.size
                         )
                         TimeAxisAnchor(
@@ -376,13 +427,17 @@ object ChartOcrInspector {
                             yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                             kind = TimeAxisLabelKind.CLOCK,
                             sourceText = line.text,
-                            positionMethod = method
+                            positionMethod = method,
+                            labelLeftPx = labelLeftPx,
+                            labelTopPx = labelTopPx,
+                            labelRightPx = labelRightPx,
+                            labelBottomPx = labelBottomPx
                         )
                     }
                     dateAnchors + clockAnchors
                 }
                 dateMatches.isNotEmpty() -> dateMatches.map { match ->
-                    val (xCenter, method) = matchCenter(
+                    val (xCenter, method, labelLeftPx, labelTopPx, labelRightPx, labelBottomPx) = matchLocation(
                         line, match.range.first, match.range.last + 1, dateMatches.size
                     )
                     TimeAxisAnchor(
@@ -391,11 +446,15 @@ object ChartOcrInspector {
                         yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                         kind = TimeAxisLabelKind.DATE,
                         sourceText = line.text,
-                        positionMethod = method
+                        positionMethod = method,
+                        labelLeftPx = labelLeftPx,
+                        labelTopPx = labelTopPx,
+                        labelRightPx = labelRightPx,
+                        labelBottomPx = labelBottomPx
                     )
                 }
                 else -> clockMatches.map { match ->
-                    val (xCenter, method) = matchCenter(
+                    val (xCenter, method, labelLeftPx, labelTopPx, labelRightPx, labelBottomPx) = matchLocation(
                         line, match.range.first, match.range.last + 1, clockMatches.size
                     )
                     TimeAxisAnchor(
@@ -404,7 +463,11 @@ object ChartOcrInspector {
                         yCenterPx = ((line.top + line.bottom) / 2).coerceIn(0, imageHeight - 1),
                         kind = TimeAxisLabelKind.CLOCK,
                         sourceText = line.text,
-                        positionMethod = method
+                        positionMethod = method,
+                        labelLeftPx = labelLeftPx,
+                        labelTopPx = labelTopPx,
+                        labelRightPx = labelRightPx,
+                        labelBottomPx = labelBottomPx
                     )
                 }
             }
