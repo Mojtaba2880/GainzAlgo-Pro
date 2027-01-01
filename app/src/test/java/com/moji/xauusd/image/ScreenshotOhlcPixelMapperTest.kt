@@ -95,7 +95,7 @@ class ScreenshotOhlcPixelMapperTest {
         val mapped = ScreenshotOhlcPixelMapper.map(
             listOf(edgeCandidate), profile, calibration(), plotBounds = plot
         )
-        assertTrue(mapped.exceptionOrNull()?.message ?: "edge candle should map", mapped.isSuccess)
+        assertTrue(mapped.isSuccess)
         assertEquals(2397.75, mapped.getOrThrow().single().low, 1e-8)
 
         // Even when the selected plot is larger, extrapolation beyond the half-tick margin fails.
