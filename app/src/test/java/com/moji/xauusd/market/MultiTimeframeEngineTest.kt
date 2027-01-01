@@ -26,6 +26,24 @@ class MultiTimeframeEngineTest {
         assertTrue(result.structures.containsKey("M5"))
     }
 
+    @Test fun partialPreviewRequiresM5ButAllowsMissingOrInvalidHigherTimeframes() {
+        val result = MultiTimeframeEngine.analyze(
+            mapOf(
+                "H4" to series(5, 0.1),
+                "M5" to series(40, 0.1)
+            ),
+            allowPartialHigherTimeframes = true
+        )
+
+        assertTrue("Partial preview should retain readable M5: $result", result.valid)
+        assertTrue(result.structures.containsKey("M5"))
+        assertFalse(result.structures.containsKey("H4"))
+        assertTrue(result.warnings.any { it.contains("H4") })
+        assertTrue(result.warnings.any { it.contains("H1") && it.contains("موجود نیست") })
+        assertTrue(result.warnings.any { it.contains("M15") && it.contains("موجود نیست") })
+    }
+
+
     @Test fun invalidOptionalDailyStructureDoesNotBlockRequiredMtf() {
         val data = mapOf(
             "D1" to series(5, 0.1),
