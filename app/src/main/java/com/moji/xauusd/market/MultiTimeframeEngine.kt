@@ -15,7 +15,9 @@ data class MultiTimeframeContext(
     val conflictingTimeframes: List<String>,
     val valid: Boolean,
     val errors: List<String>,
-    val note: String
+    val note: String,
+    /** Optional D1 input that was malformed or insufficient is ignored, not fatal. */
+    val warnings: List<String> = emptyList()
 )
 
 /**
@@ -27,6 +29,7 @@ object MultiTimeframeEngine {
 
     fun analyze(candles: Map<String, List<Candle>>): MultiTimeframeContext {
         val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
         listOf("H4", "H1", "M15", "M5").filter { candles[it].isNullOrEmpty() }
             .forEach { errors += "دادهٔ $it موجود نیست." }
         val structures = linkedMapOf<String, TimeframeStructure>()
@@ -34,7 +37,12 @@ object MultiTimeframeEngine {
             val series = candles[timeframe] ?: return@forEach
             val result = MarketStructureEngine.analyze(series)
             if (!result.dataValid) {
-                errors += "$timeframe: ${result.validationErrors.joinToString()}"
+                val reason = "$timeframe: ${result.validationErrors.joinToString()}"
+                if (timeframe == "D1") {
+                    warnings += "D1 اختیاری نادیده گرفته شد: ${result.validationErrors.joinToString()}"
+                } else {
+                    errors += reason
+                }
             } else {
                 structures[timeframe] = TimeframeStructure(
                     timeframe, result.direction, result.latestConfirmedSwingHigh,
@@ -49,7 +57,8 @@ object MultiTimeframeEngine {
         val m5 = structures["M5"]?.direction ?: Direction.NEUTRAL
         return MultiTimeframeContext(
             structures, bias, m5, conflicts, errors.isEmpty(), errors,
-            "هم‌راستایی تایم‌فریم‌ها فقط زمینهٔ تحلیل است؛ هیچ رأی یا احتمال مستقلی ایجاد نمی‌کند. ورود فقط روی M5 ارزیابی می‌شود."
+            "هم‌راستایی تایم‌فریم‌ها فقط زمینهٔ تحلیل است؛ هیچ رأی یا احتمال مستقلی ایجاد نمی‌کند. ورود فقط روی M5 ارزیابی می‌شود.",
+            warnings
         )
     }
 }
