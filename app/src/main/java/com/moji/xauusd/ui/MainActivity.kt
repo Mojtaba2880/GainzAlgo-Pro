@@ -619,6 +619,9 @@ class MainActivity : ComponentActivity() {
                         append("\nباقی‌ماندهٔ محور قیمت: ${"%.3f".format(Locale.ROOT, candidate.priceAxisResidualPixels)} پیکسل")
                         append("\nباقی‌ماندهٔ محور زمان: ${"%.3f".format(Locale.ROOT, candidate.timeAxisResidualPixels)} پیکسل")
                         append("\nبخش‌های پیوستهٔ کندل‌های دیده‌شده: ${candidate.segments.size}")
+                        append("\nکندل‌های ناقصِ کنارگذاشته‌شده: ${candidate.incompleteCandleCount}")
+                        append("\nاجزای رنگی مبهمِ کنارگذاشته‌شده: ${candidate.ignoredAmbiguousComponentCount}")
+                        candidate.warnings.forEach { warning -> append("\nهشدار تشخیص: $warning") }
                         append("\nوقفه‌های زمانیِ نامشخص: ${candidate.timeGaps.size}")
                         candidate.timeGaps.forEachIndexed { index, gap ->
                             append("\nوقفه ${index + 1}: ${gap.unobservedBarIntervals} بازهٔ کندلیِ مشاهده‌نشده")
@@ -862,6 +865,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         append("\n$dailyStatus\n")
+                        val extractionWarnings = candidates.entries.flatMap { (timeframe, candidate) ->
+                            candidate.warnings.map { "$timeframe: $it" }
+                        }
+                        if (extractionWarnings.isNotEmpty()) {
+                            append("\nهشدارهای موضعیِ تشخیص تصویر: ${extractionWarnings.joinToString("؛ ")}\n")
+                        }
                         if (mtf.warnings.isNotEmpty()) {
                             append("\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\n")
                         }
