@@ -54,7 +54,7 @@ class ScreenshotPlotBoundsEstimatorTest {
         )
     }
 
-    @Test fun proposesPlotFromPriceScaleWithoutTimeAxisBoxes() {
+    @Test fun proposesPlotInsidePriceAndTimeAxesFromExactOcrBoxes() {
         val result = ScreenshotPlotBoundsEstimator.estimate(assessment())
         assertTrue(result.exceptionOrNull()?.message.orEmpty(), result.isSuccess)
         val proposal = result.getOrThrow()
@@ -64,7 +64,7 @@ class ScreenshotPlotBoundsEstimatorTest {
         assertTrue(proposal.bounds.top < 200)
         assertTrue(proposal.bounds.bottom < 850)
         assertEquals(3, proposal.priceAnchorCount)
-        assertEquals(0, proposal.timeAnchorCount)
+        assertEquals(3, proposal.timeAnchorCount)
     }
 
     @Test fun proposesPlotForLeftPriceScale() {
@@ -98,9 +98,9 @@ class ScreenshotPlotBoundsEstimatorTest {
         assertTrue(result.isFailure)
     }
 
-    @Test fun estimatesPlotWhenTimeAxisLabelsAreAbsent() {
-        val withoutTime = assessment().copy(timeAxisAnchors = emptyList())
-        val result = ScreenshotPlotBoundsEstimator.estimate(withoutTime)
-        assertTrue(result.exceptionOrNull()?.message.orEmpty(), result.isSuccess)
+    @Test fun rejectsInsufficientOcrEvidence() {
+        val incomplete = assessment().copy(timeAxisAnchors = emptyList())
+        val result = ScreenshotPlotBoundsEstimator.estimate(incomplete)
+        assertTrue(result.isFailure)
     }
 }

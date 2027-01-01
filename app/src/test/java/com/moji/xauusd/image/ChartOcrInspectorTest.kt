@@ -185,7 +185,7 @@ class ChartOcrInspectorTest {
     }
 
     @Test
-    fun acceptsChartsWithoutReliableDateTimeAxisLabels() {
+    fun rejectsYearlessOrImpossibleIntradayDateLabelsBeforeCalibration() {
         fun assessmentWithTicks(ticks: List<String>): ChartTextAssessment {
             return ChartOcrInspector.assess(
                 listOf(
@@ -208,14 +208,14 @@ class ChartOcrInspectorTest {
             listOf("31 Feb 2026 10:00", "01 Mar 2026 10:05", "02 Mar 2026 10:10")
         )
 
-        assertTrue(yearless.rejectionReasons.joinToString(), yearless.accepted)
-        assertTrue(impossibleDate.rejectionReasons.joinToString(), impossibleDate.accepted)
-        assertEquals(3, yearless.priceAxisAnchors.size)
-        assertEquals(3, impossibleDate.priceAxisAnchors.size)
+        assertFalse(yearless.accepted)
+        assertFalse(impossibleDate.accepted)
+        assertTrue(yearless.rejectionReasons.any { it.contains("سال مشخص") })
+        assertTrue(impossibleDate.rejectionReasons.any { it.contains("سال مشخص") })
     }
 
     @Test
-    fun rejectsInsufficientPriceAnchorsWithoutRequiringTimeAnchors() {
+    fun rejectsTwoPriceOrTimeAnchorsThatCannotPassDownstreamCalibration() {
         val lines = listOf(
             header,
             priceLine("3,350.00", 220),
@@ -228,11 +228,11 @@ class ChartOcrInspectorTest {
 
         assertFalse(result.accepted)
         assertTrue(result.rejectionReasons.any { it.contains("حداقل سه برچسب قیمت") })
-        assertFalse(result.rejectionReasons.any { it.contains("زمان") })
+        assertTrue(result.rejectionReasons.any { it.contains("سه لنگر دقیق شامل تاریخ و ساعت") })
     }
 
     @Test
-    fun acceptsM15WhenItsTimeAxisLabelsAreMissing() {
+    fun rejectsM15WhenItsTimeAxisLabelsAreMissing() {
         val lines = listOf(
             OcrLine("XAUUSD M15", 20, 12, 220, 42),
             priceLine("3,350.00", 220),
@@ -241,9 +241,9 @@ class ChartOcrInspectorTest {
 
         val result = ChartOcrInspector.assess(lines, 1600, 900)
 
-        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertFalse(result.accepted)
         assertEquals("M15", result.detectedTimeframe)
-        assertTrue(result.timeAxisAnchors.isEmpty())
+        assertTrue(result.rejectionReasons.any { it.contains("زمان") })
     }
 
     @Test
