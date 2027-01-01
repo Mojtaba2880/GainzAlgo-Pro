@@ -2,6 +2,7 @@ package com.moji.xauusd.validation
 
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.market.Candle
+import com.moji.xauusd.image.ScreenshotTimestampConvention
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -30,6 +31,7 @@ class ChartExtractionBenchmarkEvaluatorTest {
             sourceImageSha256 = hash,
             timeframe = Timeframe.M5,
             timeAxisZoneId = "Europe/Berlin",
+            timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
             imageWidthPx = 100,
             imageHeightPx = 100,
             plotBounds = plot,
@@ -41,6 +43,7 @@ class ChartExtractionBenchmarkEvaluatorTest {
             sourceImageSha256 = hash,
             timeframe = Timeframe.M5,
             timeAxisZoneId = "Europe/Berlin",
+            timestampConvention = ScreenshotTimestampConvention.BAR_OPEN,
             imageWidthPx = 100,
             imageHeightPx = 100,
             plotBounds = plot,
@@ -117,6 +120,11 @@ class ChartExtractionBenchmarkEvaluatorTest {
         }.isFailure)
         assertTrue(runCatching {
             ChartExtractionBenchmarkEvaluator.evaluate(expected, predicted.copy(timeAxisZoneId = "UTC"))
+        }.isFailure)
+        assertTrue(runCatching {
+            ChartExtractionBenchmarkEvaluator.evaluate(
+                expected, predicted.copy(timestampConvention = ScreenshotTimestampConvention.BAR_CLOSE)
+            )
         }.isFailure)
         assertTrue(runCatching {
             ChartExtractionBenchmarkEvaluator.evaluate(expected, predicted.copy(
