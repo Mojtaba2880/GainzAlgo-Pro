@@ -96,7 +96,7 @@ class ScreenshotExtractionPipelineTest {
         }
     }
 
-    @Test fun preservesScreenshotTimeGapAsSegmentsWithoutSynthesizingCandles() {
+    @Test fun doesNotInferTemporalGapsFromHorizontalPixelSpacingWithoutTimeAnchors() {
         val width = 91
         val height = 96
         val sourceWidth = 160
@@ -123,7 +123,7 @@ class ScreenshotExtractionPipelineTest {
                 detectedSymbol = "XAUUSD",
                 detectedTimeframe = "M5",
                 priceLabels = listOf("2402.0", "2401.0", "2400.0"),
-                timeLabels = listOf("10:00", "10:50"),
+                timeLabels = emptyList(),
                 accepted = true,
                 rejectionReasons = emptyList(),
                 imageWidthPx = sourceWidth,
@@ -134,11 +134,7 @@ class ScreenshotExtractionPipelineTest {
                     PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
                     PriceAxisAnchor(2400.0, "2400.0", 150, 95, PriceAxisSide.RIGHT, "2400.0", AxisAnchorPositionMethod.OCR_LINE_CENTER)
                 ),
-                timeAxisAnchors = listOf(
-                    TimeAxisAnchor("01 Oct 2026 10:00", 16, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:00", AxisAnchorPositionMethod.OCR_LINE_CENTER),
-                    TimeAxisAnchor("01 Oct 2026 10:25", 56, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:25", AxisAnchorPositionMethod.OCR_LINE_CENTER),
-                    TimeAxisAnchor("01 Oct 2026 10:50", 96, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:50", AxisAnchorPositionMethod.OCR_LINE_CENTER)
-                )
+                timeAxisAnchors = emptyList()
             )
             val record = ChartImageRecord(
                 timeframe = Timeframe.M5, relativePath = "unused-in-memory-gap-test",
@@ -163,15 +159,16 @@ class ScreenshotExtractionPipelineTest {
 
             assertEquals(10, candidate.detectedCandleCount)
             assertEquals(10, candidate.candles.size)
-            assertEquals(listOf(
-                CandleIndexSegment(0, 2),
-                CandleIndexSegment(3, 9)
-            ), candidate.segments)
-            assertEquals(1, candidate.timeGaps.size)
-            assertEquals(1L, candidate.timeGaps.single().unobservedBarIntervals)
-            assertEquals(600_000L,
-                candidate.candles[3].epochMillis - candidate.candles[2].epochMillis
-            )
+            // Pixel spacing alone cannot establish elapsed chart time or a trading-session gap.
+            // Keep every detected candle in left-to-right relative order without synthesizing
+            // missing bars or splitting the series based on horizontal distance.
+            assertEquals(listOf(CandleIndexSegment(0, 9)), candidate.segments)
+            assertTrue(candidate.timeGaps.isEmpty())
+            assertEquals(10, candidate.candlePixelBounds.size)
+            assertTrue(candidate.candles.zipWithNext().all { (left, right) ->
+                right.epochMillis > left.epochMillis
+            })
+            assertTrue(candidate.warnings.any { it.contains("زمان واقعی") })
         } finally {
             bitmap.recycle()
         }
