@@ -71,6 +71,41 @@ class ScreenshotOhlcPixelMapperTest {
         assertEquals(CandlePixelDirection.BULLISH, result.getOrThrow().single().direction)
     }
 
+    @Test fun mapsEdgeCandlesOnlyWithinBoundedPlotAndAxisCoverage() {
+        val green = 0x20C060
+        val profile = CandlePixelColorProfile(mapOf(green to CandlePixelDirection.BULLISH))
+        val edgeCandidate = candidate(10, 14).copy(
+            highY = 480,
+            lowY = 550,
+            bodyTopY = 500,
+            bodyBottomY = 530
+        )
+        val plot = BitmapPlotBounds(left = 0, top = 90, right = 100, bottom = 550)
+
+        // Without an explicit plot rectangle the mapper keeps its strict anchor-only behavior.
+        assertTrue(ScreenshotOhlcPixelMapper.map(
+            listOf(edgeCandidate), profile, calibration()
+        ).isFailure)
+
+        // The estimated plot reaches half a tick beyond the last label; this is bounded and safe.
+        val mapped = ScreenshotOhlcPixelMapper.map(
+            listOf(edgeCandidate), profile, calibration(), plotBounds = plot
+        )
+        assertTrue(mapped.exceptionOrNull()?.message ?: "edge candle should map", mapped.isSuccess)
+        assertEquals(2397.75, mapped.getOrThrow().single().low, 1e-8)
+
+        // Even when the selected plot is larger, extrapolation beyond the half-tick margin fails.
+        val tooFar = edgeCandidate.copy(lowY = 610, bodyBottomY = 590)
+        val rejected = ScreenshotOhlcPixelMapper.map(
+            listOf(tooFar),
+            profile,
+            calibration(),
+            plotBounds = BitmapPlotBounds(left = 0, top = 90, right = 100, bottom = 610)
+        )
+        assertTrue(rejected.isFailure)
+        assertTrue(rejected.exceptionOrNull()?.message.orEmpty().contains("outside calibrated"))
+    }
+
     @Test fun rejectsUnknownColorInsteadOfGuessingDirection() {
         val candidate = CandlePixelCandidate(10, 14, 120, 280, 160, 240, 0x123456, 40)
         val result = ScreenshotOhlcPixelMapper.map(
