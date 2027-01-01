@@ -441,19 +441,22 @@ class MainActivity : ComponentActivity() {
             }
             card.addView(selectColors, layoutParams(top = 4))
             val ownTimeSettings = store.timeAxisSettings(record)
-            val timeSettings = ownTimeSettings ?: store.inheritedTimeAxisSettings(record)
+            val inheritedTimeSettings = if (ownTimeSettings == null) {
+                store.inheritedTimeAxisSettings(record)
+            } else null
+            val timeSettings = ownTimeSettings ?: inheritedTimeSettings ?: effectiveTimeAxisSettings(record)
+            val automaticTimeSettings = ownTimeSettings == null && inheritedTimeSettings == null
             card.addView(text(
-                if (timeSettings == null) "تنظیم زمان نمودار: یک‌بار برای تصاویر این نمودار لازم است" else
-                    "منطقهٔ نمودار: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}" +
-                        if (ownTimeSettings == null) " · به‌ارث‌رسیده از تصویر دیگر همین نمودار" else " · ثبت‌شده برای همین تصویر",
-                12, if (timeSettings == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+                if (automaticTimeSettings) {
+                    "زمان محور به‌صورت خودکار از برچسب‌های خود تصویر خوانده می‌شود؛ زمان نمودار بدون تبدیل منطقهٔ زمانی و با مبنای آغاز کندل نگهداری می‌شود."
+                } else {
+                    "مبنای زمان: ${timeSettings.zoneId} · ${if (timeSettings.timestampConvention == ScreenshotTimestampConvention.BAR_OPEN) "زمان بازشدن" else "زمان بسته‌شدن"}" +
+                        if (ownTimeSettings == null) " · هماهنگ‌شده با تصویر دیگر" else " · تنظیم اختصاصی همین تصویر"
+                },
+                12, Color.rgb(40, 100, 65), top = 5
             ))
             val timeButton = Button(this).apply {
-                text = when {
-                    timeSettings == null -> "تنظیم زمان نمودار (فقط یک‌بار)"
-                    ownTimeSettings == null -> "ثبت تنظیم اختصاصی برای این تصویر"
-                    else -> "اصلاح تنظیمات زمان نمودار"
-                }
+                text = if (automaticTimeSettings) "تنظیم دستی زمان (اختیاری)" else "اصلاح تنظیمات زمان"
                 isAllCaps = false
                 setOnClickListener { showTimeAxisSettings(record) }
             }
@@ -505,8 +508,17 @@ class MainActivity : ComponentActivity() {
      * The chart timezone and bar-label convention are shared by screenshots from one chart.
      * Reuse another current timeframe only when its saved settings do not conflict.
      */
-    private fun effectiveTimeAxisSettings(record: ChartImageRecord): ScreenshotTimeAxisSettings? {
-        return store.timeAxisSettings(record) ?: store.inheritedTimeAxisSettings(record)
+    /**
+     * Chart-axis labels are chart-local wall-clock values. UTC is used only as a neutral,
+     * fixed coordinate system so screenshots from the same chart align without asking the
+     * user to know the broker/chart timezone. It is not presented as the chart's real zone.
+     * Supported chart labels are interpreted as bar-open timestamps unless the user overrides
+     * that convention for a specific screenshot.
+     */
+    private fun effectiveTimeAxisSettings(record: ChartImageRecord): ScreenshotTimeAxisSettings {
+        return store.timeAxisSettings(record)
+            ?: store.inheritedTimeAxisSettings(record)
+            ?: ScreenshotTimeAxisSettings("UTC", ScreenshotTimestampConvention.BAR_OPEN)
     }
 
     private fun automaticPlotBounds(
