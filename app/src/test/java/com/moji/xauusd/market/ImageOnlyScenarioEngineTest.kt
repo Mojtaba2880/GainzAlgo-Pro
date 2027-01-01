@@ -1,6 +1,10 @@
 package com.moji.xauusd.market
 
 import org.junit.Assert.*
+import com.moji.xauusd.domain.Timeframe
+import com.moji.xauusd.image.BitmapPlotBounds
+import com.moji.xauusd.image.CandlePixelCandidate
+import com.moji.xauusd.image.ScreenshotExtractionCandidate
 import org.junit.Test
 import kotlin.math.sin
 
@@ -332,4 +336,80 @@ class ImageOnlyScenarioEngineTest {
         val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
         assertTrue(assessment.limitations.any { it.contains("D1") })
     }
+
+    private fun extractionCandidate(timeframe: String, slope: Double): ScreenshotExtractionCandidate {
+        val data = series(timeframe, slope)
+        return ScreenshotExtractionCandidate(
+            sourceImageSha256 = data.sourceImageSha256,
+            timeframe = Timeframe.valueOf(timeframe),
+            timeAxisZoneId = "UTC",
+            imageWidthPx = data.imageWidthPx,
+            imageHeightPx = data.imageHeightPx,
+            plotBounds = BitmapPlotBounds(0, 0, 1000, 700),
+            candles = data.candles,
+            candlePixelBounds = data.candlePixelBounds.map {
+                CandlePixelCandidate(
+                    left = it.left, right = it.right,
+                    highY = it.top, lowY = it.bottom,
+                    bodyTopY = it.top, bodyBottomY = it.bottom,
+                    dominantRgb = 0x20c060, chromaticPixelCount = 20
+                )
+            },
+            segments = data.segments,
+            timeGaps = emptyList(),
+            priceAxisResidualPixels = 0.2,
+            timeAxisResidualPixels = 0.2,
+            detectedCandleCount = data.visibleCandleCount
+        )
+    }
+
+    @Test fun candidatePreviewExcludesRightmostCandleAndNeverClaimsVerifiedSignal() {
+        val candidates = mapOf(
+            "H4" to extractionCandidate("H4", 1.0),
+            "H1" to extractionCandidate("H1", 1.0),
+            "M15" to extractionCandidate("M15", 1.0),
+            "M5" to extractionCandidate("M5", 1.0)
+        )
+        val result = ImageOnlyScenarioEngine.analyzeCandidatePreview(candidates)
+        assertTrue("Expected candidate preview: $result", result is ImageOnlyScenarioResult.Valid)
+        val assessment = (result as ImageOnlyScenarioResult.Valid).assessment
+        assertEquals(39, assessment.temporalAnalysis.barCount)
+        assertEquals(
+            100.0,
+            assessment.bullish.strengthPercent + assessment.bearish.strengthPercent + assessment.noTradePercent,
+            1e-8
+        )
+        assertTrue(assessment.scoreLabel.contains("نه سیگنال"))
+        assertTrue(assessment.limitations.any { it.contains("مجاز نیست") })
+    }
+
+    @Test fun candidatePreviewRejectsWhenDroppingLatestCandleLeavesInsufficientHistory() {
+        val shortM5 = series("M5", 1.0, count = 10)
+        val candidates = mapOf(
+            "H4" to extractionCandidate("H4", 1.0),
+            "H1" to extractionCandidate("H1", 1.0),
+            "M15" to extractionCandidate("M15", 1.0),
+            "M5" to ScreenshotExtractionCandidate(
+                sourceImageSha256 = "e".repeat(64),
+                timeframe = Timeframe.M5,
+                timeAxisZoneId = "UTC",
+                imageWidthPx = 1200,
+                imageHeightPx = 800,
+                plotBounds = BitmapPlotBounds(0, 0, 1000, 700),
+                candles = shortM5.candles,
+                candlePixelBounds = shortM5.candlePixelBounds.map {
+                    CandlePixelCandidate(it.left, it.right, it.top, it.bottom, it.top, it.bottom, 0x20c060, 20)
+                },
+                segments = listOf(CandleIndexSegment(0, 9)),
+                timeGaps = emptyList(),
+                priceAxisResidualPixels = 0.2,
+                timeAxisResidualPixels = 0.2,
+                detectedCandleCount = 10
+            )
+        )
+        val result = ImageOnlyScenarioEngine.analyzeCandidatePreview(candidates)
+        assertTrue(result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any { it.contains("۱۰ کندل") })
+    }
+
 }
