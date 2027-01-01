@@ -57,6 +57,29 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun recognizesCompactSymbolAndTimeframeLabelsWithoutWhitespace() {
+        fun inspect(headerText: String) = ChartOcrInspector.assess(
+            listOf(
+                OcrLine(headerText, 20, 12, 240, 42),
+                priceLine("3,350.00", 220),
+                priceLine("3,345.00", 320),
+                priceLine("3,340.00", 420),
+                timeLine("20 Dec 2026 10:00", 300),
+                timeLine("20 Dec 2026 10:05", 600),
+                timeLine("20 Dec 2026 10:10", 900)
+            ),
+            1600, 900
+        )
+
+        val m5 = inspect("XAUUSD.dM5")
+        val m15 = inspect("XAUUSD.dM15")
+
+        assertTrue(m5.rejectionReasons.joinToString(), m5.accepted)
+        assertEquals("M5", m5.detectedTimeframe)
+        assertTrue(m15.rejectionReasons.joinToString(), m15.accepted)
+        assertEquals("M15", m15.detectedTimeframe)
+    }
+    @Test
     fun ignoresMarketClosedOverlayWithoutChangingChartMetadataAcceptance() {
         val lines = listOf(
             header,
