@@ -22,8 +22,17 @@ Native Android application for XAUUSD chart intake and evidence-based M5 analysi
 - An independent benchmark evaluator compares predictions with same-image, SHA-256-bound candle labels and reports TP/FP/FN, Precision/Recall/F1, box IoU, OHLC MAE and timestamp error. Its protocol is documented in `docs/SCREENSHOT_BENCHMARK_PROTOCOL.md`.
 - The preview is research-only: it does not create `VerifiedScreenshotExtraction`, does not open `AnalysisGate`, and does not authorize trade execution.
 - No runtime broker, quote, market-feed, or external news access is used by the screenshot-only analysis path.
-
 - OCR assessments are bound to the exact source-image SHA-256; stale or cross-image axis anchors are rejected by the extraction pipeline.
+
+## Free and offline operation
+- No API key, paid API, account, subscription, or server is required for chart OCR or analysis.
+- The merged Android manifest removes `android.permission.INTERNET`; the CI workflow checks the final APK and fails if that permission appears.
+- OCR uses `com.google.mlkit:text-recognition:16.0.1`, the **bundled** ML Kit artifact. Its model is packaged into the app at build time instead of being downloaded from Google Play Services at runtime. See the [official ML Kit Android documentation](https://developers.google.com/ml-kit/vision/text-recognition/v2/android).
+- Chart images and analysis remain on the device; there is no remote chart-processing endpoint in this screenshot-only application.
+- The Android Gradle Plugin automatically signs the `debug` APK with its generated debug certificate. You do **not** need to create, buy, upload, or provide a personal signing keystore, password, API key, or GitHub Actions secret.
+- Android does require an installable APK to have a digital signature. This project removes the need for your own release-signing key; it does not create an unsigned APK.
+- The GitHub repository is public and the workflow uses a standard GitHub-hosted runner. GitHub states that standard runners in public repositories are free: [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage).
+- This is a debug-signed installable build, not a Play Store release. GitHub-hosted workers may generate different debug certificates on different runs. If Android refuses to install a newer APK over an older one because the signatures differ, uninstall the older app before installing the new APK; uninstalling removes the app's local data. Seamless in-place updates require one persistent signing identity.
 
 ## Release safety
 The app must not issue a signal until screenshot-derived OHLC extraction is validated against an independently labelled real-chart corpus, exact visible-candle recall and axis calibration are measured, candle closure and session gaps are handled without inference, verified extraction is safely connected to the scenario engine, and the required analysis and independent out-of-sample validation are complete. No live-feed reconciliation is part of the screenshot-only runtime path. Missing evidence means no signal and no probability.
@@ -35,4 +44,4 @@ See:
 - docs/ROADMAP.md
 
 ## Build
-GitHub Actions runs unit tests, assembles a debug APK and launches an API 36 emulator smoke test. A successful CI run is not proof of installation or correct operation on a physical Galaxy M33 5G.
+GitHub Actions runs unit tests, assembles the installable debug APK, verifies its signature and absence of the internet permission, and launches an API 36 emulator smoke test. A successful CI run is not proof of installation or correct operation on a physical Galaxy M33 5G.
