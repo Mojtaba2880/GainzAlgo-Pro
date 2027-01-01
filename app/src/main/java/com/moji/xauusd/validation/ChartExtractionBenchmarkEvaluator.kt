@@ -2,10 +2,12 @@ package com.moji.xauusd.validation
 
 import com.moji.xauusd.domain.Timeframe
 import com.moji.xauusd.image.ScreenshotExtractionCandidate
+import com.moji.xauusd.image.ScreenshotTimestampConvention
 import com.moji.xauusd.market.Candle
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import java.time.ZoneId
 
 /** Inclusive pixel coordinates for one independently labelled candle. */
 data class BenchmarkPixelBounds(
@@ -39,6 +41,7 @@ data class ScreenshotChartGroundTruth(
     val sourceImageSha256: String,
     val timeframe: Timeframe,
     val timeAxisZoneId: String,
+    val timestampConvention: ScreenshotTimestampConvention,
     val imageWidthPx: Int,
     val imageHeightPx: Int,
     val plotBounds: BenchmarkPixelBounds,
@@ -50,6 +53,7 @@ data class ScreenshotChartPrediction(
     val sourceImageSha256: String,
     val timeframe: Timeframe,
     val timeAxisZoneId: String,
+    val timestampConvention: ScreenshotTimestampConvention,
     val imageWidthPx: Int,
     val imageHeightPx: Int,
     val plotBounds: BenchmarkPixelBounds,
@@ -116,11 +120,16 @@ object ChartExtractionBenchmarkEvaluator {
         val operation: Int
     )
 
-    fun fromCandidate(candidate: ScreenshotExtractionCandidate): ScreenshotChartPrediction =
-        ScreenshotChartPrediction(
+    fun fromCandidate(candidate: ScreenshotExtractionCandidate): ScreenshotChartPrediction {
+        require(candidate.candles.size == candidate.candlePixelBounds.size &&
+            candidate.detectedCandleCount == candidate.candles.size
+        ) { "Candidate OHLC count, pixel-box count, and detector count must match." }
+        require(candidate.timeAxisZoneId.isNotBlank()) { "Candidate chart timezone is missing." }
+        return ScreenshotChartPrediction(
             sourceImageSha256 = candidate.sourceImageSha256,
             timeframe = candidate.timeframe,
             timeAxisZoneId = candidate.timeAxisZoneId,
+            timestampConvention = candidate.timestampConvention,
             imageWidthPx = candidate.imageWidthPx,
             imageHeightPx = candidate.imageHeightPx,
             plotBounds = BenchmarkPixelBounds(
@@ -138,6 +147,7 @@ object ChartExtractionBenchmarkEvaluator {
             },
             extractionVersion = "screenshot-candidate-v1"
         )
+    }
 
     fun evaluate(
         groundTruth: ScreenshotChartGroundTruth,
@@ -161,8 +171,14 @@ object ChartExtractionBenchmarkEvaluator {
         require(prediction.timeframe == groundTruth.timeframe) {
             "Prediction timeframe does not match the ground-truth timeframe."
         }
+        require(groundTruth.timeAxisZoneId.isNotBlank() &&
+            runCatching { ZoneId.of(groundTruth.timeAxisZoneId) }.isSuccess
+        ) { "Ground-truth timezone must be a valid IANA zone." }
         require(prediction.timeAxisZoneId == groundTruth.timeAxisZoneId) {
             "Prediction timezone does not match the labelled screenshot timezone."
+        }
+        require(prediction.timestampConvention == groundTruth.timestampConvention) {
+            "Prediction bar timestamp convention does not match the labelled screenshot convention."
         }
         require(prediction.imageWidthPx == groundTruth.imageWidthPx &&
             prediction.imageHeightPx == groundTruth.imageHeightPx
