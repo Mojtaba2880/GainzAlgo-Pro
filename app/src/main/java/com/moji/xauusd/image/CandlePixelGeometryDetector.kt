@@ -31,6 +31,10 @@ object CandlePixelGeometryDetector {
     private const val MIN_MAX_CHANNEL = 88
     private const val MIN_BODY_HEIGHT = 2
     private const val MAX_BODY_WIDTH = 32
+    private const val GREEN_HUE_MIN_DEGREES = 90.0
+    private const val GREEN_HUE_MAX_DEGREES = 165.0
+    private const val RED_HUE_MAX_DEGREES = 12.0
+    private const val RED_HUE_MIN_DEGREES = 348.0
     private const val MAX_PLOT_PIXELS = 4_000_000L
 
     /**
@@ -77,7 +81,21 @@ object CandlePixelGeometryDetector {
             val blue = argb and 0xff
             val maximum = maxOf(red, green, blue)
             val minimum = minOf(red, green, blue)
-            return maximum >= MIN_MAX_CHANNEL && maximum - minimum >= MIN_CHANNEL_SPREAD
+            val spread = maximum - minimum
+            if (maximum < MIN_MAX_CHANNEL || spread < MIN_CHANNEL_SPREAD) return false
+
+            // Automatic mode is intentionally limited to the same conventional red/green
+            // hue families accepted by CandlePixelColorProfileInference. This prevents
+            // unrelated yellow/orange/blue annotations from being merged into the candle
+            // candidate set and poisoning an otherwise supported chart palette. Explicit
+            // user profiles still use exact RGB membership above.
+            val hue = when (maximum) {
+                red -> 60.0 * (((green - blue).toDouble() / spread) % 6.0)
+                green -> 60.0 * ((blue - red).toDouble() / spread + 2.0)
+                else -> 60.0 * ((red - green).toDouble() / spread + 4.0)
+            }.let { if (it < 0.0) it + 360.0 else it }
+            return hue in GREEN_HUE_MIN_DEGREES..GREEN_HUE_MAX_DEGREES ||
+                hue <= RED_HUE_MAX_DEGREES || hue >= RED_HUE_MIN_DEGREES
         }
 
         // Eight-connected components avoid merging two candles merely because their
