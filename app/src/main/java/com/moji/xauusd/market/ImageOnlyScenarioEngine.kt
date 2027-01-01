@@ -91,22 +91,31 @@ object ImageOnlyScenarioEngine {
     fun analyzeCandidatePreview(
         candidates: Map<String, ScreenshotExtractionCandidate>
     ): ImageOnlyScenarioResult {
-        val converted = runCatching {
-            require("M5" in candidates) {
-                "تصویر M5 برای پیش‌نمایش لازم است؛ تایم‌فریم‌های بالاتر اختیاری‌اند و در صورت نبود فقط هشدار می‌گیرند."
-            }
-            candidates.mapValues { (key, candidate) ->
+        val converted = linkedMapOf<String, ScreenshotTimeframeData>()
+        val conversionWarnings = mutableListOf<String>()
+        var m5Failure: String? = null
+        candidates.forEach { (key, candidate) ->
+            val conversion = runCatching {
                 require(key == candidate.timeframe.name) {
                     "کلید تایم‌فریم $key با کاندیدای ${candidate.timeframe.name} مطابقت ندارد."
                 }
                 candidate.toPreviewData()
             }
-        }.getOrElse {
+            conversion.onSuccess { converted[key] = it }
+                .onFailure { error ->
+                    val reason = error.message ?: "خطای نامشخص"
+                    if (key == "M5") m5Failure = reason
+                    else conversionWarnings += "$key: $reason؛ تایم‌فریم اختیاری کنار گذاشته شد."
+                }
+        }
+        if ("M5" !in candidates || m5Failure != null || "M5" !in converted) {
             return ImageOnlyScenarioResult.Rejected(
-                listOf("ساخت پیش‌نمایش کاندیداها ناموفق بود: ${it.message ?: "خطای نامشخص"}")
+                listOf("تصویر M5 برای پیش‌نمایش معتبر نیست: ${m5Failure ?: "تصویر M5 موجود نیست."}")
             )
         }
-        return analyzeInternal(converted, candidatePreview = true)
+        return analyzeInternal(
+            converted, candidatePreview = true, candidatePreviewWarnings = conversionWarnings
+        )
     }
 
     private fun ScreenshotExtractionCandidate.toPreviewData(): ScreenshotTimeframeData {
@@ -151,7 +160,8 @@ object ImageOnlyScenarioEngine {
 
     private fun analyzeInternal(
         screenshots: Map<String, ScreenshotTimeframeData>,
-        candidatePreview: Boolean
+        candidatePreview: Boolean,
+        candidatePreviewWarnings: List<String> = emptyList()
     ): ImageOnlyScenarioResult {
         val optionalDailyRejection = screenshots["D1"]?.let {
             optionalDailyRejection(it, candidatePreview)
@@ -161,7 +171,8 @@ object ImageOnlyScenarioEngine {
         val previewInputWarnings = if (candidatePreview) {
             listOf("H4", "H1", "M15")
                 .filter { it !in usableScreenshots }
-                .map { "تصویر $it در پیش‌نمایش موجود نیست؛ تحلیل با تایم‌فریم‌های خوانا ادامه یافت." }
+                .map { "تصویر $it در پیش‌نمایش موجود نیست؛ تحلیل با تایم‌فریم‌های خوانا ادامه یافت." } +
+                candidatePreviewWarnings
         } else emptyList()
         val repeatedSourceHashes = usableScreenshots.values
             .groupBy { it.sourceImageSha256.lowercase() }
