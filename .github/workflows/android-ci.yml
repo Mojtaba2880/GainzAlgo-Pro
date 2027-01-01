@@ -63,7 +63,10 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          SIGNATURE_REPORT="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$SIGNATURE_REPORT"
+          grep -Fq "Verified using v1 scheme (JAR signing): true" <<<"$SIGNATURE_REPORT"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$SIGNATURE_REPORT"
           PERMISSIONS="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK")"
           printf '%s\n' "$PERMISSIONS"
           if printf '%s\n' "$PERMISSIONS" | grep -Fq "android.permission.INTERNET"; then
