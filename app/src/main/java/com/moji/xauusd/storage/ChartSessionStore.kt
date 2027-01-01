@@ -233,6 +233,35 @@ class ChartSessionStore(context: Context) {
         return settings.takeIf { it.validate() == null }
     }
 
+    /**
+     * Reuse a consistent timezone and timestamp convention from another currently stored
+     * timeframe screenshot. Settings are inherited only when all available current-image
+     * settings agree; stale hashes and conflicting chart settings are ignored.
+     */
+    @Synchronized
+    fun inheritedTimeAxisSettings(record: ChartImageRecord): ScreenshotTimeAxisSettings? {
+        val settingsJson = runCatching {
+            JSONObject(prefs.getString(KEY_TIME_SETTINGS, "{}") ?: "{}")
+        }.getOrNull() ?: return null
+        val currentImages = records()
+        val candidates = Timeframe.entries.mapNotNull { timeframe ->
+            if (timeframe == record.timeframe) return@mapNotNull null
+            val currentImage = currentImages[timeframe] ?: return@mapNotNull null
+            val item = settingsJson.optJSONObject(timeframe.name) ?: return@mapNotNull null
+            if (!item.optString("sha256").equals(currentImage.sha256, ignoreCase = true)) {
+                return@mapNotNull null
+            }
+            val settings = runCatching {
+                ScreenshotTimeAxisSettings(
+                    zoneId = item.getString("zoneId"),
+                    timestampConvention = ScreenshotTimestampConvention.valueOf(item.getString("timestampConvention"))
+                )
+            }.getOrNull() ?: return@mapNotNull null
+            settings.takeIf { it.validate() == null }
+        }.distinct()
+        return candidates.singleOrNull()
+    }
+
     /** Return a color profile only for the exact screenshot version it was sampled from. */
     @Synchronized
     fun colorProfile(record: ChartImageRecord): CandlePixelColorProfile? {
