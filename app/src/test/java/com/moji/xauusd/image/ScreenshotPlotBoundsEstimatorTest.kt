@@ -78,6 +78,26 @@ class ScreenshotPlotBoundsEstimatorTest {
         assertTrue(result.isFailure)
     }
 
+    @Test fun derivesStrictResidualLimitsFromExactImageLabelGeometry() {
+        val limits = ScreenshotPlotBoundsEstimator
+            .calibrationResidualLimits(assessment())
+            .getOrThrow()
+
+        assertTrue(limits.priceAxisPixels >= 2.0)
+        assertTrue(limits.priceAxisPixels <= 10.01)
+        assertTrue(limits.timeAxisPixels >= 2.0)
+        assertTrue(limits.timeAxisPixels <= 15.01)
+        assertTrue(limits.priceAxisPixels < kotlin.math.hypot(1600.0, 900.0))
+        assertTrue(limits.timeAxisPixels < kotlin.math.hypot(1600.0, 900.0))
+    }
+
+    @Test fun rejectsResidualCalibrationWhenExactAxisBoxesAreUnavailable() {
+        val result = ScreenshotPlotBoundsEstimator.calibrationResidualLimits(
+            assessment(exactBoxes = false)
+        )
+        assertTrue(result.isFailure)
+    }
+
     @Test fun rejectsInsufficientOcrEvidence() {
         val incomplete = assessment().copy(timeAxisAnchors = emptyList())
         val result = ScreenshotPlotBoundsEstimator.estimate(incomplete)

@@ -230,6 +230,29 @@ object ChartOcrInspector {
         )
     }
 
+    private fun normalizeOcrText(value: String): String = buildString(value.length) {
+        value.forEach { character ->
+            append(
+                when (character) {
+                    in '۰'..'۹' -> ('0'.code + character.code - '۰'.code).toChar()
+                    in '٠'..'٩' -> ('0'.code + character.code - '٠'.code).toChar()
+                    '٫' -> '.'
+                    '٬', '،' -> ','
+                    '−', '–', '—' -> '-'
+                    '\u00a0' -> ' '
+                    else -> character
+                }
+            )
+        }
+    }
+
+    private fun normalizeOcrLine(line: OcrLine): OcrLine = line.copy(
+        text = normalizeOcrText(line.text),
+        elements = line.elements.map { element ->
+            element.copy(text = normalizeOcrText(element.text))
+        }
+    )
+
     private fun isMarketStatusOverlay(text: String): Boolean {
         val normalized = text.lowercase()
             .replace(Regex("[\\s\\u200c\\p{Punct}«»]+"), "")
@@ -243,11 +266,14 @@ object ChartOcrInspector {
 
     internal fun assess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int, headerCandidates: List<OcrLine> = lines): ChartTextAssessment {
         require(imageWidth > 0 && imageHeight > 0)
+        // Normalize localized digits one code point at a time to preserve OCR token offsets.
+        val normalizedLines = lines.map(::normalizeOcrLine)
+        val normalizedHeaderCandidates = headerCandidates.map(::normalizeOcrLine)
         // Remove platform UI overlays before retaining or interpreting any OCR text.
         // They are not chart evidence and are intentionally absent from the assessment.
-        val chartLines = lines.filterNot { isMarketStatusOverlay(it.text) }
+        val chartLines = normalizedLines.filterNot { isMarketStatusOverlay(it.text) }
         val rawText = chartLines.joinToString("\n") { it.text }
-        val headerLines = (headerCandidates + chartLines.filter { it.top <= imageHeight * 0.18 })
+        val headerLines = (normalizedHeaderCandidates + chartLines.filter { it.top <= imageHeight * 0.18 })
             .filterNot { isMarketStatusOverlay(it.text) }
             .distinctBy { Triple(it.text, it.left, it.top) }
         val normalizedHeader = headerLines.joinToString(" ") { it.text }.uppercase().replace(" ", "").replace("-", "").replace("/", "")

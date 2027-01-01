@@ -581,6 +581,11 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "تنظیمات تصویر یا OCR برای استخراج اولیه کامل نیست.", Toast.LENGTH_LONG).show()
             return
         }
+        val axisResidualLimits = ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment)
+            .getOrElse { error ->
+                Toast.makeText(this, error.message ?: "کالیبراسیون محور از برچسب‌های تصویر قابل اعتماد نیست.", Toast.LENGTH_LONG).show()
+                return
+            }
         val barDurationMillis = when (record.timeframe) {
             Timeframe.M5 -> 5L * 60_000L
             Timeframe.M15 -> 15L * 60_000L
@@ -588,9 +593,6 @@ class MainActivity : ComponentActivity() {
             Timeframe.H4 -> 4L * 60L * 60_000L
             Timeframe.D1 -> 24L * 60L * 60_000L
         }
-        val diagnosticResidualCeiling = kotlin.math.hypot(
-            record.widthPx.toDouble(), record.heightPx.toDouble()
-        )
         Thread({
             val result = runCatching {
                 require(store.verifyIntegrity(record)) {
@@ -616,8 +618,8 @@ class MainActivity : ComponentActivity() {
                             timestampConvention = timeSettings.timestampConvention,
                             // The image diagonal is only a permissive diagnostic ceiling.
                             // It is not a production calibration tolerance or a verification criterion.
-                            maximumPriceResidualPixels = diagnosticResidualCeiling,
-                            maximumTimeResidualPixels = diagnosticResidualCeiling
+                            maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
+                            maximumTimeResidualPixels = axisResidualLimits.timeAxisPixels
                         )
                     ).getOrThrow()
                 } finally {
@@ -789,6 +791,7 @@ class MainActivity : ComponentActivity() {
         val m5Assessment = ocrResults[Timeframe.M5]
         val m5Ready = m5Record != null && m5Assessment != null &&
             m5Assessment.accepted && automaticPlotBounds(m5Record, m5Assessment) != null &&
+            ScreenshotPlotBoundsEstimator.calibrationResidualLimits(m5Assessment).isSuccess &&
             effectiveTimeAxisSettings(m5Record) != null
         if (!m5Ready) {
             Toast.makeText(
@@ -804,6 +807,7 @@ class MainActivity : ComponentActivity() {
             val record = records[timeframe] ?: return@mapNotNull null
             val assessment = ocrResults[timeframe] ?: return@mapNotNull null
             if (assessment.accepted && automaticPlotBounds(record, assessment) != null &&
+                ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment).isSuccess &&
                 effectiveTimeAxisSettings(record) != null
             ) record to assessment else null
         }
@@ -815,6 +819,8 @@ class MainActivity : ComponentActivity() {
                 assessment == null -> "OCR تصویر آماده نیست."
                 !assessment.accepted -> "متن/مشخصات نمودار از OCR تأیید نشد."
                 automaticPlotBounds(record, assessment) == null -> "محدودهٔ نمودار از محورهای OCR قابل استخراج نیست."
+                ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment).isFailure ->
+                    "مختصات برچسب‌های محور برای کنترل خطای استخراج کافی یا سازگار نیست."
                 effectiveTimeAxisSettings(record) == null -> "تنظیم زمان با تصاویر دیگر سازگار یا ثبت نشده است."
                 else -> null
             }
@@ -873,13 +879,14 @@ class MainActivity : ComponentActivity() {
                 )
                 val hashes = candidates.mapValues { it.value.sourceImageSha256 }
                 val warnings = candidates.mapValues { it.value.warnings }
-                Triple(scenario, mtf, Triple(dailyMessage, skippedTimeframes.toList(), Pair(hashes, warnings)))
+                val recognitionSummary = automaticRecognitionReport(candidates, mtf.structures)
+                Triple(scenario, mtf, Triple(dailyMessage, skippedTimeframes.toList(), Triple(hashes, warnings, recognitionSummary)))
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { (scenario, mtf, previewStatus) ->
                     val (dailyStatus, skippedStatus, candidateInfo) = previewStatus
-                    val (candidateHashes, candidateWarnings) = candidateInfo
+                    val (candidateHashes, candidateWarnings, recognitionSummary) = candidateInfo
                     val staleCandidate = candidateHashes.any { (timeframe, hash) ->
                         val key = runCatching { Timeframe.valueOf(timeframe) }.getOrNull() ?: return@any true
                         store.records()[key]?.sha256?.equals(hash, ignoreCase = true) != true
@@ -922,6 +929,9 @@ class MainActivity : ComponentActivity() {
                         if (mtf.warnings.isNotEmpty()) {
                             append("\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\n")
                         }
+                        append("\nتشخیص خودکار از تصاویر و ساختار بازار:\n")
+                        append(recognitionSummary)
+                        append("\n")
                         when (scenario) {
                             is ImageOnlyScenarioResult.Rejected -> {
                                 append("\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\n")
@@ -978,6 +988,8 @@ class MainActivity : ComponentActivity() {
             store.records()[record.timeframe]?.sha256 == record.sha256
         ) { "هش تصویر ${record.timeframe.name} معتبر نیست یا تصویر جایگزین شده است." }
 
+        val axisResidualLimits = ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment)
+            .getOrThrow()
         val duration = when (record.timeframe) {
             Timeframe.M5 -> 5L * 60_000L
             Timeframe.M15 -> 15L * 60_000L
@@ -985,7 +997,6 @@ class MainActivity : ComponentActivity() {
             Timeframe.H4 -> 4L * 60L * 60_000L
             Timeframe.D1 -> 24L * 60L * 60_000L
         }
-        val residualCeiling = kotlin.math.hypot(record.widthPx.toDouble(), record.heightPx.toDouble())
         val crop = ScreenshotExtractionPipeline.decodePlotCrop(
             store.imageFile(record), record, plotBounds
         ).getOrThrow()
@@ -1002,8 +1013,8 @@ class MainActivity : ComponentActivity() {
                     zoneId = ZoneId.of(timeSettings.zoneId),
                     timestampConvention = timeSettings.timestampConvention,
                     // Permissive diagnostic ceiling only; not a calibrated accuracy threshold.
-                    maximumPriceResidualPixels = residualCeiling,
-                    maximumTimeResidualPixels = residualCeiling
+                    maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
+                    maximumTimeResidualPixels = axisResidualLimits.timeAxisPixels
                 )
             ).getOrThrow()
         } finally {
@@ -1019,6 +1030,105 @@ class MainActivity : ComponentActivity() {
         Direction.BULLISH -> "صعودی"
         Direction.BEARISH -> "نزولی"
         Direction.NEUTRAL -> "خنثی"
+    }
+
+    private fun automaticRecognitionReport(
+        candidates: Map<String, ScreenshotExtractionCandidate>,
+        structures: Map<String, com.moji.xauusd.market.TimeframeStructure>
+    ): String = buildString {
+        val eventOrder = listOf(
+            com.moji.xauusd.market.EventType.SWING_HIGH,
+            com.moji.xauusd.market.EventType.SWING_LOW,
+            com.moji.xauusd.market.EventType.BOS,
+            com.moji.xauusd.market.EventType.CHOCH,
+            com.moji.xauusd.market.EventType.LIQUIDITY_SWEEP,
+            com.moji.xauusd.market.EventType.FVG,
+            com.moji.xauusd.market.EventType.DISPLACEMENT,
+            com.moji.xauusd.market.EventType.ORDER_BLOCK_CANDIDATE
+        )
+        candidates.toSortedMap().forEach { (timeframe, candidate) ->
+            val segment = candidate.segments.lastOrNull()
+            val analysedCandles = if (segment == null || segment.firstIndex >= segment.lastIndex) {
+                emptyList()
+            } else {
+                // The exact latest contiguous, closed-bar slice consumed by MTF analysis.
+                candidate.candles.subList(segment.firstIndex, segment.lastIndex)
+            }
+            val analysedGeometry = if (segment == null || segment.firstIndex >= segment.lastIndex) {
+                emptyList()
+            } else {
+                candidate.candlePixelBounds.subList(segment.firstIndex, segment.lastIndex)
+            }
+            val bullish = analysedCandles.count { it.close > it.open }
+            val bearish = analysedCandles.count { it.close < it.open }
+            val neutral = analysedCandles.size - bullish - bearish
+            append("$timeframe · کندل کامل استخراج‌شده: ${candidate.detectedCandleCount}")
+            append(" · ناقصِ لبه: ${candidate.incompleteCandleCount}")
+            append(" · بخش پیوستهٔ بررسی‌شده: ${analysedCandles.size} کندل بسته")
+            append(" (صعودی ${bullish}، نزولی ${bearish}، خنثی ${neutral})\n")
+
+            val timeFormatter = java.time.format.DateTimeFormatter
+                .ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
+                .withZone(ZoneId.of(candidate.timeAxisZoneId))
+            analysedCandles.takeLast(3).forEachIndexed { index, candle ->
+                val geometryIndex = analysedCandles.size - minOf(3, analysedCandles.size) + index
+                val bounds = analysedGeometry.getOrNull(geometryIndex)
+                append("  OHLC ${timeFormatter.format(java.time.Instant.ofEpochMilli(candle.epochMillis))}")
+                append(": O ${"%.2f".format(Locale.ROOT, candle.open)}")
+                append(" / H ${"%.2f".format(Locale.ROOT, candle.high)}")
+                append(" / L ${"%.2f".format(Locale.ROOT, candle.low)}")
+                append(" / C ${"%.2f".format(Locale.ROOT, candle.close)}")
+                bounds?.let {
+                    append(" · پیکسل x:${it.left}-${it.right}, y:${it.highY}-${it.lowY}")
+                }
+                append("\n")
+            }
+
+            val structure = structures[timeframe]
+            if (structure == null) {
+                append("  ساختار بازار: از دادهٔ این تایم‌فریم محاسبه نشد.\n")
+            } else {
+                eventOrder.forEach { type ->
+                    val events = structure.events.filter { it.type == type }
+                    if (events.isNotEmpty()) {
+                        val latest = events.maxByOrNull { it.confirmedAtIndex }
+                        append("  ${marketEventLabel(type)}: ${events.size} مورد")
+                        latest?.let { event ->
+                            val detail = if (
+                                type == com.moji.xauusd.market.EventType.FVG ||
+                                type == com.moji.xauusd.market.EventType.ORDER_BLOCK_CANDIDATE
+                            ) {
+                                "${"%.2f".format(Locale.ROOT, event.lowerBound)} تا ${"%.2f".format(Locale.ROOT, event.upperBound)}"
+                            } else {
+                                "%.2f".format(Locale.ROOT, event.price)
+                            }
+                            append("؛ آخرین محدوده/سطح: $detail")
+                            analysedCandles.getOrNull(event.confirmedAtIndex)?.let { confirmed ->
+                                append(" · ${timeFormatter.format(java.time.Instant.ofEpochMilli(confirmed.epochMillis))}")
+                            }
+                        }
+                        append("\n")
+                    }
+                }
+                if (structure.events.isEmpty()) append("  ساختار بازار: رویداد تأییدشده‌ای در بخش بستهٔ تصویر دیده نشد.\n")
+            }
+            if (candidate.timeGaps.isNotEmpty()) {
+                append("  وقفهٔ زمانیِ بدون طبقه‌بندی: ${candidate.timeGaps.size}؛ هیچ کندلی بین وقفه‌ها ساخته نشد.\n")
+            }
+        }
+        append("زمان‌ها از برچسب‌های خود تصویر خوانده شده‌اند؛ UTC پیش‌فرض فقط مبنای خنثی نگهداری زمان‌نمایش است. موارد FVG و اوردربلاک با عنوان کاندیدا گزارش می‌شوند.\n")
+        append("این‌ها تشخیص‌های استخراج‌شده از تصویرند، نه برچسب‌های مرجع مستقل؛ تا اعتبارسنجی تصویری، همگی کاندیدا هستند.")
+    }
+
+    private fun marketEventLabel(type: com.moji.xauusd.market.EventType): String = when (type) {
+        com.moji.xauusd.market.EventType.SWING_HIGH -> "سقف نوسانی"
+        com.moji.xauusd.market.EventType.SWING_LOW -> "کف نوسانی"
+        com.moji.xauusd.market.EventType.BOS -> "شکست ساختار (BOS)"
+        com.moji.xauusd.market.EventType.CHOCH -> "تغییر کاراکتر (CHOCH)"
+        com.moji.xauusd.market.EventType.LIQUIDITY_SWEEP -> "جمع‌آوری نقدینگی"
+        com.moji.xauusd.market.EventType.FVG -> "کاندیدای FVG"
+        com.moji.xauusd.market.EventType.DISPLACEMENT -> "حرکت شارپ"
+        com.moji.xauusd.market.EventType.ORDER_BLOCK_CANDIDATE -> "کاندیدای اوردربلاک"
     }
 
     private fun scenarioCaseText(

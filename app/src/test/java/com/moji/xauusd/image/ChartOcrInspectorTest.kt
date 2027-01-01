@@ -144,6 +144,28 @@ class ChartOcrInspectorTest {
     }
 
     @Test
+    fun normalizesPersianDigitsAndChartSeparatorsBeforeParsing() {
+        val lines = listOf(
+            header,
+            OcrLine("۳٬۳۵۰٫۰۰", 1460, 220, 1585, 242),
+            OcrLine("۳٬۳۴۵٫۰۰", 1460, 320, 1585, 342),
+            OcrLine("۳٬۳۴۰٫۰۰", 1460, 420, 1585, 442),
+            OcrLine("۲۰۲۶/۱۲/۲۰ ۱۰:۰۰", 260, 850, 370, 875),
+            OcrLine("۲۰۲۶/۱۲/۲۰ ۱۰:۰۵", 560, 850, 670, 875),
+            OcrLine("۲۰۲۶/۱۲/۲۰ ۱۰:۱۰", 860, 850, 970, 875)
+        )
+
+        val result = ChartOcrInspector.assess(lines, 1600, 900)
+
+        assertTrue(result.rejectionReasons.joinToString(), result.accepted)
+        assertEquals(listOf(3350.0, 3345.0, 3340.0), result.priceAxisAnchors.map { it.value })
+        assertEquals(
+            listOf("2026/12/20 10:00", "2026/12/20 10:05", "2026/12/20 10:10"),
+            result.timeAxisAnchors.map { it.label }
+        )
+    }
+
+    @Test
     fun acceptsD1UsingDateLabelsRatherThanClockLabels() {
         val lines = listOf(
             OcrLine("XAUUSD D1", 20, 12, 220, 42),
