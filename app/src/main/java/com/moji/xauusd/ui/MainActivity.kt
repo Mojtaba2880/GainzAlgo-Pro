@@ -871,12 +871,14 @@ class MainActivity : ComponentActivity() {
                     mtfCandles, allowPartialHigherTimeframes = true
                 )
                 val hashes = candidates.mapValues { it.value.sourceImageSha256 }
-                Triple(scenario, mtf, Triple(dailyMessage, skippedTimeframes.toList(), hashes))
+                val warnings = candidates.mapValues { it.value.warnings }
+                Triple(scenario, mtf, Triple(dailyMessage, skippedTimeframes.toList(), Pair(hashes, warnings)))
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { (scenario, mtf, previewStatus) ->
-                    val (dailyStatus, skippedStatus, candidateHashes) = previewStatus
+                    val (dailyStatus, skippedStatus, candidateInfo) = previewStatus
+                    val (candidateHashes, candidateWarnings) = candidateInfo
                     val staleCandidate = candidateHashes.any { (timeframe, hash) ->
                         val key = runCatching { Timeframe.valueOf(timeframe) }.getOrNull() ?: return@any true
                         store.records()[key]?.sha256?.equals(hash, ignoreCase = true) != true
@@ -910,22 +912,11 @@ class MainActivity : ComponentActivity() {
                             append("\\nتایم‌فریم‌های کنارگذاشته‌شده؛ تحلیل با داده‌های خوانا ادامه یافت:\\n")
                             skippedStatus.forEach { append("• $it\\n") }
                         }
-                        val extractionWarnings = selected.flatMap { (record, _) ->
-                            val candidate = candidateHashes[record.timeframe.name]?.let { expectedHash ->
-                                if (expectedHash.equals(record.sha256, ignoreCase = true)) null else null
-                            }
-                            emptyList<String>()
+                        val extractionWarnings = candidateWarnings.entries.flatMap { (timeframe, warnings) ->
+                            warnings.map { "$timeframe: $it" }
                         }
-                        val currentCandidates = candidateHashes.keys.mapNotNull { timeframe ->
-                            val key = runCatching { Timeframe.valueOf(timeframe) }.getOrNull()
-                            val currentRecord = key?.let { records[it] }
-                            val stored = key?.let { store.records()[it] }
-                            if (currentRecord != null && stored?.sha256 == candidateHashes[timeframe]) {
-                                ocrResults[key]?.let { assessment -> extractWarningsForPreview(key, assessment) }
-                            } else null
-                        }.flatten()
-                        if (currentCandidates.isNotEmpty()) {
-                            append("\\nهشدارهای موضعیِ تشخیص تصویر: ${currentCandidates.joinToString("؛ ")}\\n")
+                        if (extractionWarnings.isNotEmpty()) {
+                            append("\\nهشدارهای موضعیِ تشخیص تصویر: ${extractionWarnings.joinToString("؛ ")}\\n")
                         }
                         if (mtf.warnings.isNotEmpty()) {
                             append("\\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\\n")
