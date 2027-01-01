@@ -44,6 +44,8 @@ data class ScreenshotTimeAxisSettings(
 data class ScreenshotExtractionCandidate(
     val sourceImageSha256: String,
     val timeframe: Timeframe,
+    /** Explicit timezone selected for this screenshot; never inferred from the phone. */
+    val timeAxisZoneId: String = "",
     val imageWidthPx: Int,
     val imageHeightPx: Int,
     val plotBounds: BitmapPlotBounds,
@@ -248,6 +250,7 @@ object ScreenshotExtractionPipeline {
         ScreenshotExtractionCandidate(
             sourceImageSha256 = record.sha256,
             timeframe = config.timeframe,
+            timeAxisZoneId = config.zoneId.id,
             imageWidthPx = record.widthPx,
             imageHeightPx = record.heightPx,
             plotBounds = config.plotBounds,
