@@ -58,6 +58,19 @@ class ScreenshotOhlcPixelMapperTest {
         assertEquals(CandlePixelDirection.BEARISH, result.getOrThrow()[1].direction)
     }
 
+    @Test fun mapsSingleDirectionScreenshotWhenItsObservedColorIsExplicit() {
+        val green = 0x20C060
+        val candidate = CandlePixelCandidate(10, 14, 120, 280, 160, 240, green, 40)
+        val profile = CandlePixelColorProfile(mapOf(green to CandlePixelDirection.BULLISH))
+
+        val result = ScreenshotOhlcPixelMapper.map(
+            listOf(candidate), profile, calibration()
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(CandlePixelDirection.BULLISH, result.getOrThrow().single().direction)
+    }
+
     @Test fun rejectsUnknownColorInsteadOfGuessingDirection() {
         val candidate = CandlePixelCandidate(10, 14, 120, 280, 160, 240, 0x123456, 40)
         val result = ScreenshotOhlcPixelMapper.map(
