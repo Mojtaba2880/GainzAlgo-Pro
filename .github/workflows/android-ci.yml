@@ -63,8 +63,8 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           PERMISSIONS="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK")"
-          printf '%s\\n' "$PERMISSIONS"
-          if printf '%s\\n' "$PERMISSIONS" | grep -Fq "android.permission.INTERNET"; then
+          printf '%s\n' "$PERMISSIONS"
+          if printf '%s\n' "$PERMISSIONS" | grep -Fq "android.permission.INTERNET"; then
             echo "ERROR: APK unexpectedly requests INTERNET permission."
             exit 1
           fi
