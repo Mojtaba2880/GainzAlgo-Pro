@@ -47,9 +47,9 @@ class ScreenshotExtractionPipelineTest {
                 imageHeightPx = sourceHeight,
                 sourceImageSha256 = "a".repeat(64),
                 priceAxisAnchors = listOf(
-                    PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
-                    PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
-                    PriceAxisAnchor(2400.0, "2400.0", 150, 95, PriceAxisSide.RIGHT, "2400.0", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+                    PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER, 145, 1, 155, 9),
+                    PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER, 145, 46, 155, 54),
+                    PriceAxisAnchor(2400.0, "2400.0", 150, 95, PriceAxisSide.RIGHT, "2400.0", AxisAnchorPositionMethod.OCR_LINE_CENTER, 145, 91, 155, 99)
                 ),
                 timeAxisAnchors = listOf(
                     TimeAxisAnchor("01 Oct 2026 10:00", 16, 115, TimeAxisLabelKind.DATE_TIME, "01 Oct 2026 10:00", AxisAnchorPositionMethod.OCR_LINE_CENTER),
@@ -130,9 +130,9 @@ class ScreenshotExtractionPipelineTest {
                 imageHeightPx = sourceHeight,
                 sourceImageSha256 = hash,
                 priceAxisAnchors = listOf(
-                    PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
-                    PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER),
-                    PriceAxisAnchor(2400.0, "2400.0", 150, 95, PriceAxisSide.RIGHT, "2400.0", AxisAnchorPositionMethod.OCR_LINE_CENTER)
+                    PriceAxisAnchor(2402.0, "2402.0", 150, 5, PriceAxisSide.RIGHT, "2402.0", AxisAnchorPositionMethod.OCR_LINE_CENTER, 145, 1, 155, 9),
+                    PriceAxisAnchor(2401.0, "2401.0", 150, 50, PriceAxisSide.RIGHT, "2401.0", AxisAnchorPositionMethod.OCR_LINE_CENTER, 145, 46, 155, 54),
+                    PriceAxisAnchor(2400.0, "2400.0", 150, 95, PriceAxisSide.RIGHT, "2400.0", AxisAnchorPositionMethod.OCR_LINE_CENTER, 145, 91, 155, 99)
                 ),
                 timeAxisAnchors = emptyList()
             )
