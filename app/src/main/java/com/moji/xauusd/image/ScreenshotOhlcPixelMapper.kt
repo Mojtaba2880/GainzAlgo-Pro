@@ -12,11 +12,8 @@ data class CandlePixelColorProfile(
     fun validate(): String? {
         // JPEG palettes may contain multiple exact RGB shades for each direction.
         // Preserve exact lookup so unobserved colors still fail closed.
-        if (directionByRgb.isEmpty() ||
-            directionByRgb.values.none { it == CandlePixelDirection.BULLISH } ||
-            directionByRgb.values.none { it == CandlePixelDirection.BEARISH }
-        ) {
-            return "Observed bullish and bearish candle color families are both required."
+        if (directionByRgb.isEmpty()) {
+            return "At least one observed candle color with explicit direction is required."
         }
         if (directionByRgb.keys.any { it !in 0x000000..0xFFFFFF }) {
             return "Candle profile colors must be 24-bit RGB values."
