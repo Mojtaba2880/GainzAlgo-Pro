@@ -253,6 +253,12 @@ object ScreenshotExtractionPipeline {
         ) {
             "Visible candle segment boundaries do not cover the extracted candle series exactly."
         }
+        // Candidate preview drops the rightmost candle because a still image cannot prove
+        // that it has closed. Keep at least ten closed bars in the latest contiguous segment.
+        val latestSegment = series.segments.last()
+        require(latestSegment.candleCount >= MINIMUM_CANDLES + 1) {
+            "آخرین بخش پیوسته فقط ${latestSegment.candleCount} کندل دارد؛ برای پیش‌نمایش، حداقل ${MINIMUM_CANDLES + 1} کندل پیوسته لازم است تا پس از کنارگذاشتن کندل آخر، حداقل $MINIMUM_CANDLES کندل بسته باقی بماند."
+        }
 
         ScreenshotExtractionCandidate(
             sourceImageSha256 = record.sha256,
