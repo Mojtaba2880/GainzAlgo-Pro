@@ -156,7 +156,7 @@ object ImageOnlyScenarioEngine {
         val optionalDailyRejection = screenshots["D1"]?.let {
             optionalDailyRejection(it, candidatePreview)
         }
-        val usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
+        var usableScreenshots = if (optionalDailyRejection != null) screenshots - "D1" else screenshots
         val errors = mutableListOf<String>()
         val previewInputWarnings = if (candidatePreview) {
             listOf("H4", "H1", "M15")
