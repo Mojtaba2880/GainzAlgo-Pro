@@ -302,6 +302,31 @@ class CandlePixelGeometryDetectorTest {
         assertEquals(1, result.rejectedColumnGroups)
     }
 
+    @Test fun rejectsOnlyOverlappingComponentsAndKeepsIndependentCandles() {
+        val width = 110
+        val height = 70
+        val pixels = canvas(width, height)
+
+        // Two separate candle-like components overlap in horizontal extent only.
+        paint(pixels, width, 10, 14, 15, 25, bearishColor)
+        paint(pixels, width, 12, 12, 10, 30, bearishColor)
+        paint(pixels, width, 12, 16, 40, 50, bullishColor)
+        paint(pixels, width, 14, 14, 35, 55, bullishColor)
+
+        // A third, independent candle must survive the local ambiguity.
+        paint(pixels, width, 75, 79, 18, 28, bullishColor)
+        paint(pixels, width, 77, 77, 13, 33, bullishColor)
+
+        val result = CandlePixelGeometryDetector.detect(
+            pixels, width, height, 2, 2, 105, 65
+        )
+
+        assertNull(result.reason)
+        assertEquals(1, result.candidates.size)
+        assertEquals(75, result.candidates.single().left)
+        assertEquals(2, result.rejectedColumnGroups)
+    }
+
     @Test fun rejectsOverwideChromaticRegionsInsteadOfCallingThemCandles() {
         val width = 60
         val height = 40
