@@ -41,7 +41,9 @@ object ScreenshotOhlcPixelMapper {
     fun map(
         candidates: List<CandlePixelCandidate>,
         colorProfile: CandlePixelColorProfile,
-        calibration: PriceAxisCalibrationCandidate
+        calibration: PriceAxisCalibrationCandidate,
+        /** Screenshot-coordinate plot bounds; enables only bounded half-tick edge mapping. */
+        plotBounds: BitmapPlotBounds? = null
     ): Result<List<ScreenshotOhlcCandidate>> {
         colorProfile.validate()?.let { return Result.failure(IllegalArgumentException(it)) }
         if (candidates.isEmpty()) {
@@ -59,8 +61,25 @@ object ScreenshotOhlcPixelMapper {
             return Result.failure(IllegalArgumentException("Candle pixel candidates overlap or are not ordered."))
         }
 
+        if (plotBounds != null && (
+                plotBounds.left < 0 || plotBounds.top < 0 ||
+                plotBounds.left > plotBounds.right || plotBounds.top > plotBounds.bottom
+            )
+        ) {
+            return Result.failure(IllegalArgumentException("Selected plot bounds are invalid for price mapping."))
+        }
+
         val mapped = mutableListOf<ScreenshotOhlcCandidate>()
         for ((index, candidate) in candidates.withIndex()) {
+            if (plotBounds != null && (
+                    candidate.left < plotBounds.left || candidate.right > plotBounds.right ||
+                    candidate.highY < plotBounds.top || candidate.lowY > plotBounds.bottom
+                )
+            ) {
+                return Result.failure(IllegalArgumentException(
+                    "Candle $index geometry is outside the selected plot bounds."
+                ))
+            }
             val direction = colorProfile.directionByRgb[candidate.dominantRgb]
                 ?: return Result.failure(IllegalArgumentException(
                     "Candle $index uses a color absent from the explicit chart profile."
@@ -73,14 +92,27 @@ object ScreenshotOhlcPixelMapper {
                 return Result.failure(IllegalArgumentException("Candle $index has inconsistent pixel geometry."))
             }
 
-            val highEdge = calibration.priceAt(candidate.highY.toDouble())
-                ?: return Result.failure(IllegalArgumentException("Candle $index high is outside calibrated price-axis coverage."))
-            val lowEdge = calibration.priceAt(candidate.lowY.toDouble())
-                ?: return Result.failure(IllegalArgumentException("Candle $index low is outside calibrated price-axis coverage."))
-            val bodyA = calibration.priceAt(candidate.bodyTopY.toDouble())
-                ?: return Result.failure(IllegalArgumentException("Candle $index body top is outside calibrated price-axis coverage."))
-            val bodyB = calibration.priceAt(candidate.bodyBottomY.toDouble())
-                ?: return Result.failure(IllegalArgumentException("Candle $index body bottom is outside calibrated price-axis coverage."))
+            fun calibratedPrice(y: Int): Double? = if (plotBounds == null) {
+                calibration.priceAt(y.toDouble())
+            } else {
+                calibration.priceAtWithinPlot(y.toDouble(), plotBounds.top, plotBounds.bottom)
+            }
+            val highEdge = calibratedPrice(candidate.highY)
+                ?: return Result.failure(IllegalArgumentException(
+                    "Candle $index high at y=${candidate.highY} is outside calibrated price-axis coverage."
+                ))
+            val lowEdge = calibratedPrice(candidate.lowY)
+                ?: return Result.failure(IllegalArgumentException(
+                    "Candle $index low at y=${candidate.lowY} is outside calibrated price-axis coverage."
+                ))
+            val bodyA = calibratedPrice(candidate.bodyTopY)
+                ?: return Result.failure(IllegalArgumentException(
+                    "Candle $index body top at y=${candidate.bodyTopY} is outside calibrated price-axis coverage."
+                ))
+            val bodyB = calibratedPrice(candidate.bodyBottomY)
+                ?: return Result.failure(IllegalArgumentException(
+                    "Candle $index body bottom at y=${candidate.bodyBottomY} is outside calibrated price-axis coverage."
+                ))
 
             val bodyLow = minOf(bodyA, bodyB)
             val bodyHigh = maxOf(bodyA, bodyB)
