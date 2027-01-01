@@ -44,6 +44,7 @@ import com.moji.xauusd.image.ScreenshotGeometryDiagnostic
 import com.moji.xauusd.image.ScreenshotExtractionConfig
 import com.moji.xauusd.image.ScreenshotExtractionCandidate
 import com.moji.xauusd.image.ScreenshotExtractionPipeline
+import com.moji.xauusd.image.ScreenshotPlotBoundsEstimator
 import com.moji.xauusd.market.Direction
 import com.moji.xauusd.market.ImageOnlyScenarioEngine
 import com.moji.xauusd.market.ImageOnlyScenarioResult
@@ -391,13 +392,24 @@ class MainActivity : ComponentActivity() {
                 }
             }, "chart-preview-${timeframe.name}").start()
             val savedBounds = store.plotBounds(record)
+            val suggestedBounds = ocr?.takeIf { it.accepted && it.sourceImageSha256 == record.sha256 }
+                ?.let { ScreenshotPlotBoundsEstimator.estimate(it).getOrNull()?.bounds }
             card.addView(text(
-                if (savedBounds == null) "محدودهٔ نمودار: انتخاب نشده" else
-                    "محدودهٔ نمودار برای همین تصویر ذخیره شده است.",
-                12, if (savedBounds == null) Color.rgb(125, 73, 16) else Color.rgb(40, 100, 65), top = 5
+                when {
+                    savedBounds != null -> "محدودهٔ نمودار برای همین تصویر ذخیره شده است."
+                    suggestedBounds != null -> "محدودهٔ پیشنهادی از OCR آمادهٔ بازبینی بصری است."
+                    else -> "محدودهٔ نمودار: انتخاب دستی لازم است."
+                },
+                12,
+                if (savedBounds != null) Color.rgb(40, 100, 65) else Color.rgb(125, 73, 16),
+                top = 5
             ))
             val selectPlot = Button(this).apply {
-                text = if (savedBounds == null) "تعیین محدودهٔ نمودار" else "اصلاح محدودهٔ نمودار"
+                text = when {
+                    savedBounds != null -> "اصلاح محدودهٔ نمودار"
+                    suggestedBounds != null -> "بازبینی محدودهٔ پیشنهادی خودکار"
+                    else -> "تعیین محدودهٔ نمودار"
+                }
                 isAllCaps = false
                 setOnClickListener { showPlotSelector(record) }
             }
@@ -828,12 +840,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPlotSelector(record: ChartImageRecord, preview: android.graphics.Bitmap) {
-        val selector = PlotAreaSelectionView(this, preview, record.widthPx, record.heightPx).apply {
+        val proposal = ocrResults[record.timeframe]
+            ?.takeIf { it.accepted && it.sourceImageSha256.equals(record.sha256, ignoreCase = true) }
+            ?.let { ScreenshotPlotBoundsEstimator.estimate(it).getOrNull() }
+        val selector = PlotAreaSelectionView(
+            this, preview, record.widthPx, record.heightPx, proposal?.bounds
+        ).apply {
             layoutParams = android.view.ViewGroup.LayoutParams(-1, dp(420))
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("محدودهٔ خودِ نمودار ${record.timeframe.name} را بکش")
-            .setMessage("فقط ناحیهٔ کندل‌ها را انتخاب کن؛ محور قیمت، زمان، عنوان و پنل‌های کناری را وارد محدوده نکن.")
+            .setTitle("محدودهٔ نمودار ${record.timeframe.name}")
+            .setMessage(
+                if (proposal != null) {
+                    "کادر پیشنهادی از جعبه‌های دقیق OCR و فاصلهٔ برچسب‌های محور ساخته شده است. آن را با تصویر تطبیق بده و در صورت نیاز اصلاح کن؛ بدون تأیید تو ذخیره نمی‌شود."
+                } else {
+                    "فقط ناحیهٔ کندل‌ها را انتخاب کن؛ محور قیمت، زمان، عنوان و پنل‌های کناری را وارد محدوده نکن."
+                }
+            )
             .setView(selector)
             .setNegativeButton("انصراف", null)
             .setPositiveButton("ذخیره محدوده", null)
