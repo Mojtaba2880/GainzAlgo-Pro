@@ -42,7 +42,12 @@ import com.moji.xauusd.image.ScreenshotTimeAxisSettings
 import com.moji.xauusd.image.ScreenshotTimestampConvention
 import com.moji.xauusd.image.ScreenshotGeometryDiagnostic
 import com.moji.xauusd.image.ScreenshotExtractionConfig
+import com.moji.xauusd.image.ScreenshotExtractionCandidate
 import com.moji.xauusd.image.ScreenshotExtractionPipeline
+import com.moji.xauusd.market.Direction
+import com.moji.xauusd.market.ImageOnlyScenarioEngine
+import com.moji.xauusd.market.ImageOnlyScenarioResult
+import com.moji.xauusd.market.MultiTimeframeEngine
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -243,6 +248,26 @@ class MainActivity : ComponentActivity() {
             }
         }
         content.addView(reviewButton, layoutParams(top = 14))
+
+        val candidatePreviewReady = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5).all { timeframe ->
+            records[timeframe]?.let { record ->
+                ocrResults[timeframe]?.accepted == true &&
+                    store.plotBounds(record) != null &&
+                    store.timeAxisSettings(record) != null
+            } == true
+        }
+        val candidatePreviewButton = Button(this).apply {
+            text = "تحلیل آزمایشی چندتایم‌فریمی و سناریوها"
+            isAllCaps = false
+            isEnabled = candidatePreviewReady
+            alpha = if (isEnabled) 1f else 0.45f
+            setOnClickListener { runCandidateAnalysisPreview(records) }
+        }
+        content.addView(candidatePreviewButton, layoutParams(top = 8))
+        content.addView(text(
+            "این گزارش از OHLC کاندیدا ساخته می‌شود؛ درصدها امتیاز شواهد هستند، نه احتمال برد. تا اعتبارسنجی مستقل، برای معامله قابل استفاده نیست.",
+            12, Color.rgb(125, 73, 16), top = 4
+        ))
 
         val resetButton = Button(this).apply {
             text = "پاک‌کردن تصاویر این پرونده"
@@ -563,6 +588,220 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }, "screenshot-ohlc-candidate").start()
+    }
+
+    /**
+     * Runs the screenshot candidate pipeline for all required timeframes, then connects
+     * its output to structural MTF and scenario-evidence engines. This is not a trade signal.
+     */
+    private fun runCandidateAnalysisPreview(records: Map<Timeframe, ChartImageRecord>) {
+        val required = listOf(Timeframe.H4, Timeframe.H1, Timeframe.M15, Timeframe.M5)
+        val missing = required.filter { timeframe ->
+            val record = records[timeframe]
+            record == null || ocrResults[timeframe]?.accepted != true ||
+                store.plotBounds(record) == null || store.timeAxisSettings(record) == null
+        }
+        if (missing.isNotEmpty()) {
+            Toast.makeText(
+                this,
+                "برای ${missing.joinToString { it.name }} تصویر، OCR، محدودهٔ نمودار و تنظیم زمان لازم است.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val selected = (listOf(Timeframe.D1) + required).mapNotNull { timeframe ->
+            val record = records[timeframe] ?: return@mapNotNull null
+            val assessment = ocrResults[timeframe] ?: return@mapNotNull null
+            if (assessment.accepted && store.plotBounds(record) != null &&
+                store.timeAxisSettings(record) != null
+            ) record to assessment else null
+        }
+        val dailyMessage = if (selected.any { it.first.timeframe == Timeframe.D1 }) {
+            "D1 نیز در پیش‌نمایش لحاظ می‌شود."
+        } else {
+            "D1 اختیاری است و در این پیش‌نمایش استفاده نمی‌شود."
+        }
+
+        Thread({
+            val result = runCatching {
+                val candidates = linkedMapOf<String, ScreenshotExtractionCandidate>()
+                selected.forEach { (record, assessment) ->
+                    require(store.records()[record.timeframe]?.sha256 == record.sha256) {
+                        "تصویر ${record.timeframe.name} در حین آماده‌سازی تغییر کرده است."
+                    }
+                    candidates[record.timeframe.name] = extractCandidateForPreview(record, assessment)
+                }
+                val scenario = ImageOnlyScenarioEngine.analyzeCandidatePreview(candidates)
+                val mtfCandles = candidates.mapValues { (_, candidate) ->
+                    val last = candidate.segments.last()
+                    candidate.candles.subList(last.firstIndex, last.lastIndex)
+                }
+                val mtf = MultiTimeframeEngine.analyze(mtfCandles)
+                Pair(scenario, mtf)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (selected.any { (record, _) ->
+                        store.records()[record.timeframe]?.sha256 != record.sha256
+                    }
+                ) {
+                    Toast.makeText(this, "یکی از تصاویر تغییر کرده است؛ گزارش کنار گذاشته شد.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                result.onSuccess { (scenario, mtf) ->
+                    val message = buildString {
+                        append("تحلیل ساختاری تایم‌فریم‌ها (فقط کاندیدا):\n")
+                        if (!mtf.valid) {
+                            append("MTF رد شد: ${mtf.errors.joinToString("؛ ")}\n")
+                        } else {
+                            mtf.structures.forEach { (timeframe, structure) ->
+                                append("$timeframe: ${directionLabel(structure.direction)}")
+                                val lastBreak = structure.events.lastOrNull {
+                                    it.type == com.moji.xauusd.market.EventType.BOS ||
+                                        it.type == com.moji.xauusd.market.EventType.CHOCH
+                                }
+                                lastBreak?.let { append(" · ${it.type}") }
+                                append("\n")
+                            }
+                            append("زمینهٔ تایم‌فریم‌های بالاتر: ${directionLabel(mtf.higherTimeframeBias)}\n")
+                            append("جهت ساختار M5: ${directionLabel(mtf.m5Direction)}\n")
+                            if (mtf.conflictingTimeframes.isNotEmpty()) {
+                                append("تعارض جهت در: ${mtf.conflictingTimeframes.joinToString()}\n")
+                            }
+                        }
+                        append("\n$dailyMessage\n")
+                        when (scenario) {
+                            is ImageOnlyScenarioResult.Rejected -> {
+                                append("\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\n")
+                                scenario.reasons.forEach { append("• $it\n") }
+                            }
+                            is ImageOnlyScenarioResult.Valid -> {
+                                val assessment = scenario.assessment
+                                append("\nامتیاز شواهد سناریوها (نه احتمال برد):\n")
+                                append("صعودی: ${"%.1f".format(Locale.ROOT, assessment.bullish.strengthPercent)}٪\n")
+                                append("نزولی: ${"%.1f".format(Locale.ROOT, assessment.bearish.strengthPercent)}٪\n")
+                                append("عدم معامله: ${"%.1f".format(Locale.ROOT, assessment.noTradePercent)}٪\n")
+                                append("\n${scenarioCaseText("صعودی", assessment.bullish)}\n")
+                                append("\n${scenarioCaseText("نزولی", assessment.bearish)}\n")
+                                append("\n${assessment.scoreLabel}\n")
+                            }
+                        }
+                        append("\nریسک: فقط فاصلهٔ قیمتی و R ناخالص از سطوح تصویری قابل نمایش است؛ اسپرد، لغزش، کمیسیون، سوآپ، مشخصات قرارداد و حجم معامله از تصویر معلوم نیستند.")
+                        append("\n\nاین گزارش آزمایشی است. استخراج OHLC و کالیبراسیون محور از نمودار واقعی مستقل اعتبارسنجی نشده‌اند؛ AnalysisGate عمداً بسته می‌ماند و هیچ سیگنال قابل معامله صادر نمی‌شود.")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("پیش‌نمایش یکپارچهٔ XAUUSD")
+                        .setMessage(message)
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }.onFailure { error ->
+                    AlertDialog.Builder(this)
+                        .setTitle("پیش‌نمایش متوقف شد")
+                        .setMessage(error.message ?: "استخراج کاندیداها ناموفق بود.")
+                        .setPositiveButton("باشه", null)
+                        .show()
+                }
+            }
+        }, "candidate-multi-timeframe-analysis").start()
+    }
+
+    /** Must be called from a worker thread; all screenshot/OCR provenance remains hash-bound. */
+    private fun extractCandidateForPreview(
+        record: ChartImageRecord,
+        assessment: ChartTextAssessment
+    ): ScreenshotExtractionCandidate {
+        check(Looper.myLooper() != Looper.getMainLooper()) {
+            "Candidate extraction must run off the Android main thread."
+        }
+        val plotBounds = store.plotBounds(record)
+            ?: error("محدودهٔ نمودار ${record.timeframe.name} تعیین نشده است.")
+        val timeSettings = store.timeAxisSettings(record)
+            ?: error("منطقهٔ زمانی و مبنای زمان ${record.timeframe.name} تنظیم نشده است.")
+        require(assessment.accepted && assessment.sourceImageSha256.equals(record.sha256, ignoreCase = true)) {
+            "OCR تصویر ${record.timeframe.name} با هش همین تصویر تطبیق ندارد."
+        }
+        require(store.verifyIntegrity(record) &&
+            store.records()[record.timeframe]?.sha256 == record.sha256
+        ) { "هش تصویر ${record.timeframe.name} معتبر نیست یا تصویر جایگزین شده است." }
+
+        val duration = when (record.timeframe) {
+            Timeframe.M5 -> 5L * 60_000L
+            Timeframe.M15 -> 15L * 60_000L
+            Timeframe.H1 -> 60L * 60_000L
+            Timeframe.H4 -> 4L * 60L * 60_000L
+            Timeframe.D1 -> 24L * 60L * 60_000L
+        }
+        val residualCeiling = kotlin.math.hypot(record.widthPx.toDouble(), record.heightPx.toDouble())
+        val crop = ScreenshotExtractionPipeline.decodePlotCrop(
+            store.imageFile(record), record, plotBounds
+        ).getOrThrow()
+        val candidate = try {
+            ScreenshotExtractionPipeline.extract(
+                bitmap = crop,
+                record = record,
+                ocr = assessment,
+                config = ScreenshotExtractionConfig(
+                    timeframe = record.timeframe,
+                    plotBounds = plotBounds,
+                    colorProfile = store.colorProfile(record),
+                    timeframeDurationMillis = duration,
+                    zoneId = ZoneId.of(timeSettings.zoneId),
+                    timestampConvention = timeSettings.timestampConvention,
+                    // Permissive diagnostic ceiling only; not a calibrated accuracy threshold.
+                    maximumPriceResidualPixels = residualCeiling,
+                    maximumTimeResidualPixels = residualCeiling
+                )
+            ).getOrThrow()
+        } finally {
+            crop.recycle()
+        }
+        require(store.records()[record.timeframe]?.sha256 == record.sha256) {
+            "تصویر ${record.timeframe.name} حین استخراج تغییر کرده است."
+        }
+        return candidate
+    }
+
+    private fun directionLabel(direction: Direction): String = when (direction) {
+        Direction.BULLISH -> "صعودی"
+        Direction.BEARISH -> "نزولی"
+        Direction.NEUTRAL -> "خنثی"
+    }
+
+    private fun scenarioCaseText(
+        title: String,
+        scenario: com.moji.xauusd.market.ScenarioCase
+    ): String = buildString {
+        append("$title · قدرت شواهد: ${"%.1f".format(Locale.ROOT, scenario.strengthPercent)}٪")
+        append("\nفعال‌سازی: ${scenario.activationLevel?.let { "%.2f".format(Locale.ROOT, it) } ?: "نامشخص"}")
+        append("\nابطال: ${scenario.invalidationLevel?.let { "%.2f".format(Locale.ROOT, it) } ?: "نامشخص"}")
+        append("\nشرط فعال‌سازی: ${scenario.activationCondition}")
+        append("\nشرط ابطال: ${scenario.invalidationCondition}")
+        if (scenario.targetCandidates.isNotEmpty()) {
+            append("\nاهداف قابل‌مشاهده: ${scenario.targetCandidates.joinToString { "%.2f".format(Locale.ROOT, it) }}")
+        } else {
+            append("\nهدف معتبر از سطوح قابل‌مشاهده پیدا نشد.")
+        }
+        val entry = scenario.activationLevel
+        val stop = scenario.invalidationLevel
+        if (entry != null && stop != null) {
+            val sign = if (scenario.direction == Direction.BULLISH) 1.0 else -1.0
+            val riskDistance = sign * (entry - stop)
+            if (riskDistance > 0.0) {
+                val ratios = scenario.targetCandidates.mapNotNull { target ->
+                    val reward = sign * (target - entry)
+                    if (reward > 0.0) "%.2fR".format(Locale.ROOT, reward / riskDistance) else null
+                }
+                append("\nریسک قیمتی: ${"%.2f".format(Locale.ROOT, riskDistance)} · R ناخالص اهداف: ${ratios.ifEmpty { listOf("قابل محاسبه نیست") }.joinToString()}")
+            } else {
+                append("\nنسبت ریسک به پاداش قابل محاسبه نیست؛ سمت حد ابطال معتبر نیست.")
+            }
+        } else {
+            append("\nR قابل محاسبه نیست؛ سطح فعال‌سازی یا ابطال در تصویر موجود نیست.")
+        }
+        if (scenario.evidence.isNotEmpty()) {
+            append("\nشواهد: ${scenario.evidence.take(4).joinToString("؛ ")}")
+        }
     }
 
     private fun showPlotSelector(record: ChartImageRecord) {
