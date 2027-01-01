@@ -18,7 +18,8 @@ class ImageOnlyScenarioEngineTest {
             "M15" -> 900_000L
             else -> 300_000L
         }
-        val start = 1_767_600_000_000L
+        val referenceM5End = 1_767_600_000_000L + 39L * 300_000L
+        val start = referenceM5End - (count - 1L) * interval
         val candles = (0 until count).map { index ->
             val close = 2400.0 + direction * index * 0.18 + sin(index * 1.15) * 1.15
             val open = close - direction * 0.12 + sin(index * 0.7) * 0.08
@@ -120,6 +121,40 @@ class ImageOnlyScenarioEngineTest {
         assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
             it.contains("منطقهٔ زمانی نمودار M5")
         })
+    }
+
+    @Test fun rejectsStaleHigherTimeframeScreenshotInsteadOfMixingDifferentMarketDates() {
+        val screenshots = validScreenshots().toMutableMap()
+        val h4 = screenshots.getValue("H4")
+        screenshots["H4"] = h4.copy(candles = h4.candles.map {
+            it.copy(epochMillis = it.epochMillis - 2L * 24L * 60L * 60L * 1000L)
+        })
+
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+
+        assertTrue("Stale H4 data must fail closed: $result", result is ImageOnlyScenarioResult.Rejected)
+        assertTrue((result as ImageOnlyScenarioResult.Rejected).reasons.any {
+            it.contains("H4") && it.contains("هم‌تراز نیست")
+        })
+    }
+
+    @Test fun acceptsHigherTimeframeBarsWithinTheirOwnTimeframeWindow() {
+        val screenshots = validScreenshots().toMutableMap()
+        val m5Last = screenshots.getValue("M5").candles.last().epochMillis
+        for (timeframe in listOf("M15", "H1", "H4")) {
+            val interval = when (timeframe) {
+                "M15" -> 900_000L
+                "H1" -> 3_600_000L
+                else -> 14_400_000L
+            }
+            val data = screenshots.getValue(timeframe)
+            val shift = (m5Last - data.candles.last().epochMillis).coerceIn(0L, interval)
+            screenshots[timeframe] = data.copy(candles = data.candles.map {
+                it.copy(epochMillis = it.epochMillis + shift)
+            })
+        }
+        val result = ImageOnlyScenarioEngine.analyze(screenshots)
+        assertTrue("Timeframe-close screenshots should be accepted: $result", result is ImageOnlyScenarioResult.Valid)
     }
 
     @Test fun rejectsSameSourceImageReusedAcrossTimeframes() {
