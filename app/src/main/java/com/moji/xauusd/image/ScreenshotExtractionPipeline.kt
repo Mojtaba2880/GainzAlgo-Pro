@@ -60,7 +60,13 @@ data class ScreenshotExtractionCandidate(
     val timeGaps: List<ScreenshotCandleTimeGap>,
     val priceAxisResidualPixels: Double,
     val timeAxisResidualPixels: Double,
-    val detectedCandleCount: Int
+    val detectedCandleCount: Int,
+    /** Visible edge candidates excluded because their body or wick may be clipped. */
+    val incompleteCandleCount: Int = 0,
+    /** Ambiguous/overlapping color components ignored while other candidates remained usable. */
+    val ignoredAmbiguousComponentCount: Int = 0,
+    /** Non-blocking per-image geometry warnings; no unseen OHLC values are fabricated. */
+    val warnings: List<String> = emptyList()
 )
 
 object ScreenshotExtractionPipeline {
@@ -212,25 +218,24 @@ object ScreenshotExtractionPipeline {
         require(geometry.reason == null) {
             geometry.reason ?: "Candle geometry detection was rejected."
         }
-        require(geometry.rejectedColumnGroups == 0) {
-            "One or more chart components were rejected; exact visible-candle recall is not established."
-        }
-        require(geometry.candidates.size >= MINIMUM_CANDLES) {
-            "Fewer than $MINIMUM_CANDLES visible candle candidates were detected."
-        }
-        val clippedVisibleCandidates = geometry.candidates.count { it.touchesPlotBoundary }
-        require(clippedVisibleCandidates == 0) {
-            "$clippedVisibleCandidates visible candle-like candidate(s) touch the selected plot boundary; they are counted as incomplete but cannot be converted to complete OHLC."
+        // Do not fail an entire timeframe because one edge candle or annotation is unclear.
+        // Keep only fully visible candidates for OHLC; report local exclusions independently.
+        val geometrySelection = ScreenshotCandleGeometryPolicy.select(geometry).getOrThrow()
+        val completeCandidates = geometrySelection.completeCandidates
+        require(completeCandidates.size >= MINIMUM_CANDLES) {
+            "Only ${completeCandidates.size} fully visible candles remain after excluding " +
+                "${geometrySelection.incompleteCandidateCount} clipped and " +
+                "${geometrySelection.ignoredAmbiguousComponentCount} ambiguous components; " +
+                "at least $MINIMUM_CANDLES complete candles are needed for this preview."
         }
 
-        // Prefer an explicitly selected profile when available; otherwise infer only
-        // an unambiguous conventional green/red theme from all detected candle components.
-        // Unknown palettes fail closed rather than assigning bullish/bearish direction.
+        // A single screenshot may legitimately show only bullish or only bearish candles.
+        // Infer each clear component independently; a missing opposite color is not an error.
         val colorProfile = config.colorProfile ?: CandlePixelColorProfileInference
-            .infer(geometry.candidates).getOrThrow()
+            .infer(completeCandidates).getOrThrow()
 
         val ohlc = ScreenshotOhlcPixelMapper.map(
-            candidates = geometry.candidates,
+            candidates = completeCandidates,
             colorProfile = colorProfile,
             calibration = priceCalibration
         ).getOrThrow()
@@ -240,8 +245,8 @@ object ScreenshotExtractionPipeline {
             expectedBarDurationMillis = config.timeframeDurationMillis,
             convention = config.timestampConvention
         ).getOrThrow()
-        require(series.candles.size == geometry.candidates.size) {
-            "Mapped OHLC/time candle count differs from detected visible candle count."
+        require(series.candles.size == completeCandidates.size) {
+            "Mapped OHLC/time candle count differs from the fully visible candle candidate count."
         }
         require(series.segments.isNotEmpty() &&
             series.segments.sumOf { it.lastIndex - it.firstIndex + 1 } == series.candles.size
@@ -266,12 +271,15 @@ object ScreenshotExtractionPipeline {
                     close = it.close
                 )
             },
-            candlePixelBounds = geometry.candidates,
+            candlePixelBounds = completeCandidates,
             segments = series.segments,
             timeGaps = series.gaps,
             priceAxisResidualPixels = priceCalibration.maximumResidualPixels,
             timeAxisResidualPixels = timeCalibration.maximumResidualPixels,
-            detectedCandleCount = geometry.candidates.size
+            detectedCandleCount = completeCandidates.size,
+            incompleteCandleCount = geometrySelection.incompleteCandidateCount,
+            ignoredAmbiguousComponentCount = geometrySelection.ignoredAmbiguousComponentCount,
+            warnings = geometrySelection.warnings
         )
     }
 
