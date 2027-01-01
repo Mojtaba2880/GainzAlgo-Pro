@@ -574,9 +574,7 @@ class MainActivity : ComponentActivity() {
         }
         val plotBounds = automaticPlotBounds(record, assessment)
         val colorProfile = store.colorProfile(record)
-        val timeSettings = effectiveTimeAxisSettings(record)
-        if (plotBounds == null || timeSettings == null ||
-            !assessment.accepted
+        if (plotBounds == null || !assessment.accepted
         ) {
             Toast.makeText(this, "تنظیمات تصویر یا OCR برای استخراج اولیه کامل نیست.", Toast.LENGTH_LONG).show()
             return
@@ -614,12 +612,12 @@ class MainActivity : ComponentActivity() {
                             plotBounds = plotBounds,
                             colorProfile = colorProfile,
                             timeframeDurationMillis = barDurationMillis,
-                            zoneId = ZoneId.of(timeSettings.zoneId),
+                            zoneId = ZoneId.of("UTC"),
                             timestampConvention = timeSettings.timestampConvention,
                             // The image diagonal is only a permissive diagnostic ceiling.
                             // It is not a production calibration tolerance or a verification criterion.
                             maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
-                            maximumTimeResidualPixels = axisResidualLimits.timeAxisPixels
+                            maximumTimeResidualPixels = 2.0
                         )
                     ).getOrThrow()
                 } finally {
@@ -791,12 +789,11 @@ class MainActivity : ComponentActivity() {
         val m5Assessment = ocrResults[Timeframe.M5]
         val m5Ready = m5Record != null && m5Assessment != null &&
             m5Assessment.accepted && automaticPlotBounds(m5Record, m5Assessment) != null &&
-            ScreenshotPlotBoundsEstimator.calibrationResidualLimits(m5Assessment).isSuccess &&
-            effectiveTimeAxisSettings(m5Record) != null
+            ScreenshotPlotBoundsEstimator.calibrationResidualLimits(m5Assessment).isSuccess
         if (!m5Ready) {
             Toast.makeText(
                 this,
-                "برای پیش‌نمایش، تصویر M5 همراه با OCR، محدودهٔ نمودار و تنظیم زمان لازم است.",
+                "برای پیش‌نمایش، تصویر M5 با محدودهٔ قابل‌تشخیص نمودار و مقیاس قیمت لازم است.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -807,8 +804,7 @@ class MainActivity : ComponentActivity() {
             val record = records[timeframe] ?: return@mapNotNull null
             val assessment = ocrResults[timeframe] ?: return@mapNotNull null
             if (assessment.accepted && automaticPlotBounds(record, assessment) != null &&
-                ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment).isSuccess &&
-                effectiveTimeAxisSettings(record) != null
+                ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment).isSuccess
             ) record to assessment else null
         }
         val unavailable = requested.mapNotNull { timeframe ->
@@ -821,7 +817,6 @@ class MainActivity : ComponentActivity() {
                 automaticPlotBounds(record, assessment) == null -> "محدودهٔ نمودار از محورهای OCR قابل استخراج نیست."
                 ScreenshotPlotBoundsEstimator.calibrationResidualLimits(assessment).isFailure ->
                     "مختصات برچسب‌های محور برای کنترل خطای استخراج کافی یا سازگار نیست."
-                effectiveTimeAxisSettings(record) == null -> "تنظیم زمان با تصاویر دیگر سازگار یا ثبت نشده است."
                 else -> null
             }
             reason?.let { "$timeframe: $it" }
@@ -979,8 +974,6 @@ class MainActivity : ComponentActivity() {
         }
         val plotBounds = automaticPlotBounds(record, assessment)
             ?: error("محدودهٔ نمودار ${record.timeframe.name} از OCR دقیق تصویر قابل استخراج نیست؛ انتخاب دستی لازم است.")
-        val timeSettings = effectiveTimeAxisSettings(record)
-            ?: error("منطقهٔ زمانی و مبنای زمان ${record.timeframe.name} تنظیم نشده است.")
         require(assessment.accepted && assessment.sourceImageSha256.equals(record.sha256, ignoreCase = true)) {
             "OCR تصویر ${record.timeframe.name} با هش همین تصویر تطبیق ندارد."
         }
@@ -1010,11 +1003,11 @@ class MainActivity : ComponentActivity() {
                     plotBounds = plotBounds,
                     colorProfile = store.colorProfile(record),
                     timeframeDurationMillis = duration,
-                    zoneId = ZoneId.of(timeSettings.zoneId),
+                    zoneId = ZoneId.of("UTC"),
                     timestampConvention = timeSettings.timestampConvention,
                     // Permissive diagnostic ceiling only; not a calibrated accuracy threshold.
                     maximumPriceResidualPixels = axisResidualLimits.priceAxisPixels,
-                    maximumTimeResidualPixels = axisResidualLimits.timeAxisPixels
+                    maximumTimeResidualPixels = 2.0
                 )
             ).getOrThrow()
         } finally {
@@ -1067,13 +1060,10 @@ class MainActivity : ComponentActivity() {
             append(" · بخش پیوستهٔ بررسی‌شده: ${analysedCandles.size} کندل بسته")
             append(" (صعودی ${bullish}، نزولی ${bearish}، خنثی ${neutral})\n")
 
-            val timeFormatter = java.time.format.DateTimeFormatter
-                .ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
-                .withZone(ZoneId.of(candidate.timeAxisZoneId))
             analysedCandles.takeLast(3).forEachIndexed { index, candle ->
                 val geometryIndex = analysedCandles.size - minOf(3, analysedCandles.size) + index
                 val bounds = analysedGeometry.getOrNull(geometryIndex)
-                append("  OHLC ${timeFormatter.format(java.time.Instant.ofEpochMilli(candle.epochMillis))}")
+                append("  OHLC کندل نسبی شمارهٔ ${analysedCandles.size - minOf(3, analysedCandles.size) + index + 1}")
                 append(": O ${"%.2f".format(Locale.ROOT, candle.open)}")
                 append(" / H ${"%.2f".format(Locale.ROOT, candle.high)}")
                 append(" / L ${"%.2f".format(Locale.ROOT, candle.low)}")
@@ -1104,7 +1094,7 @@ class MainActivity : ComponentActivity() {
                             }
                             append("؛ آخرین محدوده/سطح: $detail")
                             analysedCandles.getOrNull(event.confirmedAtIndex)?.let { confirmed ->
-                                append(" · ${timeFormatter.format(java.time.Instant.ofEpochMilli(confirmed.epochMillis))}")
+                                append(" · اندیس نسبی ${event.confirmedAtIndex + 1}")
                             }
                         }
                         append("\n")
@@ -1116,7 +1106,7 @@ class MainActivity : ComponentActivity() {
                 append("  وقفهٔ زمانیِ بدون طبقه‌بندی: ${candidate.timeGaps.size}؛ هیچ کندلی بین وقفه‌ها ساخته نشد.\n")
             }
         }
-        append("زمان‌ها از برچسب‌های خود تصویر خوانده شده‌اند؛ UTC پیش‌فرض فقط مبنای خنثی نگهداری زمان‌نمایش است. موارد FVG و اوردربلاک با عنوان کاندیدا گزارش می‌شوند.\n")
+        append("تاریخ و ساعت واقعی از تصویر حدس زده نشده‌اند؛ ترتیب کندل‌ها نسبی است و وقفه‌های زمانی/سشن از روی تصویر بدون لنگر زمان قابل تشخیص نیستند. موارد FVG و اوردربلاک با عنوان کاندیدا گزارش می‌شوند.\n")
         append("این‌ها تشخیص‌های استخراج‌شده از تصویرند، نه برچسب‌های مرجع مستقل؛ تا اعتبارسنجی تصویری، همگی کاندیدا هستند.")
     }
 

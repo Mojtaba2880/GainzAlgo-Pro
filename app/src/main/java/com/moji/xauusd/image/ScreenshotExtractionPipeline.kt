@@ -184,19 +184,6 @@ object ScreenshotExtractionPipeline {
             is PriceAxisCalibrationResult.Rejected ->
                 error("Price-axis calibration rejected: ${result.reasons.joinToString("; ")}")
         }
-        val timeCalibration = when (val result = TimeAxisCalibrator.fit(
-            anchors = ocr.timeAxisAnchors,
-            imageWidthPx = record.widthPx,
-            imageHeightPx = record.heightPx,
-            zoneId = config.zoneId,
-            maxResidualPixels = config.maximumTimeResidualPixels,
-            allowDateOnly = config.timeframe == Timeframe.D1
-        )) {
-            is TimeAxisCalibrationResult.Candidate -> result.calibration
-            is TimeAxisCalibrationResult.Rejected ->
-                error("Time-axis calibration rejected: ${result.reasons.joinToString("; ")}")
-        }
-
         val localBounds = BitmapPlotBounds(0, 0, bitmap.width - 1, bitmap.height - 1)
         val localGeometry = BitmapCandleGeometryAdapter.detect(
             bitmap = bitmap,
@@ -239,11 +226,9 @@ object ScreenshotExtractionPipeline {
             colorProfile = colorProfile,
             calibration = priceCalibration
         ).getOrThrow()
-        val series = ScreenshotCandleSeriesMapper.mapSegmented(
+        val series = ScreenshotCandleSeriesMapper.mapRelative(
             ohlc = ohlc,
-            timeAxis = timeCalibration,
-            expectedBarDurationMillis = config.timeframeDurationMillis,
-            convention = config.timestampConvention
+            expectedBarDurationMillis = config.timeframeDurationMillis
         ).getOrThrow()
         require(series.candles.size == completeCandidates.size) {
             "Mapped OHLC/time candle count differs from the fully visible candle candidate count."
@@ -277,11 +262,13 @@ object ScreenshotExtractionPipeline {
             segments = series.segments,
             timeGaps = series.gaps,
             priceAxisResidualPixels = priceCalibration.maximumResidualPixels,
-            timeAxisResidualPixels = timeCalibration.maximumResidualPixels,
+            timeAxisResidualPixels = 0.0,
             detectedCandleCount = completeCandidates.size,
             incompleteCandleCount = geometrySelection.incompleteCandidateCount,
             ignoredAmbiguousComponentCount = geometrySelection.ignoredAmbiguousComponentCount,
-            warnings = geometrySelection.warnings
+            warnings = geometrySelection.warnings + listOf(
+                "زمان واقعی و فاصلهٔ سشن‌ها از تصویر استخراج نشدند؛ ترتیب کندل‌ها فقط به‌صورت نسبی نگهداری شده است."
+            )
         )
     }
 

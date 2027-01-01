@@ -36,22 +36,6 @@ object ScreenshotPlotBoundsEstimator {
         require(sides.size == 1) { "Left and right price scales cannot be mixed." }
         val side = sides.single()
 
-        val expectedKind = if (assessment.detectedTimeframe == Timeframe.D1.name) {
-            TimeAxisLabelKind.DATE
-        } else {
-            TimeAxisLabelKind.DATE_TIME
-        }
-        val time = assessment.timeAxisAnchors
-            .filter { it.kind == expectedKind && hasExactBox(it) }
-            .sortedBy { it.xCenterPx }
-        require(time.size >= 3) { "At least three exact date/time label boxes are required." }
-        require(time.map { it.xCenterPx }.distinct().size == time.size) {
-            "Time-axis label positions must be unique."
-        }
-        require(time.map { it.yCenterPx }.maxOrNull()!! - time.map { it.yCenterPx }.minOrNull()!! <= maxOf(8, height / 100)) {
-            "Time-axis labels do not belong to one consistent horizontal row."
-        }
-
         val priceOrdered = price.sortedBy { it.yCenterPx }
         require(priceOrdered.map { it.yCenterPx }.distinct().size == priceOrdered.size) {
             "Price-axis label positions must be unique."
@@ -61,38 +45,24 @@ object ScreenshotPlotBoundsEstimator {
         val medianPriceSpacing = median(priceSpacings.map { it.toDouble() })
         require(medianPriceSpacing >= 4.0) { "Price-axis labels are too close to estimate plot height." }
 
-        val timeSpacings = time.zipWithNext { a, b -> b.xCenterPx - a.xCenterPx }
-        require(timeSpacings.all { it > 0 }) { "Time-axis ticks are not strictly ordered." }
-        val medianTimeSpacing = median(timeSpacings.map { it.toDouble() })
-        require(medianTimeSpacing >= width * 0.025) {
-            "Time-axis anchors do not span enough horizontal distance."
-        }
-
-        val firstTime = time.first()
-        val lastTime = time.last()
-        val halfTimeStep = (medianTimeSpacing / 2.0).toInt().coerceAtLeast(1)
         val horizontalPadding = maxOf(2, width / 1000)
         val plotLeft: Int
         val plotRight: Int
         when (side) {
             PriceAxisSide.RIGHT -> {
-                plotLeft = (firstTime.labelLeftPx!! - halfTimeStep).coerceAtLeast(0)
-                val rightOfTimeTicks = lastTime.labelRightPx!! + halfTimeStep
-                val leftOfPriceScale = price.minOf { it.labelLeftPx!! } - horizontalPadding
-                plotRight = minOf(rightOfTimeTicks, leftOfPriceScale)
+                plotLeft = (width * 0.02).toInt()
+                plotRight = price.minOf { it.labelLeftPx!! } - horizontalPadding
             }
             PriceAxisSide.LEFT -> {
-                val rightOfPriceScale = price.maxOf { it.labelRightPx!! } + horizontalPadding
-                plotLeft = maxOf(rightOfPriceScale, firstTime.labelLeftPx!! - halfTimeStep)
-                plotRight = lastTime.labelRightPx!! + halfTimeStep
+                plotLeft = price.maxOf { it.labelRightPx!! } + horizontalPadding
+                plotRight = (width * 0.98).toInt()
             }
         }
 
         val halfPriceStep = (medianPriceSpacing / 2.0).toInt().coerceAtLeast(1)
         val plotTop = (price.minOf { it.yCenterPx } - halfPriceStep).coerceAtLeast(0)
         val estimatedBottom = price.maxOf { it.yCenterPx } + halfPriceStep
-        val timeAxisTop = time.minOf { it.labelTopPx!! }
-        val plotBottom = minOf(estimatedBottom, timeAxisTop - horizontalPadding)
+        val plotBottom = minOf(estimatedBottom, (height * 0.88).toInt())
 
         val bounds = BitmapPlotBounds(plotLeft, plotTop, plotRight, plotBottom)
         require(bounds.isInside(width, height)) { "Proposed plot rectangle is outside the screenshot." }
@@ -107,9 +77,9 @@ object ScreenshotPlotBoundsEstimator {
         ScreenshotPlotBoundsProposal(
             bounds = bounds,
             priceAnchorCount = price.size,
-            timeAnchorCount = time.size,
+            timeAnchorCount = 0,
             priceAxisSide = side,
-            explanation = "Estimated from exact OCR label boxes and median tick spacing. Visual confirmation is required."
+            explanation = "Estimated from exact price-axis OCR boxes and screenshot edges; time-axis labels are not required. Visual confirmation is required."
         )
     }
 
@@ -142,43 +112,17 @@ object ScreenshotPlotBoundsEstimator {
             "Price-axis OCR label boxes have invalid heights."
         }
 
-        val expectedKind = if (assessment.detectedTimeframe == Timeframe.D1.name) {
-            TimeAxisLabelKind.DATE
-        } else {
-            TimeAxisLabelKind.DATE_TIME
-        }
-        val time = assessment.timeAxisAnchors
-            .filter { it.kind == expectedKind && hasExactBox(it) }
-            .sortedBy { it.xCenterPx }
-        require(time.size >= 3) { "At least three exact time-axis boxes are required." }
-        require(time.map { it.xCenterPx }.distinct().size == time.size) {
-            "Time-axis anchor positions must be unique."
-        }
-        val timeSpacings = time.zipWithNext { a, b -> (b.xCenterPx - a.xCenterPx).toDouble() }
-        require(timeSpacings.all { it.isFinite() && it > 0.0 }) {
-            "Time-axis anchors must increase from left to right."
-        }
-        val timeLabelWidths = time.map {
-            (it.labelRightPx!! - it.labelLeftPx!! + 1).toDouble()
-        }
-        require(timeLabelWidths.all { it.isFinite() && it > 0.0 }) {
-            "Time-axis OCR label boxes have invalid widths."
-        }
-
         // Half a label dimension bounds the center-location uncertainty; a tick-spacing
         // fraction keeps a long label from dominating a dense axis.
         val priceLimit = maxOf(
             2.0,
             minOf(median(priceLabelHeights) * 0.5, median(priceSpacings) * 0.05)
         )
-        val timeLimit = maxOf(
-            2.0,
-            minOf(median(timeLabelWidths) * 0.5, median(timeSpacings) * 0.05)
-        )
-        require(priceLimit.isFinite() && timeLimit.isFinite()) {
-            "Image-derived axis residual limits are not finite."
+        require(priceLimit.isFinite()) {
+            "Image-derived price-axis residual limit is not finite."
         }
-        ScreenshotAxisResidualLimits(priceLimit, timeLimit)
+        // Time is assigned only a neutral relative ordering below; no time-axis fit is performed.
+        ScreenshotAxisResidualLimits(priceLimit, 2.0)
     }
 
     private fun hasExactBox(anchor: PriceAxisAnchor): Boolean =

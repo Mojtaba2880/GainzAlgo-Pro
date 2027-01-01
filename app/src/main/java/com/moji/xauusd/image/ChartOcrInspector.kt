@@ -514,19 +514,6 @@ object ChartOcrInspector {
         val exactPriceAnchors = priceAxisAnchors.filter {
             it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER
         }
-        val timeCalibrationAnchors = when (timeframe) {
-            "D1" -> timeAxisAnchors.filter {
-                it.kind == TimeAxisLabelKind.DATE &&
-                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
-                    TimeAxisCalibrator.hasStrictFullYearDate(it.label)
-            }
-            else -> timeAxisAnchors.filter {
-                it.kind == TimeAxisLabelKind.DATE_TIME &&
-                    it.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
-                    TimeAxisCalibrator.hasStrictFullYearDateTime(it.label)
-            }
-        }
-
         val reasons = buildList {
             if (symbol == null) add("برچسب دقیق XAUUSD در تصویر خوانده نشد.")
             if (timeframe == null) add("تایم‌فریم از نوشتهٔ تصویر قابل تشخیص نیست.")
@@ -538,20 +525,6 @@ object ChartOcrInspector {
             }
             if (priceAxisAnchors.map { it.side }.distinct().size > 1) {
                 add("برچسب‌های دو محور قیمت چپ و راست قابل ترکیب نیستند.")
-            }
-            if (timeCalibrationAnchors.size < 3) {
-                add(if (timeframe == "D1") {
-                    "حداقل سه لنگر دقیق تاریخ برای محور روزانه لازم است."
-                } else {
-                    "حداقل سه لنگر دقیق شامل تاریخ و ساعت برای کالیبراسیون محور زمان لازم است."
-                })
-            }
-            if (timeCalibrationAnchors.size != timeAxisAnchors.size) {
-                add(if (timeframe == "D1") {
-                    "همهٔ برچسب‌های روزانه باید تاریخ کاملِ معتبر با سال مشخص داشته باشند."
-                } else {
-                    "همهٔ برچسب‌های محور زمان باید تاریخ کاملِ معتبر با سال مشخص، ساعت و مختصات دقیق داشته باشند."
-                })
             }
         }
         return ChartTextAssessment(

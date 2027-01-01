@@ -36,6 +36,41 @@ data class SegmentedScreenshotCandleSeries(
  * and never inserts, pads, or extrapolates candles across it.
  */
 object ScreenshotCandleSeriesMapper {
+    /**
+     * Maps visible OHLC bars by their left-to-right image order only. The neutral timestamps
+     * preserve ordering and timeframe-sized spacing for the existing structural engine; they
+     * are not dates, market times, or evidence of session gaps.
+     */
+    fun mapRelative(
+        ohlc: List<ScreenshotOhlcCandidate>,
+        expectedBarDurationMillis: Long
+    ): Result<SegmentedScreenshotCandleSeries> = runCatching {
+        require(expectedBarDurationMillis > 0L)
+        require(ohlc.isNotEmpty())
+        require(ohlc.zipWithNext().all { (a, b) ->
+            a.pixelBounds.left < b.pixelBounds.left && a.pixelBounds.right < b.pixelBounds.left
+        }) { "Candle pixels overlap or are not ordered left to right." }
+        val base = 1_700_000_000_000L
+        val candles = ohlc.mapIndexed { index, candle ->
+            require(candle.open.isFinite() && candle.high.isFinite() &&
+                candle.low.isFinite() && candle.close.isFinite() &&
+                candle.high >= maxOf(candle.open, candle.close) &&
+                candle.low <= minOf(candle.open, candle.close) &&
+                candle.high > candle.low
+            ) { "Candle $index contains invalid OHLC values." }
+            val offset = Math.multiplyExact((ohlc.lastIndex - index).toLong(), expectedBarDurationMillis)
+            val timestamp = Math.subtractExact(base, offset)
+            ScreenshotCandleOhlcTime(
+                candle.pixelBounds, candle.open, candle.high, candle.low, candle.close, timestamp
+            )
+        }
+        SegmentedScreenshotCandleSeries(
+            candles = candles,
+            segments = listOf(CandleIndexSegment(0, candles.lastIndex)),
+            gaps = emptyList()
+        )
+    }
+
     /** Strict legacy mapping: callers requiring a single continuous series still reject every gap. */
     fun map(
         ohlc: List<ScreenshotOhlcCandidate>,
