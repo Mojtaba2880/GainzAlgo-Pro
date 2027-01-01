@@ -51,6 +51,7 @@ import com.moji.xauusd.market.ImageOnlyScenarioResult
 import com.moji.xauusd.market.MultiTimeframeEngine
 import com.moji.xauusd.risk.RiskSizingCalculator
 import com.moji.xauusd.risk.RiskSizingInput
+import com.moji.xauusd.risk.LocalizedRiskNumberParser
 import com.moji.xauusd.storage.ChartSessionStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -731,22 +732,8 @@ class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
-    private fun parseUserNumber(raw: String): Double? {
-        val normalizedDigits = raw.trim()
-            .replace('۰', '0').replace('۱', '1').replace('۲', '2').replace('۳', '3')
-            .replace('۴', '4').replace('۵', '5').replace('۶', '6').replace('۷', '7')
-            .replace('۸', '8').replace('۹', '9')
-            .replace('٠', '0').replace('١', '1').replace('٢', '2').replace('٣', '3')
-            .replace('٤', '4').replace('٥', '5').replace('٦', '6').replace('٧', '7')
-            .replace('٨', '8').replace('٩', '9')
-            .replace(" ", "")
-        val canonical = if (normalizedDigits.contains('.') && normalizedDigits.contains(',')) {
-            normalizedDigits.replace(",", "")
-        } else {
-            normalizedDigits.replace(',', '.')
-        }
-        return canonical.toDoubleOrNull()?.takeIf { it.isFinite() }
-    }
+    private fun parseUserNumber(raw: String): Double? =
+        LocalizedRiskNumberParser.parse(raw)
 
     /**
      * Runs the screenshot candidate pipeline for all required timeframes, then connects
@@ -775,28 +762,45 @@ class MainActivity : ComponentActivity() {
                 store.timeAxisSettings(record) != null
             ) record to assessment else null
         }
-        val dailyMessage = if (selected.any { it.first.timeframe == Timeframe.D1 }) {
-            "D1 نیز در پیش‌نمایش لحاظ می‌شود."
-        } else {
-            "D1 اختیاری است و در این پیش‌نمایش استفاده نمی‌شود."
-        }
-
         Thread({
+            var dailyMessage = if (selected.any { it.first.timeframe == Timeframe.D1 }) {
+                "D1 در حال بررسی است."
+            } else {
+                "D1 اختیاری است؛ تصویر یا تنظیمات کامل برای آن ثبت نشده است."
+            }
             val result = runCatching {
                 val candidates = linkedMapOf<String, ScreenshotExtractionCandidate>()
                 selected.forEach { (record, assessment) ->
-                    require(store.records()[record.timeframe]?.sha256 == record.sha256) {
-                        "تصویر ${record.timeframe.name} در حین آماده‌سازی تغییر کرده است."
+                    val unchanged = store.records()[record.timeframe]?.sha256 == record.sha256
+                    if (!unchanged) {
+                        if (record.timeframe == Timeframe.D1) {
+                            dailyMessage = "D1 اختیاری حذف شد؛ تصویر در حین آماده‌سازی تغییر کرده بود."
+                            return@forEach
+                        }
+                        error("تصویر ${record.timeframe.name} در حین آماده‌سازی تغییر کرده است.")
                     }
-                    candidates[record.timeframe.name] = extractCandidateForPreview(record, assessment)
+
+                    val extraction = runCatching { extractCandidateForPreview(record, assessment) }
+                    if (record.timeframe == Timeframe.D1) {
+                        val dailyCandidate = extraction.getOrNull()
+                        if (dailyCandidate == null) {
+                            dailyMessage = "D1 اختیاری استفاده نشد: ${extraction.exceptionOrNull()?.message ?: "استخراج ناموفق"}"
+                        } else {
+                            candidates["D1"] = dailyCandidate
+                            dailyMessage = "D1 نیز در پیش‌نمایش لحاظ شد."
+                        }
+                    } else {
+                        candidates[record.timeframe.name] = extraction.getOrElse { throw it }
+                    }
                 }
+
                 val scenario = ImageOnlyScenarioEngine.analyzeCandidatePreview(candidates)
                 val mtfCandles = candidates.mapValues { (_, candidate) ->
                     val last = candidate.segments.last()
                     candidate.candles.subList(last.firstIndex, last.lastIndex)
                 }
                 val mtf = MultiTimeframeEngine.analyze(mtfCandles)
-                Pair(scenario, mtf)
+                Triple(scenario, mtf, dailyMessage)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -807,7 +811,7 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(this, "یکی از تصاویر تغییر کرده است؛ گزارش کنار گذاشته شد.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                result.onSuccess { (scenario, mtf) ->
+                result.onSuccess { (scenario, mtf, dailyStatus) ->
                     val message = buildString {
                         append("تحلیل ساختاری تایم‌فریم‌ها (فقط کاندیدا):\n")
                         if (!mtf.valid) {
@@ -828,7 +832,10 @@ class MainActivity : ComponentActivity() {
                                 append("تعارض جهت در: ${mtf.conflictingTimeframes.joinToString()}\n")
                             }
                         }
-                        append("\n$dailyMessage\n")
+                        append("\n$dailyStatus\n")
+                        if (mtf.warnings.isNotEmpty()) {
+                            append("\nهشدارهای MTF: ${mtf.warnings.joinToString("؛ ")}\n")
+                        }
                         when (scenario) {
                             is ImageOnlyScenarioResult.Rejected -> {
                                 append("\nسناریو و درصد صادر نشد؛ داده برای محاسبه کافی نیست:\n")
