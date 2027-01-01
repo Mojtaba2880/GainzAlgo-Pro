@@ -174,8 +174,18 @@ object ScreenshotExtractionPipeline {
             config.maximumTimeResidualPixels > 0.0) {
             "Explicit positive axis calibration residual limits are required."
         }
+        // Fit the exact same axis-label set used to derive the automatic plot bounds.
+        // Mixing token-only anchors into this fit would make its edge margin disagree with
+        // the plot rectangle and could reject otherwise visible candles at the plot boundary.
+        val exactPriceAnchors = ocr.priceAxisAnchors.filter { anchor ->
+            anchor.positionMethod == AxisAnchorPositionMethod.OCR_LINE_CENTER &&
+                anchor.labelLeftPx != null && anchor.labelTopPx != null &&
+                anchor.labelRightPx != null && anchor.labelBottomPx != null &&
+                anchor.labelLeftPx <= anchor.labelRightPx &&
+                anchor.labelTopPx <= anchor.labelBottomPx
+        }
         val priceCalibration = when (val result = PriceAxisCalibrator.fit(
-            anchors = ocr.priceAxisAnchors,
+            anchors = exactPriceAnchors,
             imageWidthPx = record.widthPx,
             imageHeightPx = record.heightPx,
             maxResidualPixels = config.maximumPriceResidualPixels
