@@ -20,11 +20,13 @@ class PlotAreaSelectionView(
     context: Context,
     private val preview: Bitmap,
     private val sourceWidth: Int,
-    private val sourceHeight: Int
+    private val sourceHeight: Int,
+    private val initialBounds: BitmapPlotBounds? = null
 ) : View(context) {
     private val imageRect = RectF()
     private val selection = RectF()
     private var hasSelection = false
+    private var initialSelectionApplied = false
     private var dragging = false
     private var anchorX = 0f
     private var anchorY = 0f
@@ -46,6 +48,20 @@ class PlotAreaSelectionView(
         imageRect.set(left, top, left + drawWidth, top + drawHeight)
         canvas.drawColor(Color.rgb(25, 30, 38))
         canvas.drawBitmap(preview, null, imageRect, imagePaint)
+        if (!initialSelectionApplied && width > 0 && height > 0) {
+            initialBounds?.takeIf { it.isInside(sourceWidth, sourceHeight) }?.let { bounds ->
+                val sx = imageRect.width() / sourceWidth.toFloat()
+                val sy = imageRect.height() / sourceHeight.toFloat()
+                selection.set(
+                    imageRect.left + bounds.left * sx,
+                    imageRect.top + bounds.top * sy,
+                    imageRect.left + (bounds.right + 1) * sx,
+                    imageRect.top + (bounds.bottom + 1) * sy
+                )
+                hasSelection = true
+            }
+            initialSelectionApplied = true
+        }
         if (hasSelection) {
             canvas.drawRect(imageRect.left, imageRect.top, imageRect.right, selection.top, shadePaint)
             canvas.drawRect(imageRect.left, selection.bottom, imageRect.right, imageRect.bottom, shadePaint)
